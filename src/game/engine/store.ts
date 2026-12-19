@@ -1,0 +1,525 @@
+import { create } from 'zustand';
+import {
+  VEHICLES,
+  type VehicleCustomization,
+  createDefaultCustomization,
+} from '../vehicles/catalog';
+import type { CombatVariant } from '../combat/arenas';
+
+export type GameScreen =
+  | 'menu'
+  | 'loading'
+  | 'playing'
+  | 'garage'
+  | 'multiplayer'
+  | 'leaderboards'
+  | 'profile'
+  | 'settings';
+
+export type GameMode = 'open_world' | 'racing' | 'combat';
+export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
+export type WeatherMode = 'clear' | 'rain' | 'snow' | 'fog';
+export type WeaponSlot = 'mg' | 'missile' | 'mine';
+export type CameraStyle = 'chase' | 'far' | 'hood' | 'bumper' | 'cockpit' | 'side';
+
+export interface GraphicsPresetConfig {
+  dpr: [number, number];
+  shadows: boolean;
+  shadowMapSize: number;
+  chunkViewRadius: number; // in chunks (300m each)
+  trafficCount: number;
+  particleScale: number;
+  postProcessing: boolean;
+  bloom: boolean;
+  farClip: number;
+}
+
+export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
+  LOW: {
+    dpr: [0.75, 1],
+    shadows: false,
+    shadowMapSize: 512,
+    chunkViewRadius: 2,
+    trafficCount: 18,
+    particleScale: 0.35,
+    postProcessing: false,
+    bloom: false,
+    farClip: 850,
+  },
+  MEDIUM: {
+    dpr: [1, 1.25],
+    shadows: true,
+    shadowMapSize: 1024,
+    chunkViewRadius: 3,
+    trafficCount: 32,
+    particleScale: 0.7,
+    postProcessing: true,
+    bloom: false,
+    farClip: 1150,
+  },
+  HIGH: {
+    dpr: [1, 1.5],
+    shadows: true,
+    shadowMapSize: 2048,
+    chunkViewRadius: 4,
+    trafficCount: 48,
+    particleScale: 1.0,
+    postProcessing: true,
+    bloom: true,
+    farClip: 1500,
+  },
+  ULTRA: {
+    dpr: [1, 2],
+    shadows: true,
+    shadowMapSize: 2048,
+    chunkViewRadius: 5,
+    trafficCount: 64,
+    particleScale: 1.35,
+    postProcessing: true,
+    bloom: true,
+    farClip: 1900,
+  },
+};
+
+export interface KillFeedItem {
+  id: string;
+  text: string;
+  timestamp: number;
+  accent: 'red' | 'cyan' | 'amber' | 'emerald';
+}
+
+export interface RaceResultEntry {
+  id: string;
+  name: string;
+  position: number;
+  timeMs: number;
+  isPlayer: boolean;
+  vehicleId: string;
+  rewardCredits: number;
+}
+
+export interface CombatResultEntry {
+  id: string;
+  name: string;
+  kills: number;
+  deaths: number;
+  damageDealt: number;
+  score: number;
+  team?: 'red' | 'blue';
+  isPlayer: boolean;
+}
+
+export interface AuthUserSummary {
+  id: string;
+  email?: string;
+  username: string;
+  isGuest: boolean;
+}
+
+interface GameStoreState {
+  // Navigation
+  screen: GameScreen;
+  mode: GameMode;
+  paused: boolean;
+  garageReturnToPlaying: boolean;
+  loadingProgress: number;
+  loadingLabel: string;
+
+  // Settings & Vehicle Controls
+  graphicsQuality: GraphicsQuality;
+  cameraStyle: CameraStyle;
+  showMirrors: boolean;
+  showWeapons: boolean;
+  headlightsMode: 'auto' | 'on' | 'off';
+  steeringSensitivity: number;
+  masterVolume: number;
+  engineVolume: number;
+  sfxVolume: number;
+  muted: boolean;
+
+  // Environment
+  timeOfDay: number;
+  autoDayNight: boolean;
+  weather: WeatherMode;
+  autoWeather: boolean;
+
+  // Player Profile & Garage
+  user: AuthUserSummary;
+  credits: number;
+  xp: number;
+  selectedVehicleId: string;
+  unlockedVehicles: string[];
+  customizations: Record<string, VehicleCustomization>;
+
+  // Combat & Vehicle Status
+  health: number;
+  maxHealth: number;
+  armor: number;
+  maxArmor: number;
+  activeWeapon: WeaponSlot;
+  mgAmmo: number;
+  missileAmmo: number;
+  mineAmmo: number;
+  wantedLevel: number; // 0..5
+  wantedEvadePct: number; // 0..100 cooldown when outrunning police
+  kills: number;
+  deaths: number;
+  killFeed: KillFeedItem[];
+
+  // Racing Mode State
+  selectedTrackId: string;
+  isMultiplayerRace: boolean;
+  raceStatus: 'idle' | 'lobby' | 'countdown' | 'racing' | 'finished';
+  raceCountdown: number;
+  raceLap: number;
+  raceTotalLaps: number;
+  raceCheckpoint: number;
+  raceTotalCheckpoints: number;
+  racePosition: number;
+  raceTotalRacers: number;
+  raceElapsedMs: number;
+  raceDistanceRemainingM: number;
+  raceResults: RaceResultEntry[];
+
+  // Combat Arena Mode State
+  selectedArenaId: string;
+  combatVariant: CombatVariant;
+  isMultiplayerCombat: boolean;
+  combatStatus: 'idle' | 'lobby' | 'countdown' | 'active' | 'finished';
+  combatTimeRemainingSec: number;
+  combatScore: number;
+  combatAliveCount: number;
+  combatResults: CombatResultEntry[];
+  respawnTimerSec: number;
+
+  // Multiplayer Connection Info
+  multiplayerRoomId: string | null;
+  multiplayerRoomCode: string | null;
+  multiplayerConnected: boolean;
+  multiplayerError: string | null;
+  multiplayerPlayerCount: number;
+
+  // Actions
+  setScreen: (screen: GameScreen) => void;
+  setPaused: (paused: boolean) => void;
+  setLoading: (progress: number, label: string) => void;
+  startMode: (
+    mode: GameMode,
+    options?: {
+      trackId?: string;
+      arenaId?: string;
+      combatVariant?: CombatVariant;
+      multiplayer?: boolean;
+      roomId?: string;
+      roomCode?: string;
+    }
+  ) => void;
+
+  setGraphicsQuality: (q: GraphicsQuality) => void;
+  cycleCameraStyle: () => void;
+  setCameraStyle: (style: CameraStyle) => void;
+  toggleMirrors: () => void;
+  toggleWeapons: () => void;
+  toggleHeadlights: () => void;
+  openInWorldGarage: () => void;
+  exitGarage: () => void;
+  setAudioSettings: (patch: Partial<{ masterVolume: number; engineVolume: number; sfxVolume: number; muted: boolean }>) => void;
+  setSteeringSensitivity: (val: number) => void;
+
+  setTimeOfDay: (h: number) => void;
+  setAutoDayNight: (v: boolean) => void;
+  setWeather: (w: WeatherMode) => void;
+  setAutoWeather: (v: boolean) => void;
+
+  selectVehicle: (id: string) => void;
+  unlockVehicle: (id: string, cost: number) => boolean;
+  updateCustomization: (vehicleId: string, patch: Partial<VehicleCustomization>) => void;
+  upgradeVehicleStat: (
+    vehicleId: string,
+    stat: keyof VehicleCustomization['upgrades'],
+    cost: number
+  ) => boolean;
+
+  setUser: (user: AuthUserSummary) => void;
+  addCredits: (amount: number, xpAmount?: number) => void;
+
+  setActiveWeapon: (w: WeaponSlot) => void;
+  setCombatVitals: (patch: Partial<{
+    health: number;
+    maxHealth: number;
+    armor: number;
+    maxArmor: number;
+    mgAmmo: number;
+    missileAmmo: number;
+    mineAmmo: number;
+    wantedLevel: number;
+    wantedEvadePct: number;
+    kills: number;
+    deaths: number;
+    respawnTimerSec: number;
+  }>) => void;
+  pushKillFeed: (text: string, accent?: KillFeedItem['accent']) => void;
+
+  setRaceState: (patch: Partial<{
+    raceStatus: GameStoreState['raceStatus'];
+    raceCountdown: number;
+    raceLap: number;
+    raceTotalLaps: number;
+    raceCheckpoint: number;
+    raceTotalCheckpoints: number;
+    racePosition: number;
+    raceTotalRacers: number;
+    raceElapsedMs: number;
+    raceDistanceRemainingM: number;
+    raceResults: RaceResultEntry[];
+  }>) => void;
+
+  setCombatArenaState: (patch: Partial<{
+    combatStatus: GameStoreState['combatStatus'];
+    combatTimeRemainingSec: number;
+    combatScore: number;
+    combatAliveCount: number;
+    combatResults: CombatResultEntry[];
+  }>) => void;
+
+  setMultiplayerState: (patch: Partial<{
+    multiplayerRoomId: string | null;
+    multiplayerRoomCode: string | null;
+    multiplayerConnected: boolean;
+    multiplayerError: string | null;
+    multiplayerPlayerCount: number;
+  }>) => void;
+}
+
+const initialCustomizations: Record<string, VehicleCustomization> = {};
+for (const v of VEHICLES) {
+  initialCustomizations[v.id] = createDefaultCustomization(v.id);
+}
+
+export const useGameStore = create<GameStoreState>((set, get) => ({
+  screen: 'menu',
+  mode: 'open_world',
+  paused: false,
+  garageReturnToPlaying: false,
+  loadingProgress: 100,
+  loadingLabel: 'Ready',
+
+  graphicsQuality: 'HIGH',
+  cameraStyle: 'chase',
+  showMirrors: false,
+  showWeapons: true,
+  headlightsMode: 'auto',
+  steeringSensitivity: 1.0,
+  masterVolume: 0.78,
+  engineVolume: 0.75,
+  sfxVolume: 0.85,
+  muted: false,
+
+  timeOfDay: 14.5,
+  autoDayNight: true,
+  weather: 'clear',
+  autoWeather: false,
+
+  user: {
+    id: 'local-driver',
+    username: 'ApexDriver',
+    isGuest: true,
+  },
+  credits: 12000,
+  xp: 0,
+  selectedVehicleId: 'car-sierra-red',
+  unlockedVehicles: VEHICLES.map((v) => v.id),
+  customizations: initialCustomizations,
+
+  health: 115,
+  maxHealth: 115,
+  armor: 85,
+  maxArmor: 85,
+  activeWeapon: 'mg',
+  mgAmmo: 9999,
+  missileAmmo: 9999,
+  mineAmmo: 9999,
+  wantedLevel: 0,
+  wantedEvadePct: 0,
+  kills: 0,
+  deaths: 0,
+  killFeed: [],
+
+  selectedTrackId: 'circuit-metro-gp',
+  isMultiplayerRace: false,
+  raceStatus: 'idle',
+  raceCountdown: 3,
+  raceLap: 1,
+  raceTotalLaps: 3,
+  raceCheckpoint: 0,
+  raceTotalCheckpoints: 12,
+  racePosition: 1,
+  raceTotalRacers: 6,
+  raceElapsedMs: 0,
+  raceDistanceRemainingM: 0,
+  raceResults: [],
+
+  selectedArenaId: 'apex-colosseum',
+  combatVariant: 'ffa',
+  isMultiplayerCombat: false,
+  combatStatus: 'idle',
+  combatTimeRemainingSec: 180,
+  combatScore: 0,
+  combatAliveCount: 6,
+  combatResults: [],
+  respawnTimerSec: 0,
+
+  multiplayerRoomId: null,
+  multiplayerRoomCode: null,
+  multiplayerConnected: false,
+  multiplayerError: null,
+  multiplayerPlayerCount: 1,
+
+  setScreen: (screen) => set({ screen }),
+  setPaused: (paused) => set({ paused }),
+  setLoading: (loadingProgress, loadingLabel) => set({ loadingProgress, loadingLabel }),
+
+  startMode: (mode, options) => {
+    const state = get();
+    const def = VEHICLES.find((v) => v.id === state.selectedVehicleId) ?? VEHICLES[0];
+    const custom = state.customizations[def.id];
+    const armorBonus = (custom?.upgrades.armor ?? 0) * 18;
+    const maxHealth = Math.round(def.stats.maxHealth * (1 + (custom?.upgrades.armor ?? 0) * 0.08));
+    const maxArmor = Math.round(def.stats.maxArmor + armorBonus);
+
+    set({
+      mode,
+      screen: 'playing',
+      paused: false,
+      health: maxHealth,
+      maxHealth,
+      armor: maxArmor,
+      maxArmor,
+      timeOfDay: mode === 'open_world' ? 7.5 : state.timeOfDay,
+      autoDayNight: mode === 'open_world' ? true : state.autoDayNight,
+      mgAmmo: 9999,
+      missileAmmo: 9999,
+      mineAmmo: 9999,
+      garageReturnToPlaying: false,
+      wantedLevel: 0,
+      wantedEvadePct: 0,
+      kills: 0,
+      deaths: 0,
+      respawnTimerSec: 0,
+      selectedTrackId: options?.trackId ?? state.selectedTrackId,
+      selectedArenaId: options?.arenaId ?? state.selectedArenaId,
+      combatVariant: options?.combatVariant ?? state.combatVariant,
+      isMultiplayerRace: mode === 'racing' ? Boolean(options?.multiplayer) : false,
+      isMultiplayerCombat: mode === 'combat' ? Boolean(options?.multiplayer) : false,
+      multiplayerRoomId: options?.roomId ?? null,
+      multiplayerRoomCode: options?.roomCode ?? null,
+      raceStatus: mode === 'racing' ? 'countdown' : 'idle',
+      raceCountdown: 3,
+      raceLap: 1,
+      raceCheckpoint: 0,
+      raceElapsedMs: 0,
+      raceResults: [],
+      combatStatus: mode === 'combat' ? 'countdown' : 'idle',
+      combatTimeRemainingSec: 180,
+      combatScore: 0,
+      combatResults: [],
+    });
+  },
+
+  setGraphicsQuality: (graphicsQuality) => set({ graphicsQuality }),
+  cycleCameraStyle: () =>
+    set((s) => {
+      const order: CameraStyle[] = ['chase', 'far', 'hood', 'bumper', 'cockpit', 'side'];
+      const next = order[(order.indexOf(s.cameraStyle) + 1) % order.length];
+      return { cameraStyle: next };
+    }),
+  setCameraStyle: (cameraStyle) => set({ cameraStyle }),
+  toggleMirrors: () => set((s) => ({ showMirrors: !s.showMirrors })),
+  toggleWeapons: () => set((s) => ({ showWeapons: !s.showWeapons })),
+  toggleHeadlights: () =>
+    set((s) => ({
+      headlightsMode: s.headlightsMode === 'auto' ? 'on' : s.headlightsMode === 'on' ? 'off' : 'auto',
+    })),
+  openInWorldGarage: () => set({ screen: 'garage', paused: true, garageReturnToPlaying: true }),
+  exitGarage: () =>
+    set((s) => ({
+      screen: s.garageReturnToPlaying ? 'playing' : 'menu',
+      paused: false,
+      garageReturnToPlaying: false,
+    })),
+  setAudioSettings: (patch) => set((s) => ({ ...s, ...patch })),
+  setSteeringSensitivity: (steeringSensitivity) => set({ steeringSensitivity }),
+
+  setTimeOfDay: (timeOfDay) => set({ timeOfDay: ((timeOfDay % 24) + 24) % 24 }),
+  setAutoDayNight: (autoDayNight) => set({ autoDayNight }),
+  setWeather: (weather) => set({ weather }),
+  setAutoWeather: (autoWeather) => set({ autoWeather }),
+
+  selectVehicle: (selectedVehicleId) => set({ selectedVehicleId }),
+  unlockVehicle: (id, cost) => {
+    const s = get();
+    if (s.unlockedVehicles.includes(id)) {
+      set({ selectedVehicleId: id });
+      return true;
+    }
+    if (s.credits < cost) return false;
+    set({
+      credits: s.credits - cost,
+      unlockedVehicles: [...s.unlockedVehicles, id],
+      selectedVehicleId: id,
+    });
+    return true;
+  },
+  updateCustomization: (vehicleId, patch) =>
+    set((s) => {
+      const current = s.customizations[vehicleId] ?? createDefaultCustomization(vehicleId);
+      return {
+        customizations: {
+          ...s.customizations,
+          [vehicleId]: {
+            ...current,
+            ...patch,
+            upgrades: patch.upgrades ? { ...current.upgrades, ...patch.upgrades } : current.upgrades,
+          },
+        },
+      };
+    }),
+  upgradeVehicleStat: (vehicleId, stat, cost) => {
+    const s = get();
+    const current = s.customizations[vehicleId] ?? createDefaultCustomization(vehicleId);
+    const level = current.upgrades[stat];
+    if (level >= 5 || s.credits < cost) return false;
+    set({
+      credits: s.credits - cost,
+      customizations: {
+        ...s.customizations,
+        [vehicleId]: {
+          ...current,
+          upgrades: {
+            ...current.upgrades,
+            [stat]: level + 1,
+          },
+        },
+      },
+    });
+    return true;
+  },
+
+  setUser: (user) => set({ user }),
+  addCredits: (amount, xpAmount = 0) =>
+    set((s) => ({ credits: Math.max(0, s.credits + amount), xp: s.xp + xpAmount })),
+
+  setActiveWeapon: (activeWeapon) => set({ activeWeapon }),
+  setCombatVitals: (patch) => set((s) => ({ ...s, ...patch })),
+  pushKillFeed: (text, accent = 'cyan') =>
+    set((s) => ({
+      killFeed: [
+        { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text, timestamp: Date.now(), accent },
+        ...s.killFeed,
+      ].slice(0, 5),
+    })),
+
+  setRaceState: (patch) => set((s) => ({ ...s, ...patch })),
+  setCombatArenaState: (patch) => set((s) => ({ ...s, ...patch })),
+  setMultiplayerState: (patch) => set((s) => ({ ...s, ...patch })),
+}));
