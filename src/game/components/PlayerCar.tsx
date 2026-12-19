@@ -297,31 +297,75 @@ export function PlayerCar({
     const store = useGameStore.getState();
     const isDead = store.respawnTimerSec > 0;
     const touch = liveTelemetry.touchInput;
+    const remote = liveTelemetry.remoteController;
+    const remoteActive =
+      remote.connected && remote.lastPacketAt > 0 && Date.now() - remote.lastPacketAt < 800;
+
+    if (liveTelemetry.pendingControllerActions.length > 0) {
+      const actions = liveTelemetry.pendingControllerActions.splice(0);
+      for (const act of actions) {
+        if (act === 'cycle_camera') {
+          store.cycleCameraStyle();
+        } else if (act === 'cycle_weapon') {
+          const order = ['mg', 'missile', 'mine'] as const;
+          const curIdx = order.indexOf(useGameStore.getState().activeWeapon);
+          useGameStore.getState().setActiveWeapon(order[(curIdx + 1) % order.length]);
+        } else if (act === 'reset_car' && bodyRef.current && store.respawnTimerSec <= 0) {
+          const t = bodyRef.current.translation();
+          const surf =
+            store.mode === 'combat'
+              ? { height: 0.5 }
+              : getDriveableSurfaceHeight(t.x, t.z);
+          const q = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            liveTelemetry.heading
+          );
+          bodyRef.current.setTranslation(
+            { x: t.x, y: Math.max(t.y, surf.height) + 0.6, z: t.z },
+            true
+          );
+          bodyRef.current.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+          bodyRef.current.setLinvel({ x: 0, y: 0, z: 0 }, true);
+          bodyRef.current.setAngvel({ x: 0, y: 0, z: 0 }, true);
+          simStateRef.current.prevCompressions = [0, 0, 0, 0];
+          simStateRef.current.wasGrounded = [false, false, false, false];
+        }
+      }
+    }
 
     const rawThrottle =
       controlsLocked || isDead
         ? 0
         : touch.throttle !== 0
           ? touch.throttle
-          : (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
-            (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+          : remoteActive && Math.abs(remote.throttle) > 0.01
+            ? remote.throttle
+            : (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
+              (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
 
     const rawSteer =
       controlsLocked || isDead
         ? 0
         : touch.steer !== 0
           ? touch.steer
-          : (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
-            (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+          : remoteActive && Math.abs(remote.steer) > 0.01
+            ? remote.steer
+            : (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
+              (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
 
     steerAngleRef.current = THREE.MathUtils.lerp(steerAngleRef.current, rawSteer, 0.22);
 
     const input: VehicleInputState = {
       throttle: rawThrottle,
       steer: steerAngleRef.current,
-      handbrake: (Boolean(keys['Space']) || touch.handbrake) && !controlsLocked && !isDead,
+      handbrake:
+        (Boolean(keys['Space']) || touch.handbrake || (remoteActive && remote.handbrake)) &&
+        !controlsLocked &&
+        !isDead,
       nitro:
-        (Boolean(keys['ShiftLeft'] || keys['ShiftRight']) || touch.nitro) &&
+        (Boolean(keys['ShiftLeft'] || keys['ShiftRight']) ||
+          touch.nitro ||
+          (remoteActive && remote.nitro)) &&
         !controlsLocked &&
         !isDead,
     };
@@ -463,7 +507,13 @@ export function PlayerCar({
         horizSpeedMs * 3.6,
         trans.gear
       );
-      audioEngine.setHorn(Boolean(keys['KeyB'] || keys['KeyE'] || liveTelemetry.hornActive));
+      const remoteHornActive =
+        liveTelemetry.remoteController.connected &&
+        liveTelemetry.remoteController.horn &&
+        Date.now() - liveTelemetry.remoteController.lastPacketAt < 800;
+      audioEngine.setHorn(
+        Boolean(keys['KeyB'] || keys['KeyE'] || liveTelemetry.hornActive || remoteHornActive)
+      );
     }
 
     const surfaceInfo =
@@ -727,9 +777,16 @@ export function PlayerCar({
 
     // Weapons Firing (STRICTLY blocked when Weapons are hidden [V] or in Racing!)
     fireCooldownRef.current = Math.max(0, fireCooldownRef.current - dt);
+    const remoteFiringActive =
+      liveTelemetry.remoteController.connected &&
+      liveTelemetry.remoteController.firing &&
+      Date.now() - liveTelemetry.remoteController.lastPacketAt < 800;
     const wantsFire =
       weaponsActive &&
-      (keys['KeyF'] || keys['MouseLeft'] || liveTelemetry.touchInput.firing) &&
+      (keys['KeyF'] ||
+        keys['MouseLeft'] ||
+        liveTelemetry.touchInput.firing ||
+        remoteFiringActive) &&
       !controlsLocked &&
       !isDead;
 

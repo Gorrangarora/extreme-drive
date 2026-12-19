@@ -1,5 +1,6 @@
 import type { RapierRigidBody } from '@react-three/rapier';
 import type { BiomeId, SurfaceType } from '../world/worldMap';
+import type { ControllerAction } from '../controller/controllerProtocol';
 
 export interface TrafficBlip {
   id: string;
@@ -103,6 +104,17 @@ export interface LiveTelemetry {
     nitro: boolean;
     firing: boolean;
   };
+  remoteController: {
+    connected: boolean;
+    throttle: number;
+    steer: number;
+    handbrake: boolean;
+    nitro: boolean;
+    firing: boolean;
+    horn: boolean;
+    lastPacketAt: number;
+  };
+  pendingControllerActions: ControllerAction[];
 }
 
 export const liveTelemetry: LiveTelemetry = {
@@ -166,4 +178,15 @@ export const liveTelemetry: LiveTelemetry = {
     nitro: false,
     firing: false,
   },
+  remoteController: {
+    connected: false,
+    throttle: 0,
+    steer: 0,
+    handbrake: false,
+    nitro: false,
+    firing: false,
+    horn: false,
+    lastPacketAt: 0,
+  },
+  pendingControllerActions: [],
 };

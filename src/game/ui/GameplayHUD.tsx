@@ -20,6 +20,7 @@ import {
   Wrench,
   Eye,
   EyeOff,
+  Gamepad2,
   Lightbulb,
   Volume2,
   Zap,
@@ -96,6 +97,8 @@ export function GameplayHUD() {
   const headlightsMode = useGameStore((s) => s.headlightsMode);
   const toggleHeadlights = useGameStore((s) => s.toggleHeadlights);
   const openInWorldGarage = useGameStore((s) => s.openInWorldGarage);
+  const controllerConnected = useGameStore((s) => s.controllerConnected);
+  const setControllerModalOpen = useGameStore((s) => s.setControllerModalOpen);
 
   const [worldMapOpen, setWorldMapOpen] = useState(false);
 
@@ -463,6 +466,21 @@ export function GameplayHUD() {
             >
               <Camera className="h-3.5 w-3.5 text-cyan-400" />{' '}
               {cameraStyle === 'cockpit' ? 'INTERIOR [C]' : `${cameraStyle.toUpperCase()} [C]`}
+            </button>
+            <button
+              onClick={() => {
+                audioEngine.playUiClick();
+                setControllerModalOpen(true);
+              }}
+              title="Pair Phone Emulator via QR Barcode"
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                controllerConnected
+                  ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
+                  : 'border-slate-700 bg-slate-950/80 text-cyan-300 hover:bg-slate-800'
+              }`}
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              {controllerConnected ? 'Phone Pad ✓' : 'Phone QR'}
             </button>
             <button
               onClick={() => {
@@ -992,6 +1010,15 @@ export function GameplayHUD() {
                 className="rounded-xl bg-slate-800 py-3 font-bold hover:bg-slate-700"
               >
                 Open Garage
+              </button>
+              <button
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setControllerModalOpen(true);
+                }}
+                className="rounded-xl border border-cyan-400/35 bg-cyan-500/15 py-3 font-bold text-cyan-200 hover:bg-cyan-500/25"
+              >
+                Phone Emulator (QR Pair)
               </button>
               <button
                 onClick={() => {

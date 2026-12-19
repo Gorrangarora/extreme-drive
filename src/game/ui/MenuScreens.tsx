@@ -6,7 +6,9 @@ import {
   ChevronLeft,
   ChevronRight,
   LogOut,
+  Gamepad2,
   Play,
+  QrCode,
   Settings,
   Volume2,
   VolumeX,
@@ -32,6 +34,8 @@ export function MainMenu() {
   const user = useGameStore((s) => s.user);
   const muted = useGameStore((s) => s.muted);
   const setAudioSettings = useGameStore((s) => s.setAudioSettings);
+  const controllerConnected = useGameStore((s) => s.controllerConnected);
+  const setControllerModalOpen = useGameStore((s) => s.setControllerModalOpen);
 
   const [activeTab, setActiveTab] = useState<MenuTab>('open_world');
   const [chosenTrackId, setChosenTrackId] = useState(RACE_TRACKS[0].id);
@@ -126,6 +130,22 @@ export function MainMenu() {
                 {nav.label}
               </button>
             ))}
+            <button
+              onClick={() => {
+                audioEngine.playUiClick();
+                setControllerModalOpen(true);
+              }}
+              className={`ml-1 inline-flex items-center gap-1.5 rounded border px-3 py-1.5 transition ${
+                controllerConnected
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                  : 'border-cyan-400/35 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+              }`}
+              title="Pair Phone Gaming Emulator via QR Code"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              Phone Pad
+              {controllerConnected && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />}
+            </button>
           </nav>
         </div>
 
@@ -308,7 +328,7 @@ export function MainMenu() {
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={launchCurrentMode}
                 className="flex items-center gap-3 bg-red-600 hover:bg-red-500 px-9 py-3.5 text-base font-black italic uppercase tracking-wider text-white shadow-[0_0_25px_rgba(220,38,38,0.45)] transition transform -skew-x-12"
@@ -331,6 +351,23 @@ export function MainMenu() {
                 className="border border-white/25 bg-black/50 hover:bg-white/10 px-6 py-3.5 text-sm font-black uppercase tracking-wider text-zinc-200 transition -skew-x-12"
               >
                 <span className="block skew-x-12">Customize Car</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  audioEngine.playUiClick();
+                  setControllerModalOpen(true);
+                }}
+                className={`border px-5 py-3.5 text-sm font-black uppercase tracking-wider transition -skew-x-12 ${
+                  controllerConnected
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                    : 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                }`}
+              >
+                <span className="flex items-center gap-2 skew-x-12">
+                  <QrCode className="h-4 w-4" />
+                  {controllerConnected ? 'Phone Paired' : 'Phone Emulator'}
+                </span>
               </button>
             </div>
           </div>
@@ -709,6 +746,8 @@ export function SettingsPanel() {
   const sfxVolume = useGameStore((s) => s.sfxVolume);
   const muted = useGameStore((s) => s.muted);
   const setAudioSettings = useGameStore((s) => s.setAudioSettings);
+  const controllerConnected = useGameStore((s) => s.controllerConnected);
+  const setControllerModalOpen = useGameStore((s) => s.setControllerModalOpen);
   const steeringSensitivity = useGameStore((s) => s.steeringSensitivity);
   const setSteeringSensitivity = useGameStore((s) => s.setSteeringSensitivity);
   const autoDayNight = useGameStore((s) => s.autoDayNight);

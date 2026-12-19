@@ -6,6 +6,8 @@ import { GameplayHUD } from '@/game/ui/GameplayHUD';
 import { GameLogo } from '@/game/ui/GameLogo';
 import { GaragePanel } from '@/game/ui/GaragePanel';
 import { MultiplayerLobby } from '@/game/ui/MultiplayerLobby';
+import { HostControllerBridge } from '@/game/components/HostControllerBridge';
+import { PhoneControllerModal } from '@/game/ui/PhoneControllerModal';
 import {
   LeaderboardsPanel,
   MainMenu,
@@ -32,31 +34,41 @@ export default function HomePage() {
   const screen = useGameStore((s) => s.screen);
   const garageReturnToPlaying = useGameStore((s) => s.garageReturnToPlaying);
 
-  if (screen === 'playing') {
-    return (
-      <main className="relative h-screen w-screen overflow-hidden bg-slate-950">
-        <GameCanvas />
-        <GameplayHUD />
-      </main>
-    );
-  }
+  const renderScreen = () => {
+    if (screen === 'playing') {
+      return (
+        <main className="relative h-screen w-screen overflow-hidden bg-slate-950">
+          <GameCanvas />
+          <GameplayHUD />
+        </main>
+      );
+    }
 
-  if (screen === 'garage') {
-    return (
-      <>
-        {garageReturnToPlaying && (
-          <main className="hidden" aria-hidden="true">
-            <GameCanvas />
-          </main>
-        )}
-        <GaragePanel />
-      </>
-    );
-  }
-  if (screen === 'multiplayer') return <MultiplayerLobby />;
-  if (screen === 'leaderboards') return <LeaderboardsPanel />;
-  if (screen === 'profile') return <ProfilePanel />;
-  if (screen === 'settings') return <SettingsPanel />;
+    if (screen === 'garage') {
+      return (
+        <>
+          {garageReturnToPlaying && (
+            <main className="hidden" aria-hidden="true">
+              <GameCanvas />
+            </main>
+          )}
+          <GaragePanel />
+        </>
+      );
+    }
+    if (screen === 'multiplayer') return <MultiplayerLobby />;
+    if (screen === 'leaderboards') return <LeaderboardsPanel />;
+    if (screen === 'profile') return <ProfilePanel />;
+    if (screen === 'settings') return <SettingsPanel />;
 
-  return <MainMenu />;
+    return <MainMenu />;
+  };
+
+  return (
+    <>
+      <HostControllerBridge />
+      <PhoneControllerModal />
+      {renderScreen()}
+    </>
+  );
 }

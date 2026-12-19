@@ -162,6 +162,65 @@ async function main() {
     await combatA.leave(true);
     await combatB.leave(true);
     console.log('   Colyseus CombatRoom active phase & authoritative hit validation verified!');
+
+    // Test ControllerRoom (Phone Emulator <-> Desktop Host) flow
+    const ctrlPageRes = await fetch(`http://localhost:${TEST_NEXT_PORT}/controller?code=998877`);
+    assert.equal(ctrlPageRes.status, 200, '/controller page should return 200');
+    const ctrlHtml = await ctrlPageRes.text();
+    assert.ok(ctrlHtml.includes('Emulator'), '/controller HTML should mention Emulator');
+
+    const ctrlHost = await sdkA.joinOrCreate('controller_room', { pairCode: '998877', role: 'host' });
+    const ctrlPad = await sdkB.joinOrCreate('controller_room', {
+      pairCode: '998877',
+      role: 'pad',
+      deviceName: 'E2E Phone',
+    });
+
+    let receivedPadInput = null;
+    ctrlHost.onMessage('pad_input', (pkt) => {
+      receivedPadInput = pkt;
+    });
+    let receivedTelemetry = null;
+    ctrlPad.onMessage('hud_telemetry', (pkt) => {
+      receivedTelemetry = pkt;
+    });
+
+    ctrlPad.send('pad_input', {
+      throttle: 0.9,
+      steer: -0.5,
+      handbrake: false,
+      nitro: true,
+      firing: true,
+      horn: false,
+      seq: 1,
+      ts: Date.now(),
+    });
+    ctrlHost.send('hud_telemetry', {
+      speedKmh: 112,
+      gear: '4',
+      rpm: 5600,
+      nitro: 76,
+      health: 100,
+      maxHealth: 100,
+      armor: 80,
+      maxArmor: 80,
+      wantedLevel: 2,
+      activeWeapon: 'missile',
+      mode: 'open_world',
+      biome: 'City',
+      headlightsOn: true,
+      weaponsVisible: true,
+      vehicleName: 'Sierra RS',
+      paused: false,
+      ts: Date.now(),
+    });
+
+    await new Promise((r) => setTimeout(r, 250));
+    assert.ok(receivedPadInput && receivedPadInput.throttle === 0.9, 'Host should receive pad_input from phone');
+    assert.ok(receivedTelemetry && receivedTelemetry.speedKmh === 112, 'Phone should receive hud_telemetry from host');
+    await ctrlHost.leave(true);
+    await ctrlPad.leave(true);
+    console.log('   Colyseus ControllerRoom bidirectional pad_input + hud_telemetry verified!');
     console.log('ALL E2E CHECKS PASSED!');
   } finally {
     colyseusProc.kill();

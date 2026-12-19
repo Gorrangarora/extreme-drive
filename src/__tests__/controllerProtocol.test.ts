@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildEmptyTelemetryPacket,
+  clampControllerInput,
+  generatePairCode,
+  isValidPairCode,
+  normalizePairCode,
+} from '../game/controller/controllerProtocol';
+import { GET, POST } from '../app/api/controller/route';
+
+describe('mobile controller pairing & protocol', () => {
+  it('generates and validates 6-digit pairing codes', () => {
+    for (let i = 0; i < 20; i++) {
+      const code = generatePairCode();
+      expect(code).toMatch(/^[0-9]{6}$/);
+      expect(isValidPairCode(code)).toBe(true);
+    }
+
+    expect(normalizePairCode(' ab-12 9f ')).toBe('AB129F');
+    expect(isValidPairCode('AB129F')).toBe(true);
+    expect(isValidPairCode('12')).toBe(false);
+    expect(isValidPairCode('INVALID-CODE-TOO-LONG')).toBe(false);
+  });
+
+  it('clamps analog axes and filters unknown one-shot actions', () => {
+    const clamped = clampControllerInput({
+      throttle: 9.5,
+      steer: -4.2,
+      handbrake: true,
+      nitro: false,
+      firing: true,
+      horn: false,
+      action: 'cycle_camera',
+    });
+    expect(clamped.throttle).toBe(1);
+    expect(clamped.steer).toBe(-1);
+    expect(clamped.handbrake).toBe(true);
+    expect(clamped.firing).toBe(true);
+    expect(clamped.action).toBe('cycle_camera');
+
+    const badAction = clampControllerInput({
+      throttle: Number.NaN,
+      steer: Number.POSITIVE_INFINITY,
+      action: 'hack_server' as never,
+    });
+    expect(badAction.throttle).toBe(0);
+    expect(badAction.steer).toBe(0);
+    expect(badAction.action).toBeUndefined();
+  });
+
+  it('serves LAN info and pairs host + phone over /api/controller', async () => {
+    const infoRes = await GET(new Request('http://localhost:3000/api/controller?info=1'));
+    expect(infoRes.status).toBe(200);
+    const infoJson = (await infoRes.json()) as { ok: boolean; lanHosts: string[] };
+    expect(infoJson.ok).toBe(true);
+    expect(Array.isArray(infoJson.lanHosts)).toBe(true);
+
+    const code = '774422';
+    const regRes = await POST(
+      new Request('http://localhost:3000/api/controller', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, action: 'host_register', reset: true }),
+      })
+    );
+    expect(regRes.status).toBe(200);
+    expect(((await regRes.json()) as { hostConnected: boolean }).hostConnected).toBe(true);
+
+    const padConnRes = await POST(
+      new Request('http://localhost:3000/api/controller', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, action: 'pad_connect', deviceName: 'Test Phone' }),
+      })
+    );
+    expect(padConnRes.status).toBe(200);
+
+    const padInputRes = await POST(
+      new Request('http://localhost:3000/api/controller', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          action: 'pad_input',
+          input: {
+            throttle: 0.85,
+            steer: -0.4,
+            handbrake: false,
+            nitro: true,
+            firing: false,
+            horn: true,
+            action: 'toggle_headlights',
+          },
+        }),
+      })
+    );
+    expect(padInputRes.status).toBe(200);
+
+    const hostPollRes = await POST(
+      new Request('http://localhost:3000/api/controller', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          action: 'host_telemetry',
+          telemetry: { ...buildEmptyTelemetryPacket(), speedKmh: 98, gear: '4' },
+        }),
+      })
+    );
+    expect(hostPollRes.status).toBe(200);
+    const pollJson = (await hostPollRes.json()) as {
+      padConnected: boolean;
+      padDeviceName: string;
+      input: { throttle: number; steer: number; nitro: boolean; horn: boolean };
+      actions: string[];
+    };
+    expect(pollJson.padConnected).toBe(true);
+    expect(pollJson.padDeviceName).toBe('Test Phone');
+    expect(pollJson.input.throttle).toBeCloseTo(0.85);
+    expect(pollJson.input.steer).toBeCloseTo(-0.4);
+    expect(pollJson.input.nitro).toBe(true);
+    expect(pollJson.input.horn).toBe(true);
+    expect(pollJson.actions).toEqual(['toggle_headlights']);
+
+    // Drained actions should not repeat on next poll
+    const secondPoll = await POST(
+      new Request('http://localhost:3000/api/controller', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, action: 'host_telemetry' }),
+      })
+    );
+    const secondJson = (await secondPoll.json()) as { actions: string[] };
+    expect(secondJson.actions).toEqual([]);
+  });
+});

@@ -4,6 +4,24 @@ import { defineServer, defineRoom, matchMaker } from 'colyseus';
 import { RaceRoom } from './rooms/RaceRoom.js';
 import { CombatRoom } from './rooms/CombatRoom.js';
 import { OpenWorldRoom } from './rooms/OpenWorldRoom.js';
+import { ControllerRoom } from './rooms/ControllerRoom.js';
+
+function isPrivateLanOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname;
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.startsWith('192.168.') ||
+      host.startsWith('10.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
 
 const port = Number(process.env.PORT || 2567);
 const rawOrigins = process.env.ALLOWED_ORIGINS || 'http://localhost:3000';
@@ -17,12 +35,18 @@ const server = defineServer({
     race_room: defineRoom(RaceRoom).filterBy(['trackId', 'isPrivate', 'roomCode']),
     combat_room: defineRoom(CombatRoom).filterBy(['arenaId', 'variant', 'isPrivate', 'roomCode']),
     open_world_room: defineRoom(OpenWorldRoom),
+    controller_room: defineRoom(ControllerRoom).filterBy(['pairCode']),
   },
   express: (app) => {
     app.use(
       cors({
         origin: (origin, cb) => {
-          if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+          if (
+            !origin ||
+            allowedOrigins.includes('*') ||
+            allowedOrigins.includes(origin) ||
+            isPrivateLanOrigin(origin)
+          ) {
             cb(null, true);
           } else {
             cb(new Error('CORS origin not allowed'));

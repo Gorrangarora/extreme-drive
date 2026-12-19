@@ -1,5 +1,9 @@
 import { create } from 'zustand';
 import {
+  generatePairCode,
+  type ControllerTransportKind,
+} from '../controller/controllerProtocol';
+import {
   VEHICLES,
   type VehicleCustomization,
   createDefaultCustomization,
@@ -199,6 +203,13 @@ interface GameStoreState {
   multiplayerError: string | null;
   multiplayerPlayerCount: number;
 
+  // Mobile Phone Emulator Controller Pairing
+  controllerModalOpen: boolean;
+  controllerCode: string;
+  controllerConnected: boolean;
+  controllerTransport: ControllerTransportKind;
+  controllerPingMs: number;
+
   // Actions
   setScreen: (screen: GameScreen) => void;
   setPaused: (paused: boolean) => void;
@@ -289,6 +300,14 @@ interface GameStoreState {
     multiplayerError: string | null;
     multiplayerPlayerCount: number;
   }>) => void;
+
+  setControllerModalOpen: (open: boolean) => void;
+  regenerateControllerCode: () => void;
+  setControllerStatus: (patch: Partial<{
+    controllerConnected: boolean;
+    controllerTransport: ControllerTransportKind;
+    controllerPingMs: number;
+  }>) => void;
 }
 
 const initialCustomizations: Record<string, VehicleCustomization> = {};
@@ -374,6 +393,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   multiplayerConnected: false,
   multiplayerError: null,
   multiplayerPlayerCount: 1,
+
+  controllerModalOpen: false,
+  controllerCode: generatePairCode(),
+  controllerConnected: false,
+  controllerTransport: 'none',
+  controllerPingMs: 0,
 
   setScreen: (screen) => set({ screen }),
   setPaused: (paused) => set({ paused }),
@@ -522,4 +547,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setRaceState: (patch) => set((s) => ({ ...s, ...patch })),
   setCombatArenaState: (patch) => set((s) => ({ ...s, ...patch })),
   setMultiplayerState: (patch) => set((s) => ({ ...s, ...patch })),
+
+  setControllerModalOpen: (controllerModalOpen) => set({ controllerModalOpen }),
+  regenerateControllerCode: () =>
+    set({
+      controllerCode: generatePairCode(),
+      controllerConnected: false,
+      controllerTransport: 'none',
+      controllerPingMs: 0,
+    }),
+  setControllerStatus: (patch) => set((s) => ({ ...s, ...patch })),
 }));
