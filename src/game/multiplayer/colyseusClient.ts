@@ -23,8 +23,22 @@ export interface PublicRoomSummary {
   };
 }
 
+export function isMultiplayerConfigured(): boolean {
+  const envUrl = process.env.NEXT_PUBLIC_MULTIPLAYER_URL;
+  if (envUrl && !envUrl.includes('your-colyseus-server')) {
+    return true;
+  }
+  if (typeof window !== 'undefined') {
+    const h = window.location.hostname;
+    return h === 'localhost' || h === '127.0.0.1';
+  }
+  return false;
+}
+
 export function getMultiplayerBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_MULTIPLAYER_URL || 'http://localhost:2567';
+  const envUrl = process.env.NEXT_PUBLIC_MULTIPLAYER_URL;
+  if (envUrl && !envUrl.includes('your-colyseus-server')) return envUrl;
+  return 'http://localhost:2567';
 }
 
 class MultiplayerController {
@@ -41,6 +55,13 @@ class MultiplayerController {
   }
 
   public async checkServerHealth(): Promise<{ online: boolean; error?: string }> {
+    if (!isMultiplayerConfigured()) {
+      return {
+        online: false,
+        error:
+          'Online multiplayer server is not configured on this standalone Vercel site. Play Open World, AI Racing, and AI Smash Arena offline or set NEXT_PUBLIC_MULTIPLAYER_URL.',
+      };
+    }
     try {
       const res = await fetch(`${getMultiplayerBaseUrl()}/health`, {
         method: 'GET',
@@ -61,6 +82,14 @@ class MultiplayerController {
     rooms: PublicRoomSummary[];
     error?: string;
   }> {
+    if (!isMultiplayerConfigured()) {
+      return {
+        online: false,
+        rooms: [],
+        error:
+          'Standalone Vercel deployment mode: host the persistent server/ directory separately and set NEXT_PUBLIC_MULTIPLAYER_URL for live WebSocket rooms. Open World, AI Racing, and AI Smash & Crash Arena work immediately!',
+      };
+    }
     try {
       const res = await fetch(`${getMultiplayerBaseUrl()}/api/rooms`, {
         method: 'GET',

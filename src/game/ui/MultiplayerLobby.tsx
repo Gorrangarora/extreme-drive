@@ -18,6 +18,7 @@ import {
   multiplayerClient,
   type PublicRoomSummary,
   getMultiplayerBaseUrl,
+  isMultiplayerConfigured,
 } from '../multiplayer/colyseusClient';
 import { RACE_TRACKS } from '../racing/tracks';
 import { COMBAT_ARENAS, type CombatVariant } from '../combat/arenas';
@@ -185,7 +186,8 @@ export function MultiplayerLobby() {
             <div>
               <h1 className="text-2xl font-black uppercase tracking-wider">Online Multiplayer</h1>
               <p className="text-xs text-slate-400">
-                Real-time authoritative Colyseus WebSockets • {getMultiplayerBaseUrl()}
+                Real-time authoritative Colyseus WebSockets •{' '}
+                {isMultiplayerConfigured() ? getMultiplayerBaseUrl() : 'Standalone Web Mode'}
               </p>
             </div>
           </div>
@@ -211,12 +213,30 @@ export function MultiplayerLobby() {
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-4 text-sm text-amber-200">
-            <div className="font-bold">Multiplayer Connection Status</div>
-            <div className="mt-1 text-xs text-amber-300/90">{errorMsg}</div>
-            <div className="mt-2 text-xs text-slate-300">
-              To start the local persistent Colyseus server, run:{' '}
-              <code className="rounded bg-slate-900 px-2 py-0.5 text-cyan-300">npm run server:dev</code>
+          <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 p-4 text-sm text-amber-200 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="font-bold">Multiplayer Connection Status</div>
+              <div className="mt-1 text-xs text-amber-300/90">{errorMsg}</div>
+              {isMultiplayerConfigured() && (
+                <div className="mt-2 text-xs text-slate-300">
+                  To start the local persistent Colyseus server, run:{' '}
+                  <code className="rounded bg-slate-900 px-2 py-0.5 text-cyan-300">npm run server:dev</code>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => startMode('open_world')}
+                className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-black uppercase text-white hover:bg-cyan-500"
+              >
+                Play Open World
+              </button>
+              <button
+                onClick={() => startMode('racing', { trackId })}
+                className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-black uppercase text-white hover:bg-emerald-500"
+              >
+                Race vs AI
+              </button>
             </div>
           </div>
         )}
