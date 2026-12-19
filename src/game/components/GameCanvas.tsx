@@ -1,0 +1,216 @@
+'use client';
+
+import { Suspense, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { Physics } from '@react-three/rapier';
+import { EffectComposer, Bloom } from '@react-three/postprocessing';
+import {
+  useGameStore,
+  GRAPHICS_PRESETS,
+} from '../engine/store';
+import { liveTelemetry } from '../engine/telemetry';
+import {
+  CHUNK_GRID_COUNT,
+  CHUNK_SIZE,
+  WORLD_HALF_SIZE,
+  clamp,
+  getDriveableSurfaceHeight,
+} from '../world/worldMap';
+import { getTrackById } from '../racing/tracks';
+import { getArenaById } from '../combat/arenas';
+import { TerrainChunks } from './world/TerrainChunks';
+import { WorldArchitecture } from './world/WorldArchitecture';
+import { SkyAndWeather } from './world/SkyAndWeather';
+import { CombatArenaScene } from './CombatArenaScene';
+import { PlayerCar } from './PlayerCar';
+import { TrafficAndCombatManager } from './TrafficAndCombatManager';
+import { RacingManager } from './RacingManager';
+import { CombatVFXRenderer } from './CombatVFX';
+import { LiveMirrorsRenderer } from './LiveMirrorsRenderer';
+import type { LockTargetCandidate } from '../combat/combatSystem';
+import { multiplayerClient } from '../multiplayer/colyseusClient';
+
+function WorldChunkTracker({
+  initialChunk,
+  onChunkChange,
+}: {
+  initialChunk: { cx: number; cz: number };
+  onChunkChange: (cx: number, cz: number) => void;
+}) {
+  const lastChunkRef = useRef(initialChunk);
+
+  useFrame(() => {
+    if (
+      Math.abs(liveTelemetry.x - (lastChunkRef.current.cx * CHUNK_SIZE - WORLD_HALF_SIZE)) >
+      CHUNK_SIZE * 2
+    ) {
+      // keep sync after respawn / mode change
+    }
+    const cx = clamp(
+      Math.floor((liveTelemetry.x + WORLD_HALF_SIZE) / CHUNK_SIZE),
+      0,
+      CHUNK_GRID_COUNT - 1
+    );
+    const cz = clamp(
+      Math.floor((liveTelemetry.z + WORLD_HALF_SIZE) / CHUNK_SIZE),
+      0,
+      CHUNK_GRID_COUNT - 1
+    );
+    if (cx !== lastChunkRef.current.cx || cz !== lastChunkRef.current.cz) {
+      lastChunkRef.current = { cx, cz };
+      onChunkChange(cx, cz);
+    }
+  });
+
+  return null;
+}
+
+export default function GameCanvas() {
+  const mode = useGameStore((s) => s.mode);
+  const paused = useGameStore((s) => s.paused);
+  const graphicsQuality = useGameStore((s) => s.graphicsQuality);
+  const selectedTrackId = useGameStore((s) => s.selectedTrackId);
+  const selectedArenaId = useGameStore((s) => s.selectedArenaId);
+  const raceStatus = useGameStore((s) => s.raceStatus);
+  const combatStatus = useGameStore((s) => s.combatStatus);
+
+  const preset = GRAPHICS_PRESETS[graphicsQuality];
+  const targetCandidatesRef = useRef<LockTargetCandidate[]>([]);
+  const pickupCooldownsRef = useRef<Record<string, number>>({});
+
+  const spawn = useMemo(() => {
+    if (mode === 'racing') {
+      const track = getTrackById(selectedTrackId);
+      const cp0 = track.checkpoints[0];
+      const { height } = getDriveableSurfaceHeight(cp0.x, cp0.z);
+      return {
+        pos: [cp0.x, height + 0.18, cp0.z] as [number, number, number],
+        heading: track.startHeading,
+      };
+    }
+    if (mode === 'combat') {
+      const arena = getArenaById(selectedArenaId);
+      const sp0 = arena.spawnPoints[0];
+      return {
+        pos: [sp0.x, 0.25, sp0.z] as [number, number, number],
+        heading: sp0.heading,
+      };
+    }
+    // Open world downtown center hub
+    const { height } = getDriveableSurfaceHeight(0, 42);
+    return {
+      pos: [0, height + 0.18, 42] as [number, number, number],
+      heading: Math.PI,
+    };
+  }, [mode, selectedTrackId, selectedArenaId]);
+
+  const spawnChunk = useMemo(
+    () => ({
+      cx: clamp(Math.floor((spawn.pos[0] + WORLD_HALF_SIZE) / CHUNK_SIZE), 0, CHUNK_GRID_COUNT - 1),
+      cz: clamp(Math.floor((spawn.pos[2] + WORLD_HALF_SIZE) / CHUNK_SIZE), 0, CHUNK_GRID_COUNT - 1),
+    }),
+    [spawn]
+  );
+
+  const spawnKey = `${mode}-${selectedTrackId}-${selectedArenaId}`;
+  const [trackedChunk, setTrackedChunk] = useState(() => ({
+    cx: spawnChunk.cx,
+    cz: spawnChunk.cz,
+    forSpawnKey: spawnKey,
+  }));
+  const playerChunk =
+    trackedChunk.forSpawnKey === spawnKey
+      ? trackedChunk
+      : { cx: spawnChunk.cx, cz: spawnChunk.cz, forSpawnKey: spawnKey };
+
+  const controlsLocked =
+    paused ||
+    (mode === 'racing' &&
+      (raceStatus === 'lobby' || raceStatus === 'countdown' || raceStatus === 'finished')) ||
+    (mode === 'combat' &&
+      (combatStatus === 'lobby' || combatStatus === 'countdown' || combatStatus === 'finished'));
+
+  return (
+    <Canvas
+      shadows={preset.shadows}
+      dpr={preset.dpr}
+      gl={{
+        antialias: graphicsQuality !== 'LOW',
+        powerPreference: 'high-performance',
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.05,
+      }}
+      camera={{ fov: 58, near: 0.4, far: preset.farClip }}
+      className="h-full w-full select-none"
+    >
+      <Suspense fallback={null}>
+        {mode !== 'combat' ? <SkyAndWeather /> : null}
+
+        <Physics
+          gravity={[0, -20, 0]}
+          timeStep={1 / 60}
+          interpolate
+          numSolverIterations={8}
+          numInternalPgsIterations={2}
+          paused={paused}
+        >
+          {mode !== 'combat' ? (
+            <>
+              <WorldChunkTracker
+                key={spawnKey}
+                initialChunk={spawnChunk}
+                onChunkChange={(cx, cz) => setTrackedChunk({ cx, cz, forSpawnKey: spawnKey })}
+              />
+              <TerrainChunks
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+                viewRadius={preset.chunkViewRadius}
+              />
+              <WorldArchitecture />
+            </>
+          ) : (
+            <CombatArenaScene
+              arenaId={selectedArenaId}
+              pickupCooldownsRef={pickupCooldownsRef}
+            />
+          )}
+
+          <PlayerCar
+            spawnPosition={spawn.pos}
+            spawnHeading={spawn.heading}
+            controlsLocked={controlsLocked}
+            targetCandidatesRef={targetCandidatesRef}
+            onPlayerFireNetwork={(weapon, payload) => {
+              multiplayerClient.sendWeaponFire(weapon, payload);
+            }}
+          />
+
+          <TrafficAndCombatManager
+            targetCandidatesRef={targetCandidatesRef}
+            pickupCooldownsRef={pickupCooldownsRef}
+            onRemoteHit={(targetSessionId, damage) => {
+              multiplayerClient.sendRemoteHit(targetSessionId, damage);
+            }}
+          />
+
+          <RacingManager
+            onSendRaceProgress={(lap, cp, finished, finishTimeMs) => {
+              multiplayerClient.sendRaceProgress(lap, cp, finished, finishTimeMs);
+            }}
+          />
+
+          <CombatVFXRenderer />
+        </Physics>
+
+        {preset.postProcessing && preset.bloom && (
+          <EffectComposer multisampling={0}>
+            <Bloom intensity={0.45} luminanceThreshold={0.95} mipmapBlur />
+          </EffectComposer>
+        )}
+
+        <LiveMirrorsRenderer />
+      </Suspense>
+    </Canvas>
+  );
+}
