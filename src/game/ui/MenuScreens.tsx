@@ -812,8 +812,6 @@ export function SettingsPanel() {
   const sfxVolume = useGameStore((s) => s.sfxVolume);
   const muted = useGameStore((s) => s.muted);
   const setAudioSettings = useGameStore((s) => s.setAudioSettings);
-  const controllerConnected = useGameStore((s) => s.controllerConnected);
-  const setControllerModalOpen = useGameStore((s) => s.setControllerModalOpen);
   const steeringSensitivity = useGameStore((s) => s.steeringSensitivity);
   const setSteeringSensitivity = useGameStore((s) => s.setSteeringSensitivity);
   const autoDayNight = useGameStore((s) => s.autoDayNight);

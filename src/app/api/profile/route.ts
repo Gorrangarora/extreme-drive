@@ -10,7 +10,7 @@ const ProfilePatchSchema = z.object({
       vehicleId: z.string().min(2).max(64),
       paintColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
       accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-      finish: z.enum(['metallic', 'matte', 'gloss', 'chrome']),
+      finish: z.enum(['metallic', 'matte', 'gloss', 'chrome', 'iridescent', 'carbon']),
       wheelStyle: z.string().min(2).max(32),
       wheelColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
       spoiler: z.string().min(2).max(32),

@@ -92,7 +92,9 @@ export default function MobileControllerEmulatorPage() {
   const [preferLandscape, setPreferLandscape] = useState(true);
   const [inputFocused, setInputFocused] = useState(false);
   const [viewport, setViewport] = useState<{ w: number; h: number; angle: number } | null>(null);
-  const [isSecureCtx, setIsSecureCtx] = useState(true);
+  const [isSecureCtx] = useState(() =>
+    typeof window !== 'undefined' ? window.isSecureContext : true
+  );
   const [gyroNeedsPermission, setGyroNeedsPermission] = useState(false);
   const [gyroSource, setGyroSource] = useState<GyroSourceKind>('none');
   const [gyroTiltDeg, setGyroTiltDeg] = useState(0);
@@ -171,7 +173,6 @@ export default function MobileControllerEmulatorPage() {
   // Measure viewport dimensions + orientation and attempt hardware landscape lock
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    setIsSecureCtx(window.isSecureContext);
 
     const updateVp = () => {
       const angle =
@@ -190,8 +191,10 @@ export default function MobileControllerEmulatorPage() {
     const params = new URLSearchParams(window.location.search);
     const urlCode = normalizePairCode(params.get('code') ?? '');
     if (isValidPairCode(urlCode)) {
-      setPairCodeInput(urlCode);
-      setActiveCode(urlCode);
+      queueMicrotask(() => {
+        setPairCodeInput(urlCode);
+        setActiveCode(urlCode);
+      });
     }
 
     updateVp();
@@ -309,8 +312,6 @@ export default function MobileControllerEmulatorPage() {
   useEffect(() => {
     if (steerMode !== 'gyro' || typeof window === 'undefined') {
       inputRef.current.gyroSteer = 0;
-      setGyroSource('none');
-      setGyroTiltDeg(0);
       gyroZeroRef.current = null;
       gyroSmoothRef.current = 0;
       gyroGripLockRef.current = null;
@@ -528,40 +529,47 @@ export default function MobileControllerEmulatorPage() {
     flushInputs();
   };
 
-  const makeHoldButtonHandlers = (
+  const handleHoldPointerDown = (
+    e: ReactPointerEvent<HTMLElement>,
     key: 'gas' | 'brake' | 'drift' | 'nitro' | 'fire' | 'horn',
-    onToggle: (pressed: boolean) => void
-  ) => ({
-    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
-      e.preventDefault();
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore
-      }
-      vibrate(key === 'fire' || key === 'nitro' ? 18 : 10);
-      onToggle(true);
-      setPedalsUi((prev) => ({ ...prev, [key]: true }));
-      flushInputs();
-    },
-    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => {
-      e.preventDefault();
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // ignore
-      }
-      onToggle(false);
-      setPedalsUi((prev) => ({ ...prev, [key]: false }));
-      flushInputs();
-    },
-    onPointerCancel: () => {
-      onToggle(false);
-      setPedalsUi((prev) => ({ ...prev, [key]: false }));
-      flushInputs();
-    },
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  });
+    inputField: 'gas' | 'brake' | 'handbrake' | 'nitro' | 'firing' | 'horn'
+  ) => {
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    vibrate(key === 'fire' || key === 'nitro' ? 18 : 10);
+    inputRef.current[inputField] = true;
+    setPedalsUi((prev) => ({ ...prev, [key]: true }));
+    flushInputs();
+  };
+
+  const handleHoldPointerUp = (
+    e: ReactPointerEvent<HTMLElement>,
+    key: 'gas' | 'brake' | 'drift' | 'nitro' | 'fire' | 'horn',
+    inputField: 'gas' | 'brake' | 'handbrake' | 'nitro' | 'firing' | 'horn'
+  ) => {
+    e.preventDefault();
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    inputRef.current[inputField] = false;
+    setPedalsUi((prev) => ({ ...prev, [key]: false }));
+    flushInputs();
+  };
+
+  const handleHoldPointerCancel = (
+    key: 'gas' | 'brake' | 'drift' | 'nitro' | 'fire' | 'horn',
+    inputField: 'gas' | 'brake' | 'handbrake' | 'nitro' | 'firing' | 'horn'
+  ) => {
+    inputRef.current[inputField] = false;
+    setPedalsUi((prev) => ({ ...prev, [key]: false }));
+    flushInputs();
+  };
 
   const toggleFullscreenLandscape = async () => {
     if (typeof document === 'undefined') return;
@@ -601,6 +609,9 @@ export default function MobileControllerEmulatorPage() {
     }));
     if (m === 'gyro') {
       void requestMotionPermissionsFromGesture();
+    } else {
+      setGyroSource('none');
+      setGyroTiltDeg(0);
     }
     setSteerMode(m);
     flushInputs();
@@ -1220,9 +1231,10 @@ export default function MobileControllerEmulatorPage() {
           <div className="grid grid-cols-4 gap-1.5">
             <button
               type="button"
-              {...makeHoldButtonHandlers('nitro', (p) => {
-                inputRef.current.nitro = p;
-              })}
+              onPointerDown={(e) => handleHoldPointerDown(e, 'nitro', 'nitro')}
+              onPointerUp={(e) => handleHoldPointerUp(e, 'nitro', 'nitro')}
+              onPointerCancel={() => handleHoldPointerCancel('nitro', 'nitro')}
+              onContextMenu={(e) => e.preventDefault()}
               className={`flex items-center justify-center gap-1 rounded-xl border py-1.5 text-[10px] font-black uppercase transition ${
                 pedalsUi.nitro
                   ? 'border-cyan-300 bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-500/40'
@@ -1234,9 +1246,10 @@ export default function MobileControllerEmulatorPage() {
 
             <button
               type="button"
-              {...makeHoldButtonHandlers('fire', (p) => {
-                inputRef.current.firing = p;
-              })}
+              onPointerDown={(e) => handleHoldPointerDown(e, 'fire', 'firing')}
+              onPointerUp={(e) => handleHoldPointerUp(e, 'fire', 'firing')}
+              onPointerCancel={() => handleHoldPointerCancel('fire', 'firing')}
+              onContextMenu={(e) => e.preventDefault()}
               className={`flex items-center justify-center gap-1 rounded-xl border py-1.5 text-[10px] font-black uppercase transition ${
                 pedalsUi.fire
                   ? 'border-rose-300 bg-rose-500 text-white shadow-lg shadow-rose-500/40'
@@ -1248,9 +1261,10 @@ export default function MobileControllerEmulatorPage() {
 
             <button
               type="button"
-              {...makeHoldButtonHandlers('drift', (p) => {
-                inputRef.current.handbrake = p;
-              })}
+              onPointerDown={(e) => handleHoldPointerDown(e, 'drift', 'handbrake')}
+              onPointerUp={(e) => handleHoldPointerUp(e, 'drift', 'handbrake')}
+              onPointerCancel={() => handleHoldPointerCancel('drift', 'handbrake')}
+              onContextMenu={(e) => e.preventDefault()}
               className={`flex items-center justify-center gap-1 rounded-xl border py-1.5 text-[10px] font-black uppercase transition ${
                 pedalsUi.drift
                   ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/40'
@@ -1262,9 +1276,10 @@ export default function MobileControllerEmulatorPage() {
 
             <button
               type="button"
-              {...makeHoldButtonHandlers('horn', (p) => {
-                inputRef.current.horn = p;
-              })}
+              onPointerDown={(e) => handleHoldPointerDown(e, 'horn', 'horn')}
+              onPointerUp={(e) => handleHoldPointerUp(e, 'horn', 'horn')}
+              onPointerCancel={() => handleHoldPointerCancel('horn', 'horn')}
+              onContextMenu={(e) => e.preventDefault()}
               className={`flex items-center justify-center gap-1 rounded-xl border py-1.5 text-[10px] font-black uppercase transition ${
                 pedalsUi.horn
                   ? 'border-indigo-300 bg-indigo-400 text-slate-950'
@@ -1298,9 +1313,10 @@ export default function MobileControllerEmulatorPage() {
           <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 pt-1.5">
             <button
               type="button"
-              {...makeHoldButtonHandlers('brake', (p) => {
-                inputRef.current.brake = p;
-              })}
+              onPointerDown={(e) => handleHoldPointerDown(e, 'brake', 'brake')}
+              onPointerUp={(e) => handleHoldPointerUp(e, 'brake', 'brake')}
+              onPointerCancel={() => handleHoldPointerCancel('brake', 'brake')}
+              onContextMenu={(e) => e.preventDefault()}
               className={`flex touch-none flex-col items-center justify-center rounded-2xl border-2 transition ${
                 pedalsUi.brake
                   ? 'scale-[0.98] border-rose-300 bg-gradient-to-t from-rose-600 to-rose-400 text-white shadow-xl shadow-rose-500/35'
@@ -1313,9 +1329,10 @@ export default function MobileControllerEmulatorPage() {
 
             <button
               type="button"
-              {...makeHoldButtonHandlers('gas', (p) => {
-                inputRef.current.gas = p;
-              })}
+              onPointerDown={(e) => handleHoldPointerDown(e, 'gas', 'gas')}
+              onPointerUp={(e) => handleHoldPointerUp(e, 'gas', 'gas')}
+              onPointerCancel={() => handleHoldPointerCancel('gas', 'gas')}
+              onContextMenu={(e) => e.preventDefault()}
               className={`flex touch-none flex-col items-center justify-center rounded-2xl border-2 transition ${
                 pedalsUi.gas
                   ? 'scale-[0.98] border-emerald-200 bg-gradient-to-t from-emerald-500 to-cyan-400 text-slate-950 shadow-xl shadow-emerald-500/40'

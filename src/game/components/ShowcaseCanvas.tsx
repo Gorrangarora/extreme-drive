@@ -126,14 +126,13 @@ function CameraRig({
       computeFullCarFraming(
         selectedVehicleId,
         cameraPreset,
-        turntableYawRef.current,
+        0,
         40,
         aspect,
         autoRotate,
         interactive
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selectedVehicleId, cameraPreset, presetNonce, aspect, autoRotate, interactive]
+    [selectedVehicleId, cameraPreset, aspect, autoRotate, interactive]
   );
 
   useEffect(() => {

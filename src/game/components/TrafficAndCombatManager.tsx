@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import {
@@ -122,6 +122,15 @@ export function TrafficAndCombatManager({
   const selectedArenaId = useGameStore((s) => s.selectedArenaId);
   const combatVariant = useGameStore((s) => s.combatVariant);
   const isMultiplayerCombat = useGameStore((s) => s.isMultiplayerCombat);
+  const isMultiplayerRace = useGameStore((s) => s.isMultiplayerRace);
+  const multiplayerConnected = useGameStore((s) => s.multiplayerConnected);
+  const showRemoteVehicles =
+    isMultiplayerCombat || isMultiplayerRace || (mode === 'open_world' && multiplayerConnected);
+
+  const [remoteRoster, setRemoteRoster] = useState<
+    Array<{ id: string; vehicleId: string; paintColor: string; team?: 'red' | 'blue' }>
+  >([]);
+  const lastRosterSigRef = useRef('');
 
   const preset = GRAPHICS_PRESETS[graphicsQuality];
   const trafficPoolRef = useRef<TrafficVehicleState[]>([]);
@@ -955,21 +964,42 @@ export function TrafficAndCombatManager({
       }
     }
 
-    if (remoteGroupRef.current && state.clock.elapsedTime > 0) {
+    if (showRemoteVehicles) {
       const remotes = liveTelemetry.remoteEntities;
-      const children = remoteGroupRef.current.children;
-      for (let i = 0; i < children.length; i++) {
-        const obj = children[i];
-        const rem = remotes[i];
-        if (rem && rem.alive) {
-          obj.visible = true;
-          tmpRemotePos.current.set(rem.x, rem.y - 0.1, rem.z);
-          obj.position.lerp(tmpRemotePos.current, 0.3);
-          obj.rotation.set(0, rem.heading, 0);
-        } else {
-          obj.visible = false;
+      const sig = remotes
+        .map((r) => `${r.id}:${r.vehicleId}:${r.paintColor}:${r.team ?? ''}`)
+        .join('|');
+      if (sig !== lastRosterSigRef.current) {
+        lastRosterSigRef.current = sig;
+        setRemoteRoster(
+          remotes.map((r) => ({
+            id: r.id,
+            vehicleId: r.vehicleId,
+            paintColor: r.paintColor,
+            team: r.team,
+          }))
+        );
+      }
+
+      if (remoteGroupRef.current && state.clock.elapsedTime > 0) {
+        const children = remoteGroupRef.current.children;
+        for (let i = 0; i < children.length; i++) {
+          const obj = children[i];
+          const rosterEntry = remoteRoster[i];
+          const rem = rosterEntry ? remotes.find((r) => r.id === rosterEntry.id) : undefined;
+          if (rem && rem.alive) {
+            obj.visible = true;
+            tmpRemotePos.current.set(rem.x, rem.y - 0.1, rem.z);
+            obj.position.lerp(tmpRemotePos.current, 0.3);
+            obj.rotation.set(0, rem.heading, 0);
+          } else {
+            obj.visible = false;
+          }
         }
       }
+    } else if (lastRosterSigRef.current !== '') {
+      lastRosterSigRef.current = '';
+      setRemoteRoster([]);
     }
   });
 
@@ -1186,26 +1216,21 @@ export function TrafficAndCombatManager({
           </RigidBody>
         ))}
 
-      {/* Online Multiplayer Remote Vehicles */}
-      {(isMultiplayerCombat || mode === 'racing') && (
+      {/* Online Multiplayer Remote Vehicles (Open World, Racing & Combat) */}
+      {showRemoteVehicles && (
         <group ref={remoteGroupRef}>
-          {Array.from({ length: 10 }).map((_, i) => {
-            const rem = liveTelemetry.remoteEntities[i];
-            return (
-              <group key={i} visible={Boolean(rem)}>
-                {rem && (
-                  <VehicleModel
-                    vehicleId={rem.vehicleId}
-                    paintColorOverride={rem.paintColor}
-                    showWeapons={mode === 'combat'}
-                    teamBadgeColor={
-                      rem.team === 'red' ? '#ef4444' : rem.team === 'blue' ? '#3b82f6' : undefined
-                    }
-                  />
-                )}
-              </group>
-            );
-          })}
+          {remoteRoster.map((rem) => (
+            <group key={rem.id}>
+              <VehicleModel
+                vehicleId={rem.vehicleId}
+                paintColorOverride={rem.paintColor}
+                showWeapons={mode === 'combat'}
+                teamBadgeColor={
+                  rem.team === 'red' ? '#ef4444' : rem.team === 'blue' ? '#3b82f6' : undefined
+                }
+              />
+            </group>
+          ))}
         </group>
       )}
     </group>

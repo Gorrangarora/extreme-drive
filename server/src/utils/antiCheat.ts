@@ -5,6 +5,8 @@ export interface MovementSample {
   timestampMs: number;
 }
 
+export const SERVER_WORLD_HALF_SIZE = 2700;
+
 /**
  * Authoritative anti-cheat sanity check against speed-hacks / teleportation.
  * Allows generous buffer for nitro bursts, lag spikes, and collisions while rejecting blatant impossible jumps.
@@ -21,13 +23,13 @@ export function validateMovementDelta(
   const dist = Math.hypot(dx, dy, dz);
   const speedMs = dist / dtSec;
 
-  // Reject NaN/Inf or out-of-world coordinates
+  // Reject NaN/Inf or out-of-world coordinates (matches 5.4km WORLD_HALF_SIZE = 2700)
   if (
     !Number.isFinite(next.x) ||
     !Number.isFinite(next.y) ||
     !Number.isFinite(next.z) ||
-    Math.abs(next.x) > 1900 ||
-    Math.abs(next.z) > 1900 ||
+    Math.abs(next.x) > SERVER_WORLD_HALF_SIZE ||
+    Math.abs(next.z) > SERVER_WORLD_HALF_SIZE ||
     next.y < -30 ||
     next.y > 400
   ) {
