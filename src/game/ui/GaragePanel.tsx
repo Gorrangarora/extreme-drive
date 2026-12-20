@@ -71,6 +71,7 @@ export function GaragePanel() {
   const [mobileSection, setMobileSection] = useState<'fleet' | 'custom'>('custom');
   const [categoryFilter, setCategoryFilter] = useState<'all' | VehicleCategory>('all');
   const [cameraPreset, setCameraPreset] = useState<ShowroomCameraPreset>('hero');
+  const [presetNonce, setPresetNonce] = useState(0);
   const [autoRotate, setAutoRotate] = useState(true);
 
   const activeVehicle = VEHICLES.find((v) => v.id === selectedVehicleId) ?? VEHICLES[0];
@@ -628,13 +629,18 @@ export function GaragePanel() {
       {/* Main 3-Pane Workspace: Dedicated Center 3D Car Stage so Sidebars Never Clip the Car */}
       <div className="flex flex-1 min-h-0 flex-col md:flex-row overflow-hidden">
         {/* Desktop Left Sidebar: Vehicle Selector */}
-        <aside className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col border-r border-slate-800/90 bg-slate-950/92 p-3 min-h-0">
+        <aside className="hidden md:flex md:w-60 lg:w-64 shrink-0 flex-col border-r border-slate-800/90 bg-slate-950/92 p-3 min-h-0">
           {fleetSection}
         </aside>
 
         {/* Unobstructed Full-Car 3D Viewport */}
         <main className="relative h-[40vh] min-h-[230px] md:h-full md:flex-1 min-w-0 bg-[#1d2229]">
-          <ShowcaseCanvas interactive cameraPreset={cameraPreset} autoRotate={autoRotate} />
+          <ShowcaseCanvas
+            interactive
+            cameraPreset={cameraPreset}
+            presetNonce={presetNonce}
+            autoRotate={autoRotate}
+          />
 
           {/* Minimal Top-Center Full-Car Camera Controls (Zero Overlap with Tires/Bumpers) */}
           <div className="pointer-events-auto absolute top-2.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-xl border border-white/12 bg-slate-950/75 px-2.5 py-1.5 backdrop-blur-md shadow-lg whitespace-nowrap">
@@ -652,6 +658,7 @@ export function GaragePanel() {
                 onClick={() => {
                   audioEngine.playUiClick();
                   setCameraPreset(cam.id);
+                  setPresetNonce((n) => n + 1);
                   if (cam.id !== 'hero') setAutoRotate(false);
                 }}
                 className={`rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
@@ -685,7 +692,7 @@ export function GaragePanel() {
         </main>
 
         {/* Desktop Right Sidebar: Stats & Customization */}
-        <aside className="hidden md:flex md:w-72 lg:w-80 xl:w-88 shrink-0 flex-col border-l border-slate-800/90 bg-slate-950/92 p-3.5 min-h-0">
+        <aside className="hidden md:flex md:w-72 lg:w-80 shrink-0 flex-col border-l border-slate-800/90 bg-slate-950/92 p-3.5 min-h-0">
           {customSection}
         </aside>
 
