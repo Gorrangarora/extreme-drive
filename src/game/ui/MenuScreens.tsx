@@ -13,7 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useGameStore, type GraphicsQuality, type KeybindMap } from '../engine/store';
+import { useGameStore, type GraphicsQuality, type KeybindMap, type TouchControlMode } from '../engine/store';
 import { RACE_TRACKS } from '../racing/tracks';
 import { COMBAT_ARENAS, type CombatVariant } from '../combat/arenas';
 import { VEHICLES, computeEffectiveStats } from '../vehicles/catalog';
@@ -822,6 +822,8 @@ export function SettingsPanel() {
   const keybinds = useGameStore((s) => s.keybinds);
   const setKeybind = useGameStore((s) => s.setKeybind);
   const resetKeybinds = useGameStore((s) => s.resetKeybinds);
+  const touchControlMode = useGameStore((s) => s.touchControlMode);
+  const setTouchControlMode = useGameStore((s) => s.setTouchControlMode);
   const [capturingKey, setCapturingKey] = useState<keyof KeybindMap | null>(null);
 
   useEffect(() => {
@@ -1001,6 +1003,26 @@ export function SettingsPanel() {
                 </kbd>
               </button>
             ))}
+          </div>
+          <div className="pt-2">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+              Mobile Touch Steering
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(['buttons', 'wheel', 'tilt'] as TouchControlMode[]).map((tm) => (
+                <button
+                  key={tm}
+                  onClick={() => setTouchControlMode(tm)}
+                  className={`py-2 text-[11px] font-black uppercase ${
+                    touchControlMode === tm
+                      ? 'bg-red-600 text-white'
+                      : 'bg-zinc-950 border border-zinc-800 text-zinc-300'
+                  }`}
+                >
+                  {tm === 'buttons' ? 'Touch Buttons' : tm === 'wheel' ? 'Steering Wheel' : 'Tilt Gyro'}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="text-[11px] text-zinc-400 pt-1">
             Gamepad supported automatically (Left Stick: Steer • RT/LT: Gas/Brake • A: Drift • B: Nitro).

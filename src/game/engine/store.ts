@@ -28,6 +28,7 @@ export type WeaponSlot = 'mg' | 'missile' | 'mine';
 export type CameraStyle = 'chase' | 'far' | 'hood' | 'bumper' | 'cockpit' | 'side';
 export type RadioStation = 'off' | 'synthwave' | 'apex_bass' | 'chill';
 export type PhotoFilter = 'natural' | 'noir' | 'cyber' | 'golden';
+export type TouchControlMode = 'buttons' | 'wheel' | 'tilt';
 
 export interface KeybindMap {
   accelerate: string;
@@ -176,6 +177,7 @@ interface GameStoreState {
   keybinds: KeybindMap;
   photoMode: boolean;
   photoFilter: PhotoFilter;
+  touchControlMode: TouchControlMode;
 
   // Environment
   timeOfDay: number;
@@ -278,6 +280,7 @@ interface GameStoreState {
   resetKeybinds: () => void;
   setPhotoMode: (enabled: boolean) => void;
   setPhotoFilter: (filter: PhotoFilter) => void;
+  setTouchControlMode: (mode: TouchControlMode) => void;
   recordTrackBestTime: (trackId: string, timeMs: number) => void;
   setSteeringSensitivity: (val: number) => void;
 
@@ -385,6 +388,7 @@ export const useGameStore = create<GameStoreState>()(
   keybinds: { ...DEFAULT_KEYBINDS },
   photoMode: false,
   photoFilter: 'natural',
+  touchControlMode: 'buttons',
 
   timeOfDay: 14.5,
   autoDayNight: true,
@@ -538,6 +542,7 @@ export const useGameStore = create<GameStoreState>()(
   resetKeybinds: () => set({ keybinds: { ...DEFAULT_KEYBINDS } }),
   setPhotoMode: (photoMode) => set({ photoMode, paused: photoMode }),
   setPhotoFilter: (photoFilter) => set({ photoFilter }),
+  setTouchControlMode: (touchControlMode) => set({ touchControlMode }),
   recordTrackBestTime: (trackId, timeMs) =>
     set((s) => {
       const prev = s.bestLapMsByTrack[trackId];
@@ -658,6 +663,7 @@ export const useGameStore = create<GameStoreState>()(
         muted: s.muted,
         keybinds: s.keybinds,
         bestLapMsByTrack: s.bestLapMsByTrack,
+        touchControlMode: s.touchControlMode,
       }),
     }
   )

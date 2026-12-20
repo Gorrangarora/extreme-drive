@@ -105,10 +105,13 @@ function buildCustomRimOverlay(
     map: rotorTex,
     metalness: 0.82,
     roughness: 0.28,
+    emissive: new THREE.Color('#ea580c'),
+    emissiveIntensity: 0,
   });
 
   // Drilled brake rotor + caliper tucked behind spokes
   const rotor = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.78, rimR * 0.78, 0.018, 24), rotorMat);
+  rotor.name = 'BrakeRotor';
   rotor.rotation.x = Math.PI / 2;
   rotor.position.z = zFace - 0.042;
   group.add(rotor);
@@ -249,6 +252,8 @@ export function VehicleModel({
   const taillightMatRefs = useRef<THREE.MeshStandardMaterial[]>([]);
   const headlightMatRefs = useRef<THREE.MeshStandardMaterial[]>([]);
   const indicatorMatRefs = useRef<THREE.MeshStandardMaterial[]>([]);
+  const rotorMatRefs = useRef<THREE.MeshStandardMaterial[]>([]);
+  const brakeHeatRef = useRef(0);
 
   const paintColor = paintColorOverride ?? customization?.paintColor ?? def.defaultColor;
   const finish = customization?.finish ?? 'metallic';
@@ -312,6 +317,7 @@ export function VehicleModel({
     taillightMatRefs.current = [];
     headlightMatRefs.current = [];
     indicatorMatRefs.current = [];
+    rotorMatRefs.current = [];
 
     const is4Wheeler = def.category !== 'bike';
     const createdOverlays: THREE.Group[] = [];
@@ -468,6 +474,10 @@ export function VehicleModel({
           carbonTex
         );
         w.add(overlay);
+        const rMesh = overlay.getObjectByName('BrakeRotor') as THREE.Mesh | undefined;
+        if (rMesh?.material) {
+          rotorMatRefs.current.push(rMesh.material as THREE.MeshStandardMaterial);
+        }
         createdOverlays.push(overlay);
       }
     }
@@ -514,6 +524,16 @@ export function VehicleModel({
 
     for (const tMat of taillightMatRefs.current) {
       tMat.emissiveIntensity = isBraking ? 4.2 : lightsActive ? 1.9 : 0.55;
+    }
+
+    const targetHeat = isBraking && liveTelemetry.speedKmh > 35 ? 1 : 0;
+    brakeHeatRef.current = THREE.MathUtils.lerp(
+      brakeHeatRef.current,
+      targetHeat,
+      targetHeat > brakeHeatRef.current ? Math.min(1, delta * 3.5) : Math.min(1, delta * 1.4)
+    );
+    for (const rMat of rotorMatRefs.current) {
+      rMat.emissiveIntensity = brakeHeatRef.current * 1.85;
     }
 
     // Broken/flickering headlamp when heavily damaged

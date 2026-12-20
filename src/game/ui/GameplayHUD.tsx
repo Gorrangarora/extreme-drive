@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
   Flame,
@@ -109,8 +109,36 @@ export function GameplayHUD() {
   const openInWorldGarage = useGameStore((s) => s.openInWorldGarage);
   const controllerConnected = useGameStore((s) => s.controllerConnected);
   const setControllerModalOpen = useGameStore((s) => s.setControllerModalOpen);
+  const touchControlMode = useGameStore((s) => s.touchControlMode);
+  const setTouchControlMode = useGameStore((s) => s.setTouchControlMode);
 
   const [worldMapOpen, setWorldMapOpen] = useState(false);
+  const [wheelSteerDeg, setWheelSteerDeg] = useState(0);
+  const wheelDragRef = useRef<{ active: boolean; centerX: number; centerY: number }>({
+    active: false,
+    centerX: 0,
+    centerY: 0,
+  });
+
+  // Tilt-gyro steering on iOS/Android when touchControlMode === 'tilt'
+  useEffect(() => {
+    if (touchControlMode !== 'tilt' || typeof window === 'undefined') {
+      return;
+    }
+    const onOrientation = (ev: DeviceOrientationEvent) => {
+      const beta = ev.beta ?? 0;
+      const gamma = ev.gamma ?? 0;
+      const isLandscape = window.innerWidth > window.innerHeight;
+      const tiltDeg = isLandscape ? beta : gamma;
+      const norm = Math.max(-1, Math.min(1, -tiltDeg / 32));
+      liveTelemetry.touchInput.steer = Math.abs(norm) < 0.06 ? 0 : norm;
+    };
+    window.addEventListener('deviceorientation', onOrientation);
+    return () => {
+      window.removeEventListener('deviceorientation', onOrientation);
+      liveTelemetry.touchInput.steer = 0;
+    };
+  }, [touchControlMode]);
 
   // High-frequency 20Hz UI sync from telemetry singleton
   const [hudData, setHudData] = useState({
@@ -844,59 +872,122 @@ export function GameplayHUD() {
           </div>
 
           {/* Mobile / Touch Controls Overlay (active on small screens) */}
-          <div className="pointer-events-auto flex md:hidden items-center gap-3 touch-none select-none">
-            <div className="flex gap-1.5">
-              <button
-                onPointerDown={(e) => {
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // ignore
-                  }
-                  triggerHapticImpact('light');
-                  liveTelemetry.touchInput.steer = 1;
-                }}
-                onPointerUp={(e) => {
-                  try {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  } catch {
-                    // ignore
-                  }
-                  liveTelemetry.touchInput.steer = 0;
-                }}
-                onPointerCancel={() => {
-                  liveTelemetry.touchInput.steer = 0;
-                }}
-                className="h-12 w-12 touch-none rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
-              >
-                ◀
-              </button>
-              <button
-                onPointerDown={(e) => {
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // ignore
-                  }
-                  triggerHapticImpact('light');
-                  liveTelemetry.touchInput.steer = -1;
-                }}
-                onPointerUp={(e) => {
-                  try {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  } catch {
-                    // ignore
-                  }
-                  liveTelemetry.touchInput.steer = 0;
-                }}
-                onPointerCancel={() => {
-                  liveTelemetry.touchInput.steer = 0;
-                }}
-                className="h-12 w-12 touch-none rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
-              >
-                ▶
-              </button>
-            </div>
+          <div className="pointer-events-auto flex md:hidden flex-col items-center gap-1.5 touch-none select-none">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHapticImpact('light');
+                liveTelemetry.touchInput.steer = 0;
+                setWheelSteerDeg(0);
+                setTouchControlMode(
+                  touchControlMode === 'buttons'
+                    ? 'wheel'
+                    : touchControlMode === 'wheel'
+                      ? 'tilt'
+                      : 'buttons'
+                );
+              }}
+              className="rounded-full bg-slate-950/85 border border-cyan-500/40 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-cyan-300"
+            >
+              Steer: {touchControlMode.toUpperCase()}
+            </button>
+            <div className="flex items-center gap-3">
+              {touchControlMode === 'buttons' ? (
+                <div className="flex gap-1.5">
+                  <button
+                    onPointerDown={(e) => {
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                      triggerHapticImpact('light');
+                      liveTelemetry.touchInput.steer = 1;
+                    }}
+                    onPointerUp={(e) => {
+                      try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                      liveTelemetry.touchInput.steer = 0;
+                    }}
+                    onPointerCancel={() => {
+                      liveTelemetry.touchInput.steer = 0;
+                    }}
+                    className="h-12 w-12 touch-none rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
+                  >
+                    ◀
+                  </button>
+                  <button
+                    onPointerDown={(e) => {
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                      triggerHapticImpact('light');
+                      liveTelemetry.touchInput.steer = -1;
+                    }}
+                    onPointerUp={(e) => {
+                      try {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                      liveTelemetry.touchInput.steer = 0;
+                    }}
+                    onPointerCancel={() => {
+                      liveTelemetry.touchInput.steer = 0;
+                    }}
+                    className="h-12 w-12 touch-none rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
+                  >
+                    ▶
+                  </button>
+                </div>
+              ) : touchControlMode === 'wheel' ? (
+                <div
+                  onPointerDown={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    wheelDragRef.current = {
+                      active: true,
+                      centerX: rect.left + rect.width * 0.5,
+                      centerY: rect.top + rect.height * 0.5,
+                    };
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                    triggerHapticImpact('light');
+                  }}
+                  onPointerMove={(e) => {
+                    if (!wheelDragRef.current.active) return;
+                    const dx = e.clientX - wheelDragRef.current.centerX;
+                    const steer = Math.max(-1, Math.min(1, -dx / 42));
+                    liveTelemetry.touchInput.steer = steer;
+                    setWheelSteerDeg(-steer * 95);
+                  }}
+                  onPointerUp={() => {
+                    wheelDragRef.current.active = false;
+                    liveTelemetry.touchInput.steer = 0;
+                    setWheelSteerDeg(0);
+                  }}
+                  onPointerCancel={() => {
+                    wheelDragRef.current.active = false;
+                    liveTelemetry.touchInput.steer = 0;
+                    setWheelSteerDeg(0);
+                  }}
+                  className="flex h-16 w-16 touch-none items-center justify-center rounded-full border-4 border-cyan-400/80 bg-slate-950/85 shadow-lg"
+                  style={{ transform: `rotate(${wheelSteerDeg}deg)` }}
+                >
+                  <div className="h-1.5 w-12 rounded-full bg-cyan-300" />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-cyan-500/40 bg-slate-950/80 px-3 py-2 text-[10px] font-bold uppercase text-cyan-300">
+                  Tilt Active
+                </div>
+              )}
             <div className="flex gap-1.5">
               <button
                 onPointerDown={(e) => {
@@ -998,6 +1089,7 @@ export function GameplayHUD() {
                   FIRE
                 </button>
               )}
+              </div>
             </div>
           </div>
         </div>
