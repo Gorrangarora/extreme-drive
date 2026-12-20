@@ -477,11 +477,11 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       {/* Offline AI Racers with Real Colliders */}
       {!isMultiplayerRace &&
         [
-          { id: 'car-sierra-blue', color: '#234696' },
-          { id: 'car-sierra-red', color: '#be191e' },
-          { id: 'car-sierra-white', color: '#e8e8eb' },
+          { id: 'supercar-wedge-yellow', color: '#f5c30f' },
+          { id: 'gt-fastback-blue', color: '#1e4696' },
+          { id: 'coupe-modern-teal', color: '#28828c' },
+          { id: 'roadster-red', color: '#be1c20' },
           { id: 'suv-bronco-blue-offroad', color: '#3e7084' },
-          { id: 'bike-hornet-green', color: '#28aa2d' },
         ].map((c, idx) => (
           <RigidBody
             key={`ai-racer-${idx}`}

@@ -383,7 +383,7 @@ export function MainMenu() {
               </button>
               <div className="text-center">
                 <div className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
-                  {activeCar.category}
+                  {activeCar.category} · {activeIdx + 1}/{VEHICLES.length}
                 </div>
                 <div className="text-base font-black uppercase tracking-wide">
                   {activeCar.name}

@@ -14,8 +14,30 @@ import { clamp } from '../world/worldMap';
 import { liveTelemetry } from '../engine/telemetry';
 import { useGameStore } from '../engine/store';
 
+const PRELOAD_VEHICLE_IDS = new Set([
+  'car-sierra-red',
+  'car-sierra-blue',
+  'car-sierra-green',
+  'car-sierra-white',
+  'suv-bronco-grey',
+  'suv-bronco-blue-offroad',
+  'suv-bronco-black',
+  'bike-hornet-green',
+  'bike-bullet-black',
+  'supercar-wedge-yellow',
+  'gt-fastback-blue',
+  'coupe-modern-red',
+  'roadster-red',
+  'jeep-willys-olive',
+  'atv-quad-red',
+  'buggy-beach-orange',
+  'sandrail-red',
+]);
+
 for (const v of VEHICLES) {
-  useGLTF.preload(v.glbPath);
+  if (PRELOAD_VEHICLE_IDS.has(v.id)) {
+    useGLTF.preload(v.glbPath);
+  }
 }
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -192,6 +214,26 @@ export function VehicleModel({
           envMapIntensity: 1.5,
           side: THREE.DoubleSide,
         });
+      } else if (mesh.name === 'Body_paint2') {
+        const customAccent =
+          customization?.accentColor &&
+          customization.accentColor.toLowerCase() !== def.accentColor.toLowerCase()
+            ? customization.accentColor
+            : null;
+        const stripeCol = customAccent
+          ? new THREE.Color(customAccent)
+          : mat.color
+            ? mat.color.clone()
+            : new THREE.Color(def.accentColor);
+        mesh.material = new THREE.MeshPhysicalMaterial({
+          color: stripeCol,
+          roughness: clamp(roughness + 0.04, 0.08, 0.9),
+          metalness: metalness * 0.75,
+          clearcoat: clearcoat * (1 - damagePct * 0.6),
+          clearcoatRoughness,
+          envMapIntensity: 1.4,
+          side: THREE.DoubleSide,
+        });
       } else if (mesh.name === 'Body_glass') {
         const shattered = damagePct > 0.45;
         mesh.material = new THREE.MeshPhysicalMaterial({
@@ -246,6 +288,8 @@ export function VehicleModel({
     wheelStyle,
     damagePct,
     isInteriorView,
+    customization?.accentColor,
+    def.accentColor,
     def.category,
   ]);
 
@@ -354,9 +398,13 @@ export function VehicleModel({
   const trunkY = def.dimensions.height * 0.62;
   const spoilerTwist = damagePct > 0.5 ? (damagePct - 0.5) * 0.35 : 0;
   const isBronco = def.id.startsWith('suv-bronco');
-  const dashAnchorY = def.category === 'bike' ? 0.92 : isBronco ? 1.32 : 1.01;
-  const dashAnchorZ = def.category === 'bike' ? 0.42 : isBronco ? 1.18 : 0.88;
-  const driverSideX = def.category === 'bike' ? 0 : isBronco ? 0.36 : 0.3;
+  const isAtvOrBike = def.category === 'bike' || def.id.startsWith('atv-quad');
+  const dashAnchorY =
+    def.cockpitAnchor?.dashY ?? (def.category === 'bike' ? 0.92 : isBronco ? 1.32 : 1.01);
+  const dashAnchorZ =
+    def.cockpitAnchor?.dashZ ?? (def.category === 'bike' ? 0.42 : isBronco ? 1.18 : 0.88);
+  const driverSideX =
+    def.cockpitAnchor?.driverX ?? (def.category === 'bike' ? 0 : isBronco ? 0.36 : 0.3);
 
   const [mgX, mgY, mgZ] = def.weaponMount.mgOffset;
   const [msX, msY, msZ] = def.weaponMount.missileOffset;
@@ -372,7 +420,7 @@ export function VehicleModel({
             {[-1, 1].map((side) => {
               const isLeft = side > 0;
               const bx = isLeft ? mgX : -mgX;
-              const mgScale = def.category === 'bike' ? 0.65 : 1;
+              const mgScale = isAtvOrBike ? 0.65 : 1;
               return (
                 <group
                   key={`mg-${side}`}
@@ -420,7 +468,7 @@ export function VehicleModel({
             {!isInteriorView && (
               <group
                 position={[msX, msY, msZ]}
-                scale={def.category === 'bike' ? [0.46, 0.46, 0.5] : [1, 1, 1]}
+                scale={isAtvOrBike ? [0.46, 0.46, 0.5] : [1, 1, 1]}
               >
                 <mesh position={[0, -0.03, 0]} castShadow={castShadow}>
                   <boxGeometry args={[0.52, 0.07, 0.64]} />
@@ -445,8 +493,8 @@ export function VehicleModel({
           </group>
         )}
 
-        {/* Dynamic Spoiler Attachment (4-wheelers only) */}
-        {def.category !== 'bike' && spoiler === 'gt_wing' && (
+        {/* Dynamic Spoiler Attachment (4-wheel cars, coupes & SUVs only) */}
+        {!isAtvOrBike && !def.cockpitAnchor?.openTop && spoiler === 'gt_wing' && (
           <group position={[0, trunkY + 0.14, -halfL + 0.3]} rotation={[0, 0, spoilerTwist]}>
             <mesh castShadow={castShadow} position={[0, 0.16, 0]}>
               <boxGeometry args={[def.dimensions.width * 0.86, 0.045, 0.26]} />
@@ -463,21 +511,21 @@ export function VehicleModel({
           </group>
         )}
 
-        {def.category !== 'bike' && spoiler === 'lip' && (
+        {!isAtvOrBike && !def.cockpitAnchor?.openTop && spoiler === 'lip' && (
           <mesh castShadow={castShadow} position={[0, trunkY + 0.05, -halfL + 0.16]} rotation={[0, 0, spoilerTwist]}>
             <boxGeometry args={[def.dimensions.width * 0.78, 0.06, 0.14]} />
             <meshPhysicalMaterial color={paintColor} roughness={0.18} metalness={0.65} clearcoat={1} />
           </mesh>
         )}
 
-        {def.category !== 'bike' && spoiler === 'ducktail' && (
+        {!isAtvOrBike && !def.cockpitAnchor?.openTop && spoiler === 'ducktail' && (
           <mesh castShadow={castShadow} position={[0, trunkY + 0.09, -halfL + 0.18]} rotation={[-0.35, 0, spoilerTwist]}>
             <boxGeometry args={[def.dimensions.width * 0.8, 0.14, 0.16]} />
             <meshPhysicalMaterial color={paintColor} roughness={0.18} metalness={0.65} clearcoat={1} />
           </mesh>
         )}
 
-        {def.category !== 'bike' && spoiler === 'combat_rack' && (
+        {!isAtvOrBike && spoiler === 'combat_rack' && (
           <group position={[0, trunkY + 0.16, -halfL + 0.44]}>
             <mesh castShadow={castShadow}>
               <boxGeometry args={[def.dimensions.width * 0.74, 0.1, 0.3]} />

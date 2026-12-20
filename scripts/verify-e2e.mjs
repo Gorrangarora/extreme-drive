@@ -83,6 +83,14 @@ async function main() {
       'suv_bronco_black',
       'bike_hornet_naked_red',
       'bike_bullet_classic_black',
+      'jeep_open_willys_olive',
+      'sports_supercar_wedge_yellow',
+      'sports_gt_fastback_blue',
+      'sports_coupe_modern_red',
+      'convertible_roadster_red',
+      'atv_quad_red',
+      'buggy_beach_orange',
+      'buggy_dune_sandrail_red',
     ];
     for (const carFile of cars) {
       const glbRes = await fetch(`http://localhost:${TEST_NEXT_PORT}/models/cars/${carFile}.glb`);

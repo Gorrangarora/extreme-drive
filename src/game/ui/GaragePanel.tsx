@@ -7,6 +7,7 @@ import {
   VEHICLES,
   computeEffectiveStats,
   type SpoilerStyle,
+  type VehicleCategory,
   type VehicleCustomization,
   type WheelStyle,
 } from '../vehicles/catalog';
@@ -29,7 +30,10 @@ export function GaragePanel() {
   const upgradeVehicleStat = useGameStore((s) => s.upgradeVehicleStat);
 
   const [tab, setTab] = useState<'paint' | 'wheels' | 'spoiler' | 'upgrades'>('paint');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | VehicleCategory>('all');
   const activeVehicle = VEHICLES.find((v) => v.id === selectedVehicleId) ?? VEHICLES[0];
+  const filteredVehicles =
+    categoryFilter === 'all' ? VEHICLES : VEHICLES.filter((v) => v.category === categoryFilter);
   const custom = customizations[activeVehicle.id];
   const effectiveStats = computeEffectiveStats(activeVehicle, custom);
 
@@ -89,40 +93,69 @@ export function GaragePanel() {
 
       {/* Left: Vehicle Selector List */}
       <div className="relative z-10 flex h-[calc(100vh-80px)] justify-between px-6 pb-6 pointer-events-none">
-        <div className="pointer-events-auto w-72 flex flex-col gap-2 overflow-y-auto pr-1">
-          {VEHICLES.map((v) => {
-            const owned = unlockedVehicles.includes(v.id);
-            const selected = v.id === selectedVehicleId;
-            return (
+        <div className="pointer-events-auto w-72 sm:w-80 flex flex-col gap-2 pr-1">
+          <div className="flex flex-wrap gap-1 rounded-xl border border-slate-800 bg-slate-950/90 p-1.5 backdrop-blur-md">
+            {(
+              [
+                'all',
+                'supercar',
+                'sports',
+                'muscle',
+                'offroad',
+                'suv',
+                'combat',
+                'bike',
+                'sedan',
+              ] as const
+            ).map((cat) => (
               <button
-                key={v.id}
-                onClick={() => {
-                  if (owned) selectVehicle(v.id);
-                  else unlockVehicle(v.id, v.price);
-                }}
-                className={`rounded-xl border p-3 text-left transition backdrop-blur-md ${
-                  selected
-                    ? 'bg-cyan-500/20 border-cyan-400 shadow-lg'
-                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
+                key={cat}
+                onClick={() => setCategoryFilter(cat)}
+                className={`rounded-lg px-2 py-1 text-[10px] font-black uppercase tracking-wider transition ${
+                  categoryFilter === cat
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'bg-slate-900 text-slate-400 hover:text-white'
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
-                    {v.category}
-                  </span>
-                  {owned ? (
-                    selected && <Check className="h-4 w-4 text-cyan-300" />
-                  ) : (
-                    <span className="flex items-center gap-1 text-xs font-bold text-amber-400">
-                      <Lock className="h-3 w-3" /> ${v.price.toLocaleString()}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-0.5 font-black text-sm">{v.name}</div>
-                <div className="mt-1 text-[11px] text-slate-400 line-clamp-2">{v.tagline}</div>
+                {cat === 'all' ? `All (${VEHICLES.length})` : cat}
               </button>
-            );
-          })}
+            ))}
+          </div>
+          <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-1">
+            {filteredVehicles.map((v) => {
+              const owned = unlockedVehicles.includes(v.id);
+              const selected = v.id === selectedVehicleId;
+              return (
+                <button
+                  key={v.id}
+                  onClick={() => {
+                    if (owned) selectVehicle(v.id);
+                    else unlockVehicle(v.id, v.price);
+                  }}
+                  className={`rounded-xl border p-3 text-left transition backdrop-blur-md ${
+                    selected
+                      ? 'bg-cyan-500/20 border-cyan-400 shadow-lg'
+                      : 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
+                      {v.category}
+                    </span>
+                    {owned ? (
+                      selected && <Check className="h-4 w-4 text-cyan-300" />
+                    ) : (
+                      <span className="flex items-center gap-1 text-xs font-bold text-amber-400">
+                        <Lock className="h-3 w-3" /> ${v.price.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 font-black text-sm">{v.name}</div>
+                  <div className="mt-1 text-[11px] text-slate-400 line-clamp-2">{v.tagline}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Right: Stats + Customization & Upgrades */}

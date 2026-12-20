@@ -82,8 +82,8 @@ describe('World Map & 9 Biomes', () => {
 });
 
 describe('Vehicles, Upgrades & Driving Physics', () => {
-  it('defines 14 car-module vehicles with fast real physics and realistic <= 150 km/h speedometer scaling', () => {
-    expect(VEHICLES.length).toBe(14);
+  it('defines 38 car-module vehicles with fast real physics and realistic <= 150 km/h speedometer scaling', () => {
+    expect(VEHICLES.length).toBe(38);
     const ids = new Set(VEHICLES.map((v) => v.id));
     expect(ids.has('car-sierra-red')).toBe(true);
     expect(ids.has('car-sierra-green')).toBe(true);
@@ -92,6 +92,14 @@ describe('Vehicles, Upgrades & Driving Physics', () => {
     expect(ids.has('suv-bronco-black')).toBe(true);
     expect(ids.has('bike-hornet-red')).toBe(true);
     expect(ids.has('bike-bullet-black')).toBe(true);
+    expect(ids.has('supercar-wedge-yellow')).toBe(true);
+    expect(ids.has('gt-fastback-blue')).toBe(true);
+    expect(ids.has('coupe-modern-red')).toBe(true);
+    expect(ids.has('roadster-red')).toBe(true);
+    expect(ids.has('jeep-willys-olive')).toBe(true);
+    expect(ids.has('atv-quad-red')).toBe(true);
+    expect(ids.has('buggy-beach-orange')).toBe(true);
+    expect(ids.has('sandrail-red')).toBe(true);
 
     for (const v of VEHICLES) {
       expect(v.stats.topSpeedKmh).toBeGreaterThanOrEqual(170);

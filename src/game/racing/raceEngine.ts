@@ -28,11 +28,11 @@ export function createAiRacers(
   count: number
 ): RacerProgress[] {
   const aiProfiles = [
-    { name: 'Vortex [AI]', vehicleId: 'car-sierra-blue', color: '#234696', skill: 1.02 },
-    { name: 'Kira [AI]', vehicleId: 'car-sierra-red', color: '#be191e', skill: 0.98 },
-    { name: 'Blaze [AI]', vehicleId: 'car-sierra-white', color: '#e8e8eb', skill: 0.95 },
-    { name: 'Torque [AI]', vehicleId: 'suv-bronco-blue-offroad', color: '#3e7084', skill: 0.91 },
-    { name: 'Nomad [AI]', vehicleId: 'bike-hornet-green', color: '#28aa2d', skill: 0.88 },
+    { name: 'Vortex [AI]', vehicleId: 'supercar-wedge-yellow', color: '#f5c30f', skill: 1.02 },
+    { name: 'Kira [AI]', vehicleId: 'gt-fastback-blue', color: '#1e4696', skill: 0.98 },
+    { name: 'Blaze [AI]', vehicleId: 'coupe-modern-teal', color: '#28828c', skill: 0.95 },
+    { name: 'Torque [AI]', vehicleId: 'roadster-red', color: '#be1c20', skill: 0.91 },
+    { name: 'Nomad [AI]', vehicleId: 'suv-bronco-blue-offroad', color: '#3e7084', skill: 0.88 },
   ];
 
   const startCp = track.checkpoints[0];

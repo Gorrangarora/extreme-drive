@@ -68,27 +68,57 @@ const FIXED_DT = 1 / 60;
 function getTrafficModelId(kind: string, idx: number): string | null {
   switch (kind) {
     case 'compact':
+      return ['roadster-cream', 'coupe-modern-silver', 'buggy-beach-turquoise', 'car-sierra-green'][
+        idx % 4
+      ];
     case 'coupe':
+      return [
+        'coupe-modern-red',
+        'coupe-modern-teal',
+        'gt-fastback-blue',
+        'supercar-wedge-yellow',
+        'roadster-red',
+      ][idx % 5];
     case 'sedan':
-      return idx % 4 === 0
-        ? 'car-sierra-green'
-        : idx % 4 === 1
-          ? 'car-sierra-white'
-          : idx % 4 === 2
-            ? 'car-sierra-blue'
-            : 'car-sierra-red';
+      return [
+        'car-sierra-red',
+        'car-sierra-white',
+        'car-sierra-blue',
+        'car-sierra-green',
+        'gt-fastback-red',
+      ][idx % 5];
     case 'suv':
-      return 'suv-bronco-grey';
+      return ['suv-bronco-grey', 'jeep-willys-red', 'suv-bronco-black'][idx % 3];
     case 'jeep':
-      return 'suv-bronco-blue-offroad';
+      return [
+        'jeep-willys-olive',
+        'jeep-willys-sand',
+        'sandrail-yellow',
+        'buggy-beach-orange',
+        'suv-bronco-blue-offroad',
+      ][idx % 5];
     case 'bike':
-      return idx % 2 === 0 ? 'bike-hornet-green' : 'bike-bullet-black';
+      return ['bike-hornet-green', 'bike-bullet-black', 'atv-quad-red', 'bike-hornet-red', 'atv-quad-yellow'][
+        idx % 5
+      ];
     case 'police':
-      return idx % 2 === 0 ? 'suv-bronco-black' : 'car-sierra-blue';
+      return idx % 3 === 0
+        ? 'suv-bronco-black'
+        : idx % 3 === 1
+          ? 'car-sierra-blue'
+          : 'gt-fastback-black';
     default:
       return null;
   }
 }
+
+const COMBAT_BOT_VEHICLE_IDS = [
+  'sandrail-red',
+  'gt-fastback-black',
+  'supercar-wedge-red',
+  'jeep-willys-olive',
+  'suv-bronco-black',
+] as const;
 
 export function TrafficAndCombatManager({
   targetCandidatesRef,
@@ -138,7 +168,8 @@ export function TrafficAndCombatManager({
     const botNames = ['Viper [AI]', 'Kraken [AI]', 'Reaper [AI]', 'Havoc [AI]', 'Specter [AI]'];
     const bots: ArenaBotState[] = botNames.map((name, idx) => {
       const sp = arena.spawnPoints[(idx + 1) % arena.spawnPoints.length];
-      const veh = VEHICLES[(idx + 2) % VEHICLES.length];
+      const botVehId = COMBAT_BOT_VEHICLE_IDS[idx % COMBAT_BOT_VEHICLE_IDS.length];
+      const veh = VEHICLES.find((v) => v.id === botVehId) ?? VEHICLES[0];
       const team: 'red' | 'blue' | undefined =
         combatVariant === 'team' ? (idx % 2 === 0 ? 'red' : 'blue') : undefined;
       return {
@@ -177,11 +208,11 @@ export function TrafficAndCombatManager({
 
   const botVisualDescriptors = useMemo(
     () => [
-      { id: 'arena-bot-0', vehicleId: VEHICLES[2].id, color: '#b91c1c' },
-      { id: 'arena-bot-1', vehicleId: VEHICLES[3].id, color: '#1d4ed8' },
-      { id: 'arena-bot-2', vehicleId: VEHICLES[4].id, color: '#ca8a04' },
-      { id: 'arena-bot-3', vehicleId: VEHICLES[5].id, color: '#15803d' },
-      { id: 'arena-bot-4', vehicleId: VEHICLES[6].id, color: '#c2410c' },
+      { id: 'arena-bot-0', vehicleId: COMBAT_BOT_VEHICLE_IDS[0], color: '#b91c1c' },
+      { id: 'arena-bot-1', vehicleId: COMBAT_BOT_VEHICLE_IDS[1], color: '#1d4ed8' },
+      { id: 'arena-bot-2', vehicleId: COMBAT_BOT_VEHICLE_IDS[2], color: '#ca8a04' },
+      { id: 'arena-bot-3', vehicleId: COMBAT_BOT_VEHICLE_IDS[3], color: '#15803d' },
+      { id: 'arena-bot-4', vehicleId: COMBAT_BOT_VEHICLE_IDS[4], color: '#c2410c' },
     ],
     []
   );
@@ -976,7 +1007,15 @@ export function TrafficAndCombatManager({
                     {spec.kind === 'police' && (
                       <group
                         name="police_lightbar"
-                        position={[0, trafficModelId.startsWith('suv-bronco') ? 1.98 : 1.46, -0.1]}
+                        position={[
+                          0,
+                          trafficModelId.startsWith('suv-bronco')
+                            ? 1.98
+                            : trafficModelId.startsWith('gt-fastback')
+                              ? 1.42
+                              : 1.46,
+                          -0.1,
+                        ]}
                       >
                         <mesh position={[-0.34, 0, 0]}>
                           <boxGeometry args={[0.5, 0.12, 0.24]} />

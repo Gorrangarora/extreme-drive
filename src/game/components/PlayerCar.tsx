@@ -863,10 +863,20 @@ export function PlayerCar({
 
     if (cameraStyle === 'cockpit') {
       const isBronco = def.id.startsWith('suv-bronco');
-      // right = (-fwdZ, 0, fwdX) points to local -X, so negative offset seats driver on left (+0.30 / +0.36)
-      const driverSideOff = def.category === 'bike' ? 0 : isBronco ? -0.36 : -0.3;
-      const eyeHeight = def.category === 'bike' ? 1.18 : isBronco ? 1.48 : 1.17;
-      const eyeFwd = def.category === 'bike' ? -0.1 : isBronco ? 0.66 : 0.36;
+      // right = (-fwdZ, 0, fwdX) points to local -X, so negative offset seats driver on left (+X local)
+      const driverSideOff = def.cockpitAnchor
+        ? -def.cockpitAnchor.driverX
+        : def.category === 'bike'
+          ? 0
+          : isBronco
+            ? -0.36
+            : -0.3;
+      const eyeHeight =
+        def.cockpitAnchor?.eyeY ??
+        (def.category === 'bike' ? 1.18 : isBronco ? 1.48 : 1.17);
+      const eyeFwd =
+        def.cockpitAnchor?.eyeZ ??
+        (def.category === 'bike' ? -0.1 : isBronco ? 0.66 : 0.36);
       desiredCamPos = new THREE.Vector3(
         pos.x + fwdX * eyeFwd + rightX * driverSideOff,
         pos.y + eyeHeight,
@@ -1052,7 +1062,8 @@ export function PlayerCar({
           {(def.category === 'bike' ? [0] : [-def.dimensions.width * 0.3, def.dimensions.width * 0.3]).map(
             (bx, bi) => {
               const bulbY =
-                def.category === 'bike' ? 0.92 : def.id.startsWith('suv-bronco') ? 0.9 : 0.64;
+                def.cockpitAnchor?.headlightY ??
+                (def.category === 'bike' ? 0.92 : def.id.startsWith('suv-bronco') ? 0.9 : 0.64);
               return (
                 <group key={bi}>
                   <mesh position={[bx, bulbY, def.dimensions.length * 0.5 + 0.1]}>
