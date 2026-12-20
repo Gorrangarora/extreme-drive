@@ -4,6 +4,7 @@ import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
 import {
   buildEmptyTelemetryPacket,
   clampControllerInput,
+  createPingStabilizer,
   normalizePairCode,
   type ControllerAction,
   type ControllerInputPacket,
@@ -102,7 +103,8 @@ export function startHostControllerSession(options: {
   let colyseusPad = false;
   let supabasePad = false;
   let httpPad = false;
-  let pingMs = 0;
+  const pingStabilizer = createPingStabilizer();
+  let lastHttpPingAt = 0;
   let deviceName = 'Mobile Emulator';
   let pollTimer: number | null = null;
   let wsTelemetryTimer: number | null = null;
@@ -116,17 +118,57 @@ export function startHostControllerSession(options: {
   let dc: RTCDataChannel | null = null;
   let remoteDescApplied = false;
   const pendingCandidates: RTCIceCandidateInit[] = [];
+  let lastEmittedKey = '';
 
   const emitStatus = () => {
     if (disposed) return;
     const padConnected = rtcOpen || colyseusPad || supabasePad || httpPad;
+    if (!padConnected && pingStabilizer.getValue() > 0) {
+      pingStabilizer.reset('none');
+    }
+    const transport = getPreferredTransport({ rtcOpen, colyseusPad, supabasePad, httpPad });
+    const pingMs = padConnected ? pingStabilizer.getValue() : 0;
+    const key = `${padConnected ? 1 : 0}|${transport}|${pingMs}|${deviceName}`;
+    if (key === lastEmittedKey) return;
+    lastEmittedKey = key;
     options.onStatus({
       hostConnected: true,
       padConnected,
-      transport: getPreferredTransport({ rtcOpen, colyseusPad, supabasePad, httpPad }),
+      transport,
       pingMs,
       deviceName,
     });
+  };
+
+  const recordPing = (rttMs: number, source: ControllerTransportKind) => {
+    const active = getPreferredTransport({ rtcOpen, colyseusPad, supabasePad, httpPad });
+    if (active !== 'none' && source !== active) return;
+    pingStabilizer.record(rttMs, source);
+    emitStatus();
+  };
+
+  const sendActivePing = () => {
+    if (disposed) return;
+    const active = getPreferredTransport({ rtcOpen, colyseusPad, supabasePad, httpPad });
+    if (active === 'webrtc' && dc && dc.readyState === 'open') {
+      try {
+        dc.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+      } catch {
+        // ignore
+      }
+    } else if (active === 'colyseus' && colyseusRoom && colyseusPad) {
+      try {
+        colyseusRoom.send('ping', { ts: performance.now() });
+      } catch {
+        // ignore
+      }
+    } else if (active === 'supabase' && supabaseChannel && supabasePad) {
+      void supabaseChannel.send({
+        type: 'broadcast',
+        event: 'host_ping',
+        payload: { ts: performance.now() },
+      });
+    }
   };
 
   const handlePacket = (raw: Partial<ControllerInputPacket>, source: ControllerTransportKind) => {
@@ -209,6 +251,7 @@ export function startHostControllerSession(options: {
       dc.onopen = () => {
         rtcOpen = true;
         emitStatus();
+        window.setTimeout(sendActivePing, 120);
       };
       dc.onclose = () => {
         rtcOpen = false;
@@ -224,10 +267,9 @@ export function startHostControllerSession(options: {
           if (msg.type === 'pad_input' && msg.input) {
             handlePacket(msg.input, 'webrtc');
           } else if (msg.type === 'ping') {
-            dc?.send(JSON.stringify({ type: 'pong', ts: msg.ts ?? Date.now() }));
+            dc?.send(JSON.stringify({ type: 'pong', ts: msg.ts ?? performance.now() }));
           } else if (msg.type === 'pong' && typeof msg.ts === 'number') {
-            pingMs = Math.max(1, Math.min(999, Math.round(performance.now() - msg.ts)));
-            emitStatus();
+            recordPing(performance.now() - msg.ts, 'webrtc');
           }
         } catch {
           // ignore
@@ -249,18 +291,8 @@ export function startHostControllerSession(options: {
     }
   };
 
-  // Real echo RTT ping (never uses cross-device clock subtraction)
-  pingTimer = window.setInterval(() => {
-    if (disposed) return;
-    const nowPerf = Math.round(performance.now());
-    if (dc && dc.readyState === 'open') {
-      try {
-        dc.send(JSON.stringify({ type: 'ping', ts: nowPerf }));
-      } catch {
-        // ignore
-      }
-    }
-  }, 1500);
+  // Real stabilized echo RTT ping over active transport (never uses cross-device clock subtraction)
+  pingTimer = window.setInterval(sendActivePing, 1000);
 
   // Instant SSE stream + backup HTTP telemetry push
   const initHttpAndSse = async () => {
@@ -360,6 +392,7 @@ export function startHostControllerSession(options: {
       if (disposed) return;
       const sseOpen = sse?.readyState === EventSource.OPEN;
       const hasRealtime = rtcOpen || colyseusPad || supabasePad || sseOpen;
+      const reqStart = performance.now();
       try {
         const res = await fetch('/api/controller', {
           method: 'POST',
@@ -381,6 +414,10 @@ export function startHostControllerSession(options: {
           };
           httpPad = Boolean(data.padConnected);
           if (data.padDeviceName) deviceName = data.padDeviceName;
+          if (httpPad && !rtcOpen && !colyseusPad && !supabasePad && reqStart - lastHttpPingAt >= 900) {
+            lastHttpPingAt = reqStart;
+            recordPing(performance.now() - reqStart, 'http');
+          }
           if (httpPad && data.input && !rtcOpen && !colyseusPad && !supabasePad && !sseOpen) {
             handlePacket(data.input, 'http');
           }
@@ -432,12 +469,20 @@ export function startHostControllerSession(options: {
           const prev = colyseusPad;
           colyseusPad = Boolean(st.padConnected);
           if (st.padDeviceName) deviceName = st.padDeviceName;
-          if (colyseusPad && !prev && pc?.localDescription) {
-            sendRtcSignaling('offer', pc.localDescription);
+          if (colyseusPad && !prev) {
+            window.setTimeout(sendActivePing, 120);
+            if (pc?.localDescription) {
+              sendRtcSignaling('offer', pc.localDescription);
+            }
           }
           emitStatus();
         }
       );
+      room.onMessage('pong', (p: { ts?: number }) => {
+        if (typeof p.ts === 'number') {
+          recordPing(performance.now() - p.ts, 'colyseus');
+        }
+      });
       room.onLeave(() => {
         colyseusPad = false;
         emitStatus();
@@ -478,6 +523,18 @@ export function startHostControllerSession(options: {
       if (!msg || msg.from !== 'pad') return;
       if (msg.kind === 'answer') void applyAnswer(msg.payload as RTCSessionDescriptionInit);
       else if (msg.kind === 'ice') void applyPadIce(msg.payload as RTCIceCandidateInit);
+    });
+    ch.on('broadcast', { event: 'pad_ping' }, ({ payload }) => {
+      const p = payload as { ts?: number } | undefined;
+      if (typeof p?.ts === 'number') {
+        void ch.send({ type: 'broadcast', event: 'host_pong', payload: { ts: p.ts } });
+      }
+    });
+    ch.on('broadcast', { event: 'host_pong' }, ({ payload }) => {
+      const p = payload as { ts?: number } | undefined;
+      if (typeof p?.ts === 'number') {
+        recordPing(performance.now() - p.ts, 'supabase');
+      }
     });
     ch.on('broadcast', { event: 'pad_bye' }, () => {
       supabasePad = false;
@@ -569,7 +626,8 @@ export function connectPhoneControllerClient(options: {
   let colyseusHost = false;
   let supabaseHost = false;
   let httpHost = false;
-  let pingMs = 0;
+  const pingStabilizer = createPingStabilizer();
+  let lastHttpPingAt = 0;
 
   let colyseusRoom: Room | null = null;
   let supabaseChannel: ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowserClient>>['channel']> | null = null;
@@ -586,22 +644,72 @@ export function connectPhoneControllerClient(options: {
   let pingTimer: number | null = null;
   let pendingAnalogFlush: number | null = null;
   let webrtcOffered = false;
+  let lastEmittedKey = '';
 
   const emitStatus = () => {
     if (disposed) return;
     const hostConnected = rtcOpen || colyseusHost || supabaseHost || httpHost;
+    if (!hostConnected && pingStabilizer.getValue() > 0) {
+      pingStabilizer.reset('none');
+    }
+    const transport = getPreferredTransport({
+      rtcOpen,
+      colyseusPad: colyseusHost,
+      supabasePad: supabaseHost,
+      httpPad: httpHost,
+    });
+    const pingMs = hostConnected ? pingStabilizer.getValue() : 0;
+    const key = `${hostConnected ? 1 : 0}|${transport}|${pingMs}|${deviceName}`;
+    if (key === lastEmittedKey) return;
+    lastEmittedKey = key;
     options.onStatus({
       hostConnected,
       padConnected: true,
-      transport: getPreferredTransport({
-        rtcOpen,
-        colyseusPad: colyseusHost,
-        supabasePad: supabaseHost,
-        httpPad: httpHost,
-      }),
+      transport,
       pingMs,
       deviceName,
     });
+  };
+
+  const recordPing = (rttMs: number, source: ControllerTransportKind) => {
+    const active = getPreferredTransport({
+      rtcOpen,
+      colyseusPad: colyseusHost,
+      supabasePad: supabaseHost,
+      httpPad: httpHost,
+    });
+    if (active !== 'none' && source !== active) return;
+    pingStabilizer.record(rttMs, source);
+    emitStatus();
+  };
+
+  const sendActivePing = () => {
+    if (disposed) return;
+    const active = getPreferredTransport({
+      rtcOpen,
+      colyseusPad: colyseusHost,
+      supabasePad: supabaseHost,
+      httpPad: httpHost,
+    });
+    if (active === 'webrtc' && dc && dc.readyState === 'open') {
+      try {
+        dc.send(JSON.stringify({ type: 'ping', ts: performance.now() }));
+      } catch {
+        // ignore
+      }
+    } else if (active === 'colyseus' && colyseusRoom && colyseusHost) {
+      try {
+        colyseusRoom.send('ping', { ts: performance.now() });
+      } catch {
+        // ignore
+      }
+    } else if (active === 'supabase' && supabaseChannel && supabaseHost) {
+      void supabaseChannel.send({
+        type: 'broadcast',
+        event: 'pad_ping',
+        payload: { ts: performance.now() },
+      });
+    }
   };
 
   const sendRtcSignaling = (kind: 'answer' | 'ice', payload: unknown) => {
@@ -650,6 +758,7 @@ export function connectPhoneControllerClient(options: {
         dc.onopen = () => {
           rtcOpen = true;
           emitStatus();
+          window.setTimeout(sendActivePing, 120);
         };
         dc.onclose = () => {
           rtcOpen = false;
@@ -665,10 +774,9 @@ export function connectPhoneControllerClient(options: {
             if (parsed.type === 'hud_telemetry' && parsed.telemetry) {
               options.onTelemetry(parsed.telemetry);
             } else if (parsed.type === 'ping') {
-              dc?.send(JSON.stringify({ type: 'pong', ts: parsed.ts ?? Date.now() }));
+              dc?.send(JSON.stringify({ type: 'pong', ts: parsed.ts ?? performance.now() }));
             } else if (parsed.type === 'pong' && typeof parsed.ts === 'number') {
-              pingMs = Math.max(1, Math.min(999, Math.round(performance.now() - parsed.ts)));
-              emitStatus();
+              recordPing(performance.now() - parsed.ts, 'webrtc');
             }
           } catch {
             // ignore
@@ -834,13 +942,16 @@ export function connectPhoneControllerClient(options: {
         }
       });
       room.onMessage('peer_status', (st: { hostConnected?: boolean }) => {
+        const prev = colyseusHost;
         colyseusHost = Boolean(st.hostConnected);
+        if (colyseusHost && !prev) {
+          window.setTimeout(sendActivePing, 120);
+        }
         emitStatus();
       });
       room.onMessage('pong', (p: { ts?: number }) => {
         if (typeof p.ts === 'number') {
-          pingMs = Math.max(1, Math.min(999, Math.round(performance.now() - p.ts)));
-          emitStatus();
+          recordPing(performance.now() - p.ts, 'colyseus');
         }
       });
       room.onLeave(() => {
@@ -862,6 +973,19 @@ export function connectPhoneControllerClient(options: {
     ch.on('broadcast', { event: 'host_hello' }, () => {
       supabaseHost = true;
       emitStatus();
+      window.setTimeout(sendActivePing, 120);
+    });
+    ch.on('broadcast', { event: 'host_pong' }, ({ payload }) => {
+      const p = payload as { ts?: number } | undefined;
+      if (typeof p?.ts === 'number') {
+        recordPing(performance.now() - p.ts, 'supabase');
+      }
+    });
+    ch.on('broadcast', { event: 'host_ping' }, ({ payload }) => {
+      const p = payload as { ts?: number } | undefined;
+      if (typeof p?.ts === 'number') {
+        void ch.send({ type: 'broadcast', event: 'pad_pong', payload: { ts: p.ts } });
+      }
     });
     ch.on('broadcast', { event: 'hud_telemetry' }, ({ payload }) => {
       supabaseHost = true;
@@ -933,13 +1057,15 @@ export function connectPhoneControllerClient(options: {
     })
       .then(async (res) => {
         if (res.ok && !disposed) {
-          const rtt = Math.max(1, Math.round(performance.now() - now));
-          pingMs = pingMs === 0 ? rtt : Math.round(pingMs * 0.7 + rtt * 0.3);
           const data = (await res.json()) as {
             hostConnected?: boolean;
             telemetry?: ControllerTelemetryPacket;
           };
           httpHost = Boolean(data.hostConnected);
+          if (httpHost && !rtcOpen && !colyseusHost && !supabaseHost && now - lastHttpPingAt >= 900) {
+            lastHttpPingAt = now;
+            recordPing(performance.now() - now, 'http');
+          }
           if (data.telemetry && sse?.readyState !== EventSource.OPEN) {
             options.onTelemetry(data.telemetry);
           }
@@ -949,24 +1075,8 @@ export function connectPhoneControllerClient(options: {
       .catch(() => undefined);
   };
 
-  // Real echo ping over active low-latency WS/WebRTC channel
-  pingTimer = window.setInterval(() => {
-    if (disposed) return;
-    const nowPerf = Math.round(performance.now());
-    if (dc && dc.readyState === 'open') {
-      try {
-        dc.send(JSON.stringify({ type: 'ping', ts: nowPerf }));
-      } catch {
-        // ignore
-      }
-    } else if (colyseusRoom && colyseusHost) {
-      try {
-        colyseusRoom.send('ping', { ts: nowPerf });
-      } catch {
-        // ignore
-      }
-    }
-  }, 1500);
+  // Real stabilized echo ping over active channel at steady 1Hz cadence
+  pingTimer = window.setInterval(sendActivePing, 1000);
 
   // Light keepalive pump (only fires if controls stay held or idle > 220ms)
   keepaliveTimer = window.setInterval(() => {

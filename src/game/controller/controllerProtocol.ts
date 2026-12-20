@@ -110,3 +110,85 @@ export function buildEmptyTelemetryPacket(): ControllerTelemetryPacket {
     ts: Date.now(),
   };
 }
+
+export interface PingStabilizer {
+  record: (rawRttMs: number, transport?: ControllerTransportKind) => number;
+  reset: (transport?: ControllerTransportKind) => void;
+  getValue: () => number;
+}
+
+const TRANSPORT_RANK: Record<ControllerTransportKind, number> = {
+  none: 0,
+  http: 1,
+  supabase: 2,
+  colyseus: 3,
+  webrtc: 4,
+};
+
+/**
+ * Stabilizes controller RTT readings against single-packet Wi-Fi / browser frame
+ * spikes and numeric micro-flicker using spike clamping, rolling lower-median-of-7,
+ * gentle EMA smoothing, and deadband hysteresis.
+ */
+export function createPingStabilizer(): PingStabilizer {
+  let samples: number[] = [];
+  let ema = 0;
+  let displayed = 0;
+  let activeTransport: ControllerTransportKind = 'none';
+
+  const reset = (nextTransport: ControllerTransportKind = 'none') => {
+    samples = [];
+    ema = 0;
+    displayed = 0;
+    activeTransport = nextTransport;
+  };
+
+  const record = (rawRttMs: number, transport: ControllerTransportKind = activeTransport): number => {
+    if (!Number.isFinite(rawRttMs) || rawRttMs <= 0) return displayed;
+
+    if (
+      activeTransport !== 'none' &&
+      transport !== 'none' &&
+      transport !== activeTransport &&
+      TRANSPORT_RANK[transport] > TRANSPORT_RANK[activeTransport]
+    ) {
+      // Upgraded to a faster transport (e.g. HTTP -> WebRTC): reset baseline cleanly
+      samples = [];
+      ema = 0;
+      displayed = 0;
+    }
+    if (transport !== 'none') activeTransport = transport;
+
+    let sample = Math.max(1, Math.min(800, rawRttMs));
+    if (samples.length >= 3 && ema > 0 && sample > Math.max(45, ema * 2.4)) {
+      // Attenuate isolated Wi-Fi/GC tail spikes so a single burst cannot spike displayed ping
+      sample = Math.max(1, ema * 1.4);
+    }
+
+    samples.push(sample);
+    if (samples.length > 7) samples.shift();
+
+    const sorted = [...samples].sort((a, b) => a - b);
+    const midIdx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.43));
+    const filtered = sorted[midIdx];
+
+    ema = ema === 0 ? filtered : ema * 0.85 + filtered * 0.15;
+    const candidate = Math.max(1, Math.round(ema));
+
+    if (displayed === 0) {
+      displayed = candidate;
+    } else {
+      const deadband = Math.max(3, Math.round(displayed * 0.12));
+      if (Math.abs(candidate - displayed) >= deadband) {
+        displayed = candidate;
+      }
+    }
+    return displayed;
+  };
+
+  return {
+    record,
+    reset,
+    getValue: () => displayed,
+  };
+}

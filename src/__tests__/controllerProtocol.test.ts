@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEmptyTelemetryPacket,
   clampControllerInput,
+  createPingStabilizer,
   generatePairCode,
   isValidPairCode,
   normalizePairCode,
@@ -54,6 +55,25 @@ describe('mobile controller pairing & protocol', () => {
     });
     expect(mirrorAction.action).toBe('toggle_mirrors');
     expect(buildEmptyTelemetryPacket().mirrorsOn).toBe(true);
+  });
+
+  it('stabilizes noisy gamepad RTT samples without jumping on Wi-Fi spikes or flickering on small jitter', () => {
+    const filter = createPingStabilizer();
+    expect(filter.record(7, 'webrtc')).toBe(7);
+    // Small +-2ms jitter stays rock steady
+    expect(filter.record(9, 'webrtc')).toBe(7);
+    expect(filter.record(6, 'webrtc')).toBe(7);
+    // Single isolated tail spikes do not jump displayed ping
+    expect(filter.record(240, 'webrtc')).toBe(7);
+    expect(filter.record(7, 'webrtc')).toBe(7);
+    expect(filter.record(190, 'webrtc')).toBe(7);
+    expect(filter.record(8, 'webrtc')).toBe(7);
+
+    // Genuine sustained latency shift moves smoothly, and transport upgrade resets cleanly
+    const httpFilter = createPingStabilizer();
+    for (let i = 0; i < 6; i++) httpFilter.record(55, 'http');
+    expect(httpFilter.getValue()).toBeGreaterThanOrEqual(45);
+    expect(httpFilter.record(6, 'webrtc')).toBe(6);
   });
 
   it('serves LAN info and pairs host + phone over /api/controller', async () => {
