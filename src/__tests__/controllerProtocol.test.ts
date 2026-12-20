@@ -7,6 +7,14 @@ import {
   isValidPairCode,
   normalizePairCode,
 } from '../game/controller/controllerProtocol';
+import {
+  computeRawWheelAngleDeg,
+  mapPointerToControllerSpace,
+  tiltDegToSteer,
+  upVectorFromDeviceOrientation,
+  upVectorFromGravity,
+  wrapAngleDeltaDeg,
+} from '../game/controller/gyroMath';
 import { GET, POST } from '../app/api/controller/route';
 
 describe('mobile controller pairing & protocol', () => {
@@ -74,6 +82,32 @@ describe('mobile controller pairing & protocol', () => {
     for (let i = 0; i < 6; i++) httpFilter.record(55, 'http');
     expect(httpFilter.getValue()).toBeGreaterThanOrEqual(45);
     expect(httpFilter.record(6, 'webrtc')).toBe(6);
+  });
+
+  it('computes gimbal-free gyro wheel angle and rotated landscape touch axes cleanly', () => {
+    // Holding phone horizontal (landscape_ccw) upright: gamma=-60, beta=-25 (steer left)
+    const upLeft = upVectorFromDeviceOrientation(-25, -60);
+    const angleLeft = computeRawWheelAngleDeg(upLeft, 'landscape_ccw');
+    expect(angleLeft).toBeCloseTo(-25, 1);
+    expect(tiltDegToSteer(angleLeft)).toBeGreaterThan(0.7);
+
+    // Same physical left turn past vertical (gamma=+60, beta=-155): gimbal lock must not flip steering
+    const upPastVert = upVectorFromDeviceOrientation(-155, 60);
+    const anglePastVert = computeRawWheelAngleDeg(upPastVert, 'landscape_ccw');
+    expect(anglePastVert).toBeCloseTo(-25, 1);
+
+    // Gravity accelerometer vector fallback produces matching angle
+    const upGrav = upVectorFromGravity(7.7, -4.14, 4.44);
+    expect(upGrav).not.toBeNull();
+    expect(computeRawWheelAngleDeg(upGrav!, 'landscape_ccw')).toBeCloseTo(-25, 0);
+
+    // Angle wraparound across +-180 boundary
+    expect(wrapAngleDeltaDeg(-175 - 175)).toBeCloseTo(10, 5);
+
+    // Rotated +90deg portrait->landscape pointer mapping: dragging upward toward screen top maps to horizontal left (dx < 0)
+    const pt = mapPointerToControllerSpace(200, 120, 200, 200, true);
+    expect(pt.dx).toBe(-80);
+    expect(pt.dy).toBe(0);
   });
 
   it('serves LAN info and pairs host + phone over /api/controller', async () => {

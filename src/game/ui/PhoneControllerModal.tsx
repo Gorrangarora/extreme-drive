@@ -251,6 +251,14 @@ export function PhoneControllerModal() {
                 </div>
               </div>
 
+              {isLocalBrowserHost && (
+                <div className="rounded-xl border border-cyan-400/25 bg-cyan-500/10 px-3 py-2 text-[11px] text-cyan-200">
+                  Phone emulator opens in <strong>horizontal landscape</strong> by default. For phone tilt{' '}
+                  <strong>Gyro</strong> sensors over Wi-Fi, open via HTTPS (or USB <code className="font-mono">localhost</code>);{' '}
+                  Stick, D-Pad &amp; Drag Wheel work directly on local HTTP.
+                </div>
+              )}
+
               {isPublicHttpDeploy && (
                 <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                   Note: For remote cellular connections over Vercel, configure{' '}

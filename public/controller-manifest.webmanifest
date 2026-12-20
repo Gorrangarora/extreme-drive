@@ -1,0 +1,9 @@
+{
+  "name": "Extreme Pad — EXTREME DRIVE",
+  "short_name": "Extreme Pad",
+  "start_url": "/controller",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#090d16",
+  "theme_color": "#090d16"
+}

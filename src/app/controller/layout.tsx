@@ -1,8 +1,14 @@
 import type { Metadata, Viewport } from 'next';
 
 export const metadata: Metadata = {
-  title: 'EXTREME DRIVE — Mobile Gaming Emulator',
-  description: 'Wireless mobile console gamepad and telemetry HUD for EXTREME DRIVE.',
+  title: 'Extreme Pad — EXTREME DRIVE Mobile Emulator',
+  description: 'Horizontal wireless gamepad & gyroscope emulator for EXTREME DRIVE.',
+  manifest: '/controller-manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Extreme Pad',
+  },
 };
 
 export const viewport: Viewport = {
@@ -13,10 +19,6 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-export default function ControllerLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function ControllerLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
