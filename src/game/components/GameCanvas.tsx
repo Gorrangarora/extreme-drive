@@ -139,7 +139,7 @@ export default function GameCanvas() {
         antialias: graphicsQuality !== 'LOW',
         powerPreference: 'high-performance',
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.05,
+        toneMappingExposure: 1.08,
       }}
       camera={{ fov: 58, near: 0.4, far: preset.farClip }}
       className="h-full w-full select-none"
@@ -205,8 +205,8 @@ export default function GameCanvas() {
 
         {preset.postProcessing && preset.bloom && (
           <EffectComposer multisampling={0}>
-            <Bloom intensity={0.52} luminanceThreshold={0.9} mipmapBlur />
-            <Vignette eskil={false} offset={0.22} darkness={0.42} />
+            <Bloom intensity={0.48} luminanceThreshold={0.88} mipmapBlur />
+            <Vignette eskil={false} offset={0.2} darkness={0.38} />
           </EffectComposer>
         )}
 

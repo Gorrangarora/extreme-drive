@@ -5,8 +5,6 @@ import {
   Crosshair,
   Flame,
   Pause,
-  Shield,
-  Heart,
   Star,
   Trophy,
   Compass,
@@ -49,10 +47,6 @@ export function GameplayHUD() {
   const setScreen = useGameStore((s) => s.setScreen);
   const startMode = useGameStore((s) => s.startMode);
 
-  const health = useGameStore((s) => s.health);
-  const maxHealth = useGameStore((s) => s.maxHealth);
-  const armor = useGameStore((s) => s.armor);
-  const maxArmor = useGameStore((s) => s.maxArmor);
   const activeWeapon = useGameStore((s) => s.activeWeapon);
   const setActiveWeapon = useGameStore((s) => s.setActiveWeapon);
   const mgAmmo = useGameStore((s) => s.mgAmmo);
@@ -965,52 +959,23 @@ export function GameplayHUD() {
             </div>
           </div>
 
-          {/* Compact Nitro, Health & Armor Telemetry Pod under Speedometer */}
-          <div className="rounded-xl bg-slate-950/80 backdrop-blur-xl border border-white/12 px-3 py-2.5 w-[224px] shadow-2xl space-y-1.5">
-            <div>
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase mb-1">
-                <span className="flex items-center gap-1 text-sky-400">
-                  <Flame className="h-3 w-3" /> Nitro
-                </span>
-                <span className="font-mono text-sky-200">{hudData.nitro}%</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-75 ${
-                    hudData.isNitroActive
-                      ? 'bg-cyan-300 shadow-[0_0_12px_#67e8f9]'
-                      : 'bg-gradient-to-r from-sky-500 to-cyan-400'
-                  }`}
-                  style={{ width: `${hudData.nitro}%` }}
-                />
-              </div>
+          {/* Compact Nitro Pod under Speedometer (Health/Armor live cleanly under Minimap) */}
+          <div className="rounded-xl bg-slate-950/80 backdrop-blur-xl border border-white/12 px-3 py-2 w-[200px] shadow-2xl">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase mb-1">
+              <span className="flex items-center gap-1 text-sky-400">
+                <Flame className="h-3 w-3" /> Nitrous
+              </span>
+              <span className="font-mono text-sky-200">{hudData.nitro}%</span>
             </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-0.5 text-[10px] font-semibold text-slate-200">
-              <div>
-                <div className="flex items-center justify-between mb-0.5">
-                  <Heart className="h-3 w-3 text-emerald-400" />
-                  <span className="font-mono">{health}</span>
-                </div>
-                <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-400 transition-all"
-                    style={{ width: `${Math.max(0, Math.min(100, (health / Math.max(1, maxHealth)) * 100))}%` }}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-0.5">
-                  <Shield className="h-3 w-3 text-sky-400" />
-                  <span className="font-mono">{armor}</span>
-                </div>
-                <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-sky-400 transition-all"
-                    style={{ width: `${Math.max(0, Math.min(100, (armor / Math.max(1, maxArmor)) * 100))}%` }}
-                  />
-                </div>
-              </div>
+            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-75 ${
+                  hudData.isNitroActive
+                    ? 'bg-cyan-300 shadow-[0_0_12px_#67e8f9]'
+                    : 'bg-gradient-to-r from-sky-500 to-cyan-400'
+                }`}
+                style={{ width: `${hudData.nitro}%` }}
+              />
             </div>
           </div>
         </div>

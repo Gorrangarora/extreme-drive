@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
@@ -277,6 +277,19 @@ export function VehicleModel({
     return clone;
   }, [gltf.scene, castShadow]);
 
+  useEffect(() => {
+    return () => {
+      clonedScene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.geometry?.dispose();
+          if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose());
+          else m.material?.dispose();
+        }
+      });
+    };
+  }, [clonedScene]);
+
   const wheelRefs = useMemo(() => {
     return {
       fl: clonedScene.getObjectByName('Wheel_FL') ?? clonedScene.getObjectByName('Wheel_F'),
@@ -347,6 +360,7 @@ export function VehicleModel({
       if (!mat) return;
 
       if (mesh.name === 'Body_paint') {
+        const prevMat = mesh.material as THREE.Material;
         const scratchRough = damagePct > 0.25 ? (damagePct - 0.2) * 0.55 : 0;
         const isCarbon = finish === 'carbon';
         mesh.material = new THREE.MeshPhysicalMaterial({
@@ -362,7 +376,9 @@ export function VehicleModel({
           envMapIntensity: finish === 'matte' ? 1.05 : 1.78,
           side: THREE.DoubleSide,
         });
+        prevMat?.dispose();
       } else if (mesh.name === 'Body_paint2') {
+        const prevMat = mesh.material as THREE.Material;
         const customAccent =
           customization?.accentColor &&
           customization.accentColor.toLowerCase() !== def.accentColor.toLowerCase()
@@ -382,7 +398,9 @@ export function VehicleModel({
           envMapIntensity: 1.65,
           side: THREE.DoubleSide,
         });
+        prevMat?.dispose();
       } else if (mesh.name === 'Body_glass') {
+        const prevMat = mesh.material as THREE.Material;
         const shattered = damagePct > 0.45;
         mesh.material = new THREE.MeshPhysicalMaterial({
           color: shattered ? '#64748b' : '#0f172a',
@@ -397,6 +415,7 @@ export function VehicleModel({
           opacity: shattered ? 0.72 : 0.42,
           side: THREE.DoubleSide,
         });
+        prevMat?.dispose();
       } else if (
         is4Wheeler &&
         mesh.name.startsWith('Wheel_') &&

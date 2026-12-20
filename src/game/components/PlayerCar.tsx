@@ -391,7 +391,6 @@ export function PlayerCar({
       }
     }
     liveTelemetry.timeScale = ts;
-    const stepDt = FIXED_DT * ts;
 
     if (liveTelemetry.pendingControllerActions.length > 0) {
       const actions = liveTelemetry.pendingControllerActions.splice(0);
@@ -498,7 +497,7 @@ export function PlayerCar({
       stats,
       input,
       simState: simStateRef.current,
-      dt: stepDt,
+      dt: FIXED_DT,
       gravity: PHYSICS_GRAVITY,
       sensitivity: steeringSensitivity,
       useTerrainFallback: mode !== 'combat',

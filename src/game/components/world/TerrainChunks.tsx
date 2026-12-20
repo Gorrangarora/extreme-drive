@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { HeightfieldCollider, RigidBody } from '@react-three/rapier';
 import {
@@ -128,6 +128,12 @@ function TerrainChunk({ cx, cz, withPhysics, segments, detailTex, bumpTex }: Chu
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     return { geometry: geo, heightMatrix: hMat };
   }, [centerX, centerZ, segments, withPhysics]);
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
 
   const mesh = (
     <mesh geometry={geometry} receiveShadow>

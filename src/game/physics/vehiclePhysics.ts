@@ -21,7 +21,15 @@ export interface VehicleTransmissionResult {
   rpm: number;
 }
 
-const GEAR_SPEED_BOUNDS_KMH = [0, 26, 52, 78, 105, 130, 152];
+// Reusable scratch math objects (zero GC churn in 60Hz physics step)
+const _quat = new THREE.Quaternion();
+const _up = new THREE.Vector3();
+const _fwd = new THREE.Vector3();
+const _wheelPos = new THREE.Vector3();
+const _uprightQuat = new THREE.Quaternion();
+const _yAxis = new THREE.Vector3(0, 1, 0);
+
+const GEAR_RATIOS = [0, 3.25, 2.15, 1.56, 1.21, 0.97, 0.81] as const;
 
 export function computeTransmission(
   forwardSpeedMs: number,
@@ -39,9 +47,9 @@ export function computeTransmission(
     return { gear: 'N', rpm: 920 };
   }
 
-  const scale = clamp(topSpeedKmh / 245, 0.65, 1.0);
+  const scale = clamp(topSpeedKmh / 245, 0.65, 1.15);
   let gearIdx = 1;
-  const bounds = [0, 38, 76, 118, 162, 206, 255];
+  const bounds = [0, 42, 82, 126, 172, 218, 285];
   for (let i = 1; i < bounds.length; i++) {
     if (speedKmh <= bounds[i] * scale) {
       gearIdx = i;
@@ -54,7 +62,7 @@ export function computeTransmission(
   const high = Math.max(low + 32, bounds[gearIdx] * scale);
   const ratio = clamp((speedKmh - low) / (high - low), 0, 1);
   const rpm = clamp(
-    1400 + ratio * 6600 + (Math.abs(throttle) > 0.2 ? 450 : 0),
+    1450 + ratio * 6550 + (Math.abs(throttle) > 0.2 ? 420 : 0),
     950,
     8400
   );
@@ -72,8 +80,8 @@ export interface SuspensionWheelSolve {
 }
 
 /**
- * Critically damped Hooke's law wheel suspension solver.
- * Guards first-contact frames against initial velocity spikes and clamps force >= 0.
+ * Asymmetric bump/rebound Hooke's law wheel suspension solver.
+ * Softer bump absorbs curbs/ramps smoothly; firmer rebound prevents pogoing.
  */
 export function solveWheelSuspension(params: {
   hitDistance: number | null;
@@ -84,6 +92,7 @@ export function solveWheelSuspension(params: {
   dt: number;
   stiffness: number;
   damping: number;
+  reboundDamping?: number;
 }): SuspensionWheelSolve {
   const {
     hitDistance,
@@ -94,6 +103,7 @@ export function solveWheelSuspension(params: {
     dt,
     stiffness,
     damping,
+    reboundDamping = damping * 1.45,
   } = params;
 
   const maxRay = restLength + wheelRadius;
@@ -109,7 +119,8 @@ export function solveWheelSuspension(params: {
     ? clamp((compression - prevCompression) / Math.max(0.004, dt), -4.5, 4.5)
     : 0;
 
-  const rawForce = stiffness * compression + damping * compressionVel;
+  const activeDamping = compressionVel >= 0 ? damping : reboundDamping;
+  const rawForce = stiffness * compression + activeDamping * compressionVel;
   return {
     force: Math.max(0, rawForce),
     compression,
@@ -130,8 +141,8 @@ export interface VehiclePhysicsStepOutput {
 }
 
 /**
- * Fixed-step vehicle dynamics solver for longitudinal drive, braking,
- * lateral tire grip, handbrake drifting, surface/weather modifiers and nitro boost.
+ * Fixed-step vehicle dynamics solver with slip-angle lateral tire curve,
+ * load-transfer cornering, gear-weighted torque, and speed-sensitive steering.
  */
 export function solveVehicleDynamics(params: {
   dt: number;
@@ -144,6 +155,7 @@ export function solveVehicleDynamics(params: {
   nitroAmount: number;
   sensitivity: number;
   isRaining?: boolean;
+  wheelRadius?: number;
 }): VehiclePhysicsStepOutput {
   const {
     dt,
@@ -156,12 +168,13 @@ export function solveVehicleDynamics(params: {
     nitroAmount,
     sensitivity,
     isRaining = false,
+    wheelRadius = 0.36,
   } = params;
 
   const topSpeedMs = stats.topSpeedKmh / 3.6;
   const hardCeilingMs = 285 / 3.6;
   const baseGrip = getSurfaceGripMultiplier(surface, stats.offroadGrip);
-  const weatherGrip = isRaining && (surface === 'asphalt' || surface === 'concrete') ? 0.82 : 1.0;
+  const weatherGrip = isRaining && (surface === 'asphalt' || surface === 'concrete') ? 0.8 : 1.0;
   const gripMult = baseGrip * weatherGrip;
 
   const canUseNitro = input.nitro && nitroAmount > 0.5 && input.throttle > 0.1;
@@ -179,15 +192,22 @@ export function solveVehicleDynamics(params: {
     topSpeedMs * (canUseNitro ? 1.12 : 1.0) * (surface === 'ice' ? 0.86 : 1.0)
   );
 
+  const trans = computeTransmission(forwardSpeed, stats.topSpeedKmh, input.throttle);
+  const gearNum = Number(trans.gear);
+  const gearTorqueBonus =
+    Number.isFinite(gearNum) && gearNum >= 1 && gearNum <= 6
+      ? 0.72 + (GEAR_RATIOS[gearNum] / GEAR_RATIOS[1]) * 0.42
+      : 1.0;
+
   let forwardAccel = 0;
 
   if (grounded) {
     if (input.handbrake) {
       const brakeSign = forwardSpeed > 0.4 ? -1 : forwardSpeed < -0.4 ? 1 : 0;
-      forwardAccel = brakeSign * stats.braking * 0.7;
+      forwardAccel = brakeSign * stats.braking * 0.72;
     } else if (input.throttle > 0.05) {
       if (forwardSpeed < -1.0) {
-        forwardAccel = stats.braking * 1.18;
+        forwardAccel = stats.braking * 1.2;
       } else {
         const speedRatio = clamp(forwardSpeed / effectiveMaxSpeed, 0, 1.1);
         const torqueCurve = Math.max(0.08, 1 - Math.pow(speedRatio, 1.85));
@@ -195,6 +215,7 @@ export function solveVehicleDynamics(params: {
           input.throttle *
           stats.acceleration *
           torqueCurve *
+          gearTorqueBonus *
           nitroMult *
           Math.min(1.06, gripMult + 0.14);
       }
@@ -206,7 +227,6 @@ export function solveVehicleDynamics(params: {
         forwardAccel = input.throttle * stats.acceleration * 0.58 * (1 - revRatio);
       }
     } else {
-      // Firm stationary hill-hold brake prevents gentle terrain slopes from creeping the car when throttle is released
       forwardAccel = Math.abs(forwardSpeed) < 1.15 ? -forwardSpeed * 6.5 : -forwardSpeed * 0.55;
     }
 
@@ -217,15 +237,27 @@ export function solveVehicleDynamics(params: {
     forwardAccel = -forwardSpeed * 0.06;
   }
 
-  const driftSlip = input.handbrake ? 0.25 : surface === 'ice' ? 0.42 : 1.0;
-  const baseLateralGrip = 8.2 * stats.handling * gripMult * driftSlip;
+  const absFwd = Math.abs(forwardSpeed);
+  const slipAngle = Math.atan2(Math.abs(lateralSpeed), Math.max(2.5, absFwd));
+  const peakSlipRad = 0.19;
+  const slipFalloff =
+    slipAngle <= peakSlipRad
+      ? 1.0
+      : Math.max(0.42, 1.0 - (slipAngle - peakSlipRad) * 0.85);
+
+  const driftSlip = input.handbrake
+    ? 0.24 * stats.driftFactor
+    : surface === 'ice'
+      ? 0.42
+      : 1.0;
+  const baseLateralGrip = 8.4 * stats.handling * gripMult * driftSlip * slipFalloff;
   const lateralForce = grounded ? -lateralSpeed * baseLateralGrip : 0;
 
-  const absFwd = Math.abs(forwardSpeed);
   const lowSpeedCurve = clamp(absFwd / 5.5, 0, 1);
-  const highSpeedDamp = 1 - clamp(absFwd / (topSpeedMs * 1.35), 0, 0.52);
+  const highSpeedDamp = 1 - clamp(Math.pow(absFwd / (topSpeedMs * 1.28), 1.25), 0, 0.56);
+  const trailBrakeBoost = input.throttle < -0.1 && absFwd > 8 ? 1.12 : 1.0;
   const reverseSign = forwardSpeed >= -0.3 ? 1 : -1;
-  const driftTurnBoost = input.handbrake ? 1.35 : 1.0;
+  const driftTurnBoost = input.handbrake ? 1.38 : 1.0;
   const yawRate = grounded
     ? input.steer *
       sensitivity *
@@ -233,6 +265,7 @@ export function solveVehicleDynamics(params: {
       stats.handling *
       lowSpeedCurve *
       highSpeedDamp *
+      trailBrakeBoost *
       driftTurnBoost *
       reverseSign
     : input.steer * 0.35;
@@ -240,13 +273,13 @@ export function solveVehicleDynamics(params: {
   const isDrifting =
     grounded &&
     absFwd > 9 &&
-    (Math.abs(lateralSpeed) > 4.0 || (input.handbrake && Math.abs(input.steer) > 0.2));
+    (Math.abs(lateralSpeed) > 3.8 || (input.handbrake && Math.abs(input.steer) > 0.2));
 
-  const pitchVisual = clamp(-forwardAccel * 0.002, -0.045, 0.045);
+  const pitchVisual = clamp(-forwardAccel * 0.0022, -0.052, 0.052);
   const rollVisual = clamp(
-    -lateralSpeed * 0.0075 - input.steer * clamp(absFwd / 30, 0, 1) * 0.035,
-    -0.08,
-    0.08
+    -lateralSpeed * 0.008 - input.steer * clamp(absFwd / 28, 0, 1) * 0.038,
+    -0.085,
+    0.085
   );
 
   return {
@@ -258,7 +291,7 @@ export function solveVehicleDynamics(params: {
     nextNitro,
     pitchVisual,
     rollVisual,
-    wheelSpinDelta: (forwardSpeed / Math.max(0.25, 0.36)) * dt,
+    wheelSpinDelta: (forwardSpeed / Math.max(0.22, wheelRadius)) * dt,
   };
 }
 
@@ -273,6 +306,19 @@ export interface RapierCarSimState {
   forwardSpeed: number;
   isDrifting: boolean;
   isNitroActive: boolean;
+}
+
+function isBridgeDeckActive(
+  posY: number,
+  terrainY: number,
+  surfaceInfo: ReturnType<typeof getDriveableSurfaceHeight>
+): boolean {
+  return (
+    Boolean(surfaceInfo.road?.segment.elevated) &&
+    posY >= terrainY + 0.4 &&
+    posY >= surfaceInfo.height - 2.4 &&
+    posY <= surfaceInfo.height + 5.0
+  );
 }
 
 /**
@@ -328,41 +374,53 @@ export function stepRapierVehicleBody(params: {
     return;
   }
 
-  const quat = new THREE.Quaternion(rot.x, rot.y, rot.z, rot.w);
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quat).normalize();
-  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat).normalize();
+  _quat.set(rot.x, rot.y, rot.z, rot.w);
+  _up.set(0, 1, 0).applyQuaternion(_quat).normalize();
+  _fwd.set(0, 0, 1).applyQuaternion(_quat).normalize();
 
   const wheelRadius = def.dimensions.wheelRadius;
   const restLength = stats.suspensionRest;
   const attachY = wheelRadius + restLength * 0.45;
   const maxRayLen = restLength + wheelRadius + 0.08;
 
-  // Compute spring & damping from Rapier's ACTUAL rigid body mass
   const cornerMass = actualMass * 0.25;
   const targetSag = restLength * 0.5;
-  const stiffness = (cornerMass * gravity) / targetSag;
-  const damping = 0.9 * 2 * Math.sqrt(stiffness * cornerMass);
+  const stiffnessScale = clamp(stats.suspensionStiffness / 42, 0.78, 1.32);
+  const stiffness = ((cornerMass * gravity) / targetSag) * stiffnessScale;
+  const bumpDamping = 0.58 * 2 * Math.sqrt(stiffness * cornerMass);
+  const reboundDamping = 0.96 * 2 * Math.sqrt(stiffness * cornerMass);
+  const arbStiffness = stiffness * 0.38;
 
   const ownCollider = body.numColliders() > 0 ? body.collider(0) : undefined;
+  const tw = def.dimensions.trackWidth;
+  const wb = def.dimensions.wheelBase;
   const wheelOffsets: Array<[number, number, number]> = [
-    [def.dimensions.trackWidth, attachY, def.dimensions.wheelBase],
-    [-def.dimensions.trackWidth, attachY, def.dimensions.wheelBase],
-    [def.dimensions.trackWidth, attachY, -def.dimensions.wheelBase],
-    [-def.dimensions.trackWidth, attachY, -def.dimensions.wheelBase],
+    [tw, attachY, wb],
+    [-tw, attachY, wb],
+    [tw, attachY, -wb],
+    [-tw, attachY, -wb],
   ];
 
   let groundedCount = 0;
-  const rayDir = { x: -up.x, y: -up.y, z: -up.z };
+  const rayDir = { x: -_up.x, y: -_up.y, z: -_up.z };
+  const cornerForces = [0, 0, 0, 0];
+  const cornerCompressions = [0, 0, 0, 0];
+  const cornerGrounded = [false, false, false, false];
+  const cornerWorldX = [0, 0, 0, 0];
+  const cornerWorldY = [0, 0, 0, 0];
+  const cornerWorldZ = [0, 0, 0, 0];
 
   for (let i = 0; i < 4; i++) {
     const [lx, ly, lz] = wheelOffsets[i];
-    const worldAttach = new THREE.Vector3(lx, ly, lz).applyQuaternion(quat).add(pos);
+    _wheelPos.set(lx, ly, lz).applyQuaternion(_quat).add(pos);
+    cornerWorldX[i] = _wheelPos.x;
+    cornerWorldY[i] = _wheelPos.y;
+    cornerWorldZ[i] = _wheelPos.z;
 
     const ray = new rapier.Ray(
-      { x: worldAttach.x, y: worldAttach.y, z: worldAttach.z },
+      { x: _wheelPos.x, y: _wheelPos.y, z: _wheelPos.z },
       rayDir
     );
-    // solid=false, exclude sensors, and exclude own collider + body
     const hit = world.castRay(
       ray,
       maxRayLen,
@@ -376,15 +434,15 @@ export function stepRapierVehicleBody(params: {
     let hitDist: number | null = hit ? Math.max(0.01, hit.timeOfImpact) : null;
 
     if (useTerrainFallback) {
-      const surf = getDriveableSurfaceHeight(worldAttach.x, worldAttach.z);
-      const distToGround = worldAttach.y - surf.height;
+      const surf = getDriveableSurfaceHeight(_wheelPos.x, _wheelPos.z);
+      const distToGround = _wheelPos.y - surf.height;
       if (distToGround < 0 && distToGround > -2.2) {
         hitDist = 0.01;
       } else if (hitDist === null && distToGround >= 0 && distToGround <= maxRayLen) {
         hitDist = Math.max(0.01, distToGround);
       }
     } else if (floorY !== undefined && hitDist === null) {
-      const distToFloor = worldAttach.y - floorY;
+      const distToFloor = _wheelPos.y - floorY;
       if (distToFloor < 0 && distToFloor > -2.2) {
         hitDist = 0.01;
       } else if (distToFloor >= 0 && distToFloor <= maxRayLen) {
@@ -400,77 +458,83 @@ export function stepRapierVehicleBody(params: {
       wasGrounded: simState.wasGrounded[i],
       dt,
       stiffness,
-      damping,
+      damping: bumpDamping,
+      reboundDamping,
     });
 
     simState.prevCompressions[i] = susp.compression;
     simState.wasGrounded[i] = susp.grounded;
+    cornerForces[i] = susp.force;
+    cornerCompressions[i] = susp.compression;
+    cornerGrounded[i] = susp.grounded;
 
     if (susp.grounded) {
       groundedCount += 1;
-      // Cap maximum upward impulse per corner to 3.5x static corner weight for stability
-      const maxCornerForce = cornerMass * gravity * 3.5;
-      const clampedForce = Math.min(susp.force, maxCornerForce);
-      const impulseMag = clampedForce * dt;
-
-      body.applyImpulseAtPoint(
-        { x: up.x * impulseMag, y: up.y * impulseMag, z: up.z * impulseMag },
-        { x: worldAttach.x, y: worldAttach.y, z: worldAttach.z },
-        true
-      );
       simState.wheelTravel[i] = clamp(susp.compression - targetSag, -0.14, 0.14);
     } else {
       simState.wheelTravel[i] = THREE.MathUtils.lerp(simState.wheelTravel[i], -0.12, 0.2);
     }
   }
 
+  if (cornerGrounded[0] && cornerGrounded[1]) {
+    const arbF = (cornerCompressions[0] - cornerCompressions[1]) * arbStiffness;
+    cornerForces[0] = Math.max(0, cornerForces[0] + arbF);
+    cornerForces[1] = Math.max(0, cornerForces[1] - arbF);
+  }
+  if (cornerGrounded[2] && cornerGrounded[3]) {
+    const arbR = (cornerCompressions[2] - cornerCompressions[3]) * arbStiffness;
+    cornerForces[2] = Math.max(0, cornerForces[2] + arbR);
+    cornerForces[3] = Math.max(0, cornerForces[3] - arbR);
+  }
+
+  const maxCornerForce = cornerMass * gravity * 3.5;
+  for (let i = 0; i < 4; i++) {
+    if (!cornerGrounded[i]) continue;
+    const impulseMag = Math.min(cornerForces[i], maxCornerForce) * dt;
+    body.applyImpulseAtPoint(
+      { x: _up.x * impulseMag, y: _up.y * impulseMag, z: _up.z * impulseMag },
+      { x: cornerWorldX[i], y: cornerWorldY[i], z: cornerWorldZ[i] },
+      true
+    );
+  }
+
   const surfaceInfo = useTerrainFallback
     ? getDriveableSurfaceHeight(pos.x, pos.z)
     : { height: floorY ?? 0, surface: 'asphalt' as const, road: null };
 
-  // Non-penetration ground floor guard at center AND all 4 wheel corners:
-  // prevents crashes or building collisions from sinking wheels below earth!
   let minSafeFloorY: number | undefined = floorY;
   if (useTerrainFallback) {
     const terrainY = getTerrainHeight(pos.x, pos.z);
-    const onBridgeDeck =
-      Boolean(surfaceInfo.road?.segment.elevated) &&
-      pos.y >= terrainY + 0.5 &&
-      Math.abs(pos.y - surfaceInfo.height) < 1.35;
-    minSafeFloorY = onBridgeDeck ? surfaceInfo.height : terrainY;
+    minSafeFloorY = isBridgeDeckActive(pos.y, terrainY, surfaceInfo)
+      ? surfaceInfo.height
+      : terrainY;
   }
 
   let curLinX = lin.x;
   let curLinY = lin.y;
   let curLinZ = lin.z;
 
-  // Compute maximum sink across chassis center and all 4 tire contact footprints
   let maxPenetration = minSafeFloorY !== undefined ? minSafeFloorY - pos.y : 0;
-  const wheelFootprints: Array<[number, number, number]> = [
-    [def.dimensions.trackWidth, 0, def.dimensions.wheelBase],
-    [-def.dimensions.trackWidth, 0, def.dimensions.wheelBase],
-    [def.dimensions.trackWidth, 0, -def.dimensions.wheelBase],
-    [-def.dimensions.trackWidth, 0, -def.dimensions.wheelBase],
+  const wheelFootprints: Array<[number, number]> = [
+    [tw, wb],
+    [-tw, wb],
+    [tw, -wb],
+    [-tw, -wb],
   ];
   for (let wi = 0; wi < 4; wi++) {
-    const [wxLocal, , wzLocal] = wheelFootprints[wi];
-    const wWorld = new THREE.Vector3(wxLocal, 0, wzLocal).applyQuaternion(quat).add(pos);
+    _wheelPos.set(wheelFootprints[wi][0], 0, wheelFootprints[wi][1]).applyQuaternion(_quat).add(pos);
     let cornerFloorY = floorY;
     if (useTerrainFallback) {
-      const cTerrainY = getTerrainHeight(wWorld.x, wWorld.z);
-      const cSurf = getDriveableSurfaceHeight(wWorld.x, wWorld.z);
-      const cOnBridge =
-        Boolean(cSurf.road?.segment.elevated) &&
-        pos.y >= cTerrainY + 0.45 &&
-        Math.abs(pos.y - cSurf.height) < 1.8;
-      cornerFloorY = cOnBridge ? cSurf.height : cTerrainY;
+      const cTerrainY = getTerrainHeight(_wheelPos.x, _wheelPos.z);
+      const cSurf = getDriveableSurfaceHeight(_wheelPos.x, _wheelPos.z);
+      cornerFloorY = isBridgeDeckActive(pos.y, cTerrainY, cSurf) ? cSurf.height : cTerrainY;
     }
     if (cornerFloorY !== undefined) {
-      maxPenetration = Math.max(maxPenetration, cornerFloorY - wWorld.y);
+      maxPenetration = Math.max(maxPenetration, cornerFloorY - _wheelPos.y);
     }
   }
 
-  if (maxPenetration > -0.01 && maxPenetration > 0.005) {
+  if (maxPenetration > 0.005) {
     body.setTranslation({ x: pos.x, y: pos.y + maxPenetration + 0.015, z: pos.z }, true);
     if (curLinY < 0) {
       curLinY = 0.12;
@@ -480,20 +544,16 @@ export function stepRapierVehicleBody(params: {
     }
   }
 
-  const horizFwdLen = Math.hypot(fwd.x, fwd.z) || 1;
-  const fwdX = fwd.x / horizFwdLen;
-  const fwdZ = fwd.z / horizFwdLen;
+  const horizFwdLen = Math.hypot(_fwd.x, _fwd.z) || 1;
+  const fwdX = _fwd.x / horizFwdLen;
+  const fwdZ = _fwd.z / horizFwdLen;
   const rightX = -fwdZ;
   const rightZ = fwdX;
 
-  // Recover smoothly if crash flipped the car steeply onto its side or roof
-  if (up.y < 0.42) {
-    const uprightQuat = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(0, 1, 0),
-      Math.atan2(fwdX, fwdZ)
-    );
-    quat.slerp(uprightQuat, 0.2);
-    body.setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w }, true);
+  if (_up.y < 0.42) {
+    _uprightQuat.setFromAxisAngle(_yAxis, Math.atan2(fwdX, fwdZ));
+    _quat.slerp(_uprightQuat, 0.2);
+    body.setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w }, true);
   }
 
   const forwardSpeed = curLinX * fwdX + curLinZ * fwdZ;
@@ -511,6 +571,7 @@ export function stepRapierVehicleBody(params: {
     nitroAmount: simState.nitroAmount,
     sensitivity,
     isRaining,
+    wheelRadius,
   });
 
   simState.nitroAmount = dynamics.nextNitro;
@@ -520,14 +581,12 @@ export function stepRapierVehicleBody(params: {
   simState.pitchVisual = dynamics.pitchVisual;
   simState.rollVisual = dynamics.rollVisual;
 
-  // Apply tire longitudinal & lateral impulses scaled by ACTUAL Rapier mass
   const driveImpX =
     (fwdX * dynamics.forwardAccel + rightX * dynamics.lateralForce) * actualMass * dt;
   const driveImpZ =
     (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce) * actualMass * dt;
   body.applyImpulse({ x: driveImpX, y: 0, z: driveImpZ }, true);
 
-  // Fast real-world physics speed limiter + shallow-water hydrodynamic drag + parked anti-creep
   const nextVel = body.linvel();
   const hSpeed = Math.hypot(nextVel.x, nextVel.z);
   const maxAllowedMs = (stats.topSpeedKmh / 3.6) * (simState.isNitroActive ? 1.12 : 1.0);
@@ -544,20 +603,18 @@ export function stepRapierVehicleBody(params: {
     hSpeed < 0.25 &&
     hSpeed > 0.0001
   ) {
-    // Preserve nextVel.y (includes post-suspension impulse) while damping residual horizontal creep
     body.setLinvel({ x: nextVel.x * 0.45, y: nextVel.y, z: nextVel.z * 0.45 }, true);
   }
 
-  // Smooth steering yaw + world-space self-righting tilt damping (orientation-invariant)
   const nextAngY =
     groundedCount > 0
       ? THREE.MathUtils.lerp(ang.y, dynamics.yawRate, 0.35)
       : ang.y * 0.94 + dynamics.yawRate * 0.04;
 
-  const tiltMag = Math.hypot(up.x, up.z);
+  const tiltMag = Math.hypot(_up.x, _up.z);
   const rightingGain = tiltMag > 0.24 ? 3.2 : tiltMag > 0.08 ? 1.15 : 0;
-  const nextAngX = clamp(-up.z * rightingGain + ang.x * 0.88, -2.6, 2.6);
-  const nextAngZ = clamp(up.x * rightingGain + ang.z * 0.88, -2.6, 2.6);
+  const nextAngX = clamp(-_up.z * rightingGain + ang.x * 0.88, -2.6, 2.6);
+  const nextAngZ = clamp(_up.x * rightingGain + ang.z * 0.88, -2.6, 2.6);
 
   body.setAngvel(
     {
@@ -606,16 +663,13 @@ export function enforceVehiclePostStepGroundGuard(params: {
   if (useTerrainFallback) {
     const terrainY = getTerrainHeight(pos.x, pos.z);
     const surfaceInfo = getDriveableSurfaceHeight(pos.x, pos.z);
-    const onBridgeDeck =
-      Boolean(surfaceInfo.road?.segment.elevated) &&
-      pos.y >= terrainY + 0.45 &&
-      pos.y >= surfaceInfo.height - 2.4 &&
-      pos.y <= surfaceInfo.height + 5.0;
-    minSafeFloorY = onBridgeDeck ? surfaceInfo.height : terrainY;
+    minSafeFloorY = isBridgeDeckActive(pos.y, terrainY, surfaceInfo)
+      ? surfaceInfo.height
+      : terrainY;
   }
 
   // Enforce non-penetration across center AND all 4 tire contact points post-step!
-  const quat = new THREE.Quaternion(rot.x, rot.y, rot.z, rot.w);
+  _quat.set(rot.x, rot.y, rot.z, rot.w);
   let maxDeficit = minSafeFloorY !== undefined ? minSafeFloorY - pos.y : 0;
   const corners: Array<[number, number]> = [
     [trackWidth, wheelBase],
@@ -624,19 +678,15 @@ export function enforceVehiclePostStepGroundGuard(params: {
     [-trackWidth, -wheelBase],
   ];
   for (let i = 0; i < 4; i++) {
-    const wPos = new THREE.Vector3(corners[i][0], 0, corners[i][1]).applyQuaternion(quat).add(pos);
+    _wheelPos.set(corners[i][0], 0, corners[i][1]).applyQuaternion(_quat).add(pos);
     let cornerFloorY = floorY;
     if (useTerrainFallback) {
-      const cTerrain = getTerrainHeight(wPos.x, wPos.z);
-      const cSurf = getDriveableSurfaceHeight(wPos.x, wPos.z);
-      const cBridge =
-        Boolean(cSurf.road?.segment.elevated) &&
-        pos.y >= cTerrain + 0.4 &&
-        Math.abs(pos.y - cSurf.height) < 2.0;
-      cornerFloorY = cBridge ? cSurf.height : cTerrain;
+      const cTerrain = getTerrainHeight(_wheelPos.x, _wheelPos.z);
+      const cSurf = getDriveableSurfaceHeight(_wheelPos.x, _wheelPos.z);
+      cornerFloorY = isBridgeDeckActive(pos.y, cTerrain, cSurf) ? cSurf.height : cTerrain;
     }
     if (cornerFloorY !== undefined) {
-      maxDeficit = Math.max(maxDeficit, cornerFloorY - wPos.y);
+      maxDeficit = Math.max(maxDeficit, cornerFloorY - _wheelPos.y);
     }
   }
 

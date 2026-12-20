@@ -379,16 +379,17 @@ export function CombatVFXRenderer() {
       sparkInstRef.current.instanceMatrix.needsUpdate = true;
     }
 
-    // Render skid marks
+    // Render skid marks with smooth age fade
     if (skidInstRef.current) {
       const list = combatVFXState.skids;
       const count = Math.min(list.length, 260);
       skidInstRef.current.count = count;
       for (let i = 0; i < count; i++) {
         const sk = list[i];
+        const fade = Math.max(0.15, 1 - sk.age / 14);
         dummy.current.position.set(sk.x, sk.y, sk.z);
         dummy.current.rotation.set(-Math.PI / 2, 0, sk.heading);
-        dummy.current.scale.set(1, 1, 1);
+        dummy.current.scale.set(1, fade, 1);
         dummy.current.updateMatrix();
         skidInstRef.current.setMatrixAt(i, dummy.current.matrix);
       }

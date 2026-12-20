@@ -43,10 +43,48 @@ function isClearOfRoad(x: number, z: number, extraMargin: number): boolean {
   return road.distance >= road.width * 0.5 + extraMargin;
 }
 
-function buildRoadRibbonGeometry(seg: RoadSegmentDef): THREE.BufferGeometry {
+const ROAD_KIND_PRIORITY: Record<RoadSegmentDef['kind'], number> = {
+  dirt: 0.06,
+  snow: 0.075,
+  mountain: 0.085,
+  city: 0.095,
+  highway: 0.11,
+  drag: 0.115,
+  bridge: 0.125,
+  tunnel: 0.12,
+};
+
+function resampleRoadPoints(seg: RoadSegmentDef, maxStepM = 18): RoadSegmentDef['points'] {
   const pts = seg.points;
+  if (pts.length < 2) return pts;
+  const out: RoadSegmentDef['points'] = [];
+  const count = seg.closed ? pts.length : pts.length - 1;
+
+  for (let i = 0; i < count; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const dist = Math.hypot(b.x - a.x, b.z - a.z);
+    const steps = seg.elevated ? 1 : Math.max(1, Math.ceil(dist / maxStepM));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      out.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        z: a.z + (b.z - a.z) * t,
+      });
+    }
+  }
+  if (!seg.closed) {
+    out.push(pts[pts.length - 1]);
+  }
+  return out;
+}
+
+function buildRoadRibbonGeometry(seg: RoadSegmentDef): THREE.BufferGeometry {
+  const pts = resampleRoadPoints(seg, 18);
   const n = pts.length;
   const halfW = seg.width * 0.5;
+  const yOffset = ROAD_KIND_PRIORITY[seg.kind] ?? 0.09;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -68,10 +106,9 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef): THREE.BufferGeometry {
     dx /= len;
     dz /= len;
 
-    // Smooth miter normal (bounded scale factor avoids spikes on sharp junctions)
     const nx = -dz;
     const nz = dx;
-    const y = (seg.elevated ? p.y : getTerrainHeight(p.x, p.z)) + 0.085;
+    const y = (seg.elevated ? p.y : getTerrainHeight(p.x, p.z)) + yOffset;
 
     leftPts.push([p.x + nx * halfW, y, p.z + nz * halfW]);
     rightPts.push([p.x - nx * halfW, y, p.z - nz * halfW]);
@@ -338,7 +375,7 @@ export function WorldArchitecture() {
     []
   );
 
-  // Elevated road physics decks
+  // Elevated road physics decks: flush ground transition + beveled crest overlap prevention
   const elevatedDeckBoxes = useMemo(() => {
     const boxes: Array<{
       key: string;
@@ -361,16 +398,15 @@ export function WorldArchitecture() {
         const dz = b.z - a.z;
         const horizLen = Math.hypot(dx, dz);
         const fullLen = Math.hypot(horizLen, dy);
-        // Trim start/end slightly where ramps meet ground so zero sharp corner protrudes above asphalt!
-        const trimEnds = i === 0 || i === seg.points.length - 2 ? 1.15 : 0;
         const rotY = Math.atan2(dx, dz);
         const pitchX = -Math.atan2(dy, horizLen);
+        const lipSink = Math.abs(Math.sin(pitchX)) * 0.35;
         boxes.push({
           key: `${seg.id}-${i}`,
           cx: (a.x + b.x) * 0.5,
-          cy: (a.y + b.y) * 0.5 - 0.36,
+          cy: (a.y + b.y) * 0.5 - lipSink,
           cz: (a.z + b.z) * 0.5,
-          len: Math.max(4, fullLen - trimEnds),
+          len: fullLen + 0.4,
           width: seg.width,
           rotY,
           pitchX,
@@ -866,9 +902,17 @@ export function WorldArchitecture() {
         const cx = (br.start.x + br.end.x) * 0.5;
         const cz = (br.start.z + br.end.z) * 0.5;
         const spanHalfZ = Math.abs(br.end.z - br.start.z) * 0.5;
+        const rampLen =
+          br.style === 'suspension'
+            ? 80
+            : br.style === 'arch'
+              ? 90
+              : br.style === 'wood'
+                ? 70
+                : 90;
         const sampleDeckY = (localZ: number) => {
           const distFromEnd = spanHalfZ - Math.abs(localZ);
-          const rampRatio = Math.min(1, Math.max(0, distFromEnd / 85));
+          const rampRatio = Math.min(1, Math.max(0, distFromEnd / rampLen));
           return br.start.y + (br.deckY - br.start.y) * rampRatio;
         };
         if (br.style === 'suspension') {
@@ -954,19 +998,31 @@ export function WorldArchitecture() {
         );
       })}
 
-      {/* 4. MOUNTAIN TUNNELS */}
+      {/* 4. MOUNTAIN TUNNELS (Pitch-aligned to road grade, explicit wall/roof colliders only) */}
       {TUNNELS.map((tun) => {
         const cx = (tun.start.x + tun.end.x) * 0.5;
         const cy = (tun.start.y + tun.end.y) * 0.5;
         const cz = (tun.start.z + tun.end.z) * 0.5;
         const dx = tun.end.x - tun.start.x;
+        const dy = tun.end.y - tun.start.y;
         const dz = tun.end.z - tun.start.z;
-        const len = Math.hypot(dx, dz);
+        const horizLen = Math.hypot(dx, dz);
+        const len = Math.hypot(horizLen, dy);
         const rotY = Math.atan2(dx, dz);
+        const pitchX = -Math.atan2(dy, horizLen);
         const rockColor = tun.biome === 'snow' ? '#cbd5e1' : '#3f464e';
 
         return (
-          <RigidBody key={tun.id} type="fixed" position={[cx, cy, cz]} rotation={[0, rotY, 0]}>
+          <RigidBody
+            key={tun.id}
+            type="fixed"
+            colliders={false}
+            position={[cx, cy, cz]}
+            rotation={[pitchX, rotY, 0, 'YXZ']}
+          >
+            <CuboidCollider position={[-tun.width * 0.58, tun.height * 0.45, 0]} args={[2.25, tun.height * 0.5, len * 0.5]} />
+            <CuboidCollider position={[tun.width * 0.58, tun.height * 0.45, 0]} args={[2.25, tun.height * 0.5, len * 0.5]} />
+            <CuboidCollider position={[0, tun.height + 1.4, 0]} args={[tun.width * 0.725, 1.6, len * 0.5]} />
             <mesh position={[-tun.width * 0.58, tun.height * 0.45, 0]} castShadow receiveShadow>
               <boxGeometry args={[4.5, tun.height, len]} />
               <meshStandardMaterial color="#272d36" roughness={0.92} />

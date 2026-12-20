@@ -141,6 +141,7 @@ export function TrafficAndCombatManager({
 
   const tmpQuat = useRef(new THREE.Quaternion());
   const tmpAxis = useRef(new THREE.Vector3(0, 1, 0));
+  const tmpRemotePos = useRef(new THREE.Vector3());
 
   useEffect(() => {
     if (mode === 'open_world') {
@@ -962,7 +963,8 @@ export function TrafficAndCombatManager({
         const rem = remotes[i];
         if (rem && rem.alive) {
           obj.visible = true;
-          obj.position.lerp(new THREE.Vector3(rem.x, rem.y - 0.1, rem.z), 0.3);
+          tmpRemotePos.current.set(rem.x, rem.y - 0.1, rem.z);
+          obj.position.lerp(tmpRemotePos.current, 0.3);
           obj.rotation.set(0, rem.heading, 0);
         } else {
           obj.visible = false;

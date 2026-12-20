@@ -484,7 +484,7 @@ export const BRIDGES: BridgeSpec[] = [
     name: 'Apex Golden Suspension Bridge',
     start: { x: 0, y: 2.0, z: -420 },
     end: { x: 0, y: 2.0, z: -700 },
-    width: 24,
+    width: 22,
     deckY: 11.5,
     style: 'suspension',
   },

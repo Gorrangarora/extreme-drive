@@ -292,8 +292,21 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
   useEffect(() => {
     if (!open || !baseLayer) return;
     let rafId = 0;
+    let lastNavAt = 0;
 
     const renderMap = () => {
+      const nowMs = performance.now();
+      if (liveTelemetry.destination && nowMs - lastNavAt > 450) {
+        lastNavAt = nowMs;
+        const nav = computeRoadNavigationPath(
+          liveTelemetry.x,
+          liveTelemetry.z,
+          liveTelemetry.destination.x,
+          liveTelemetry.destination.z
+        );
+        liveTelemetry.destination.routePoints = nav.points;
+        liveTelemetry.destination.roadDistanceM = nav.totalDistanceM;
+      }
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
@@ -347,37 +360,26 @@ export function WorldMapModal({ open, onClose }: WorldMapModalProps) {
           // GPS Road-Network Navigation Route (Player -> Shortest Road Path -> Locked Destination)
           const [plX, plY] = toPx(liveTelemetry.x, liveTelemetry.z);
           if (liveTelemetry.destination) {
-            const nav = computeRoadNavigationPath(
-              liveTelemetry.x,
-              liveTelemetry.z,
-              liveTelemetry.destination.x,
-              liveTelemetry.destination.z
-            );
-            liveTelemetry.destination.routePoints = nav.points;
-            liveTelemetry.destination.roadDistanceM = nav.totalDistanceM;
-            ctx.save();
-            ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 6.5;
-            ctx.lineJoin = 'round';
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            nav.points.forEach((pt, idx) => {
-              const [rx, ry] = toPx(pt.x, pt.z);
-              if (idx === 0) ctx.moveTo(rx, ry);
-              else ctx.lineTo(rx, ry);
-            });
-            ctx.stroke();
+            const pts = liveTelemetry.destination.routePoints;
+            if (pts && pts.length >= 2) {
+              ctx.save();
+              ctx.strokeStyle = '#0f172a';
+              ctx.lineWidth = 6.5;
+              ctx.lineJoin = 'round';
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              pts.forEach((pt, idx) => {
+                const [rx, ry] = toPx(pt.x, pt.z);
+                if (idx === 0) ctx.moveTo(rx, ry);
+                else ctx.lineTo(rx, ry);
+              });
+              ctx.stroke();
 
-            ctx.strokeStyle = '#facc15';
-            ctx.lineWidth = 3.6;
-            ctx.beginPath();
-            nav.points.forEach((pt, idx) => {
-              const [rx, ry] = toPx(pt.x, pt.z);
-              if (idx === 0) ctx.moveTo(rx, ry);
-              else ctx.lineTo(rx, ry);
-            });
-            ctx.stroke();
-            ctx.restore();
+              ctx.strokeStyle = '#facc15';
+              ctx.lineWidth = 3.6;
+              ctx.stroke();
+              ctx.restore();
+            }
           }
 
           // Crisp World Landmarks (Garages get bold emerald Wrench badges; Shops/Parks/Mall icons)

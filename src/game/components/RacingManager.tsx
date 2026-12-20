@@ -33,6 +33,9 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
   const paused = useGameStore((s) => s.paused);
   const selectedTrackId = useGameStore((s) => s.selectedTrackId);
   const isMultiplayerRace = useGameStore((s) => s.isMultiplayerRace);
+  const raceCheckpoint = useGameStore((s) => s.raceCheckpoint);
+  const raceStatus = useGameStore((s) => s.raceStatus);
+  const raceCountdown = useGameStore((s) => s.raceCountdown);
 
   const track = useMemo(() => getTrackById(selectedTrackId), [selectedTrackId]);
 
@@ -44,6 +47,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
   const lastCountIntRef = useRef(4);
   const elapsedMsRef = useRef(0);
   const boostCooldownRef = useRef(0);
+  const lastRaceHudSyncRef = useRef(0);
 
   const playerLapRef = useRef(1);
   const playerCpRef = useRef(1 % track.checkpoints.length);
@@ -350,22 +354,24 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       }));
     }
 
-    store.setRaceState({
-      raceLap: playerLapRef.current,
-      raceCheckpoint: playerCpRef.current + 1,
-      racePosition: playerPos,
-      raceTotalRacers: standingInputs.length,
-      raceElapsedMs: Math.round(elapsedMsRef.current),
-      raceDistanceRemainingM: Math.round(distToCp),
-    });
+    const nowPerf = performance.now();
+    if (nowPerf - lastRaceHudSyncRef.current >= 100) {
+      lastRaceHudSyncRef.current = nowPerf;
+      store.setRaceState({
+        raceLap: playerLapRef.current,
+        raceCheckpoint: playerCpRef.current + 1,
+        racePosition: playerPos,
+        raceTotalRacers: standingInputs.length,
+        raceElapsedMs: Math.round(elapsedMsRef.current),
+        raceDistanceRemainingM: Math.round(distToCp),
+      });
+    }
   });
 
   if (mode !== 'racing') return null;
 
-  const activeCpIdx = useGameStore.getState().raceCheckpoint - 1;
-  const activeCp = track.checkpoints[Math.max(0, activeCpIdx % track.checkpoints.length)];
-  const raceStatus = useGameStore.getState().raceStatus;
-  const raceCountdown = useGameStore.getState().raceCountdown;
+  const activeCpIdx = Math.max(0, raceCheckpoint - 1);
+  const activeCp = track.checkpoints[activeCpIdx % track.checkpoints.length];
 
   return (
     <group>
