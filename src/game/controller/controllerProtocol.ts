@@ -134,12 +134,14 @@ export function createPingStabilizer(): PingStabilizer {
   let samples: number[] = [];
   let ema = 0;
   let displayed = 0;
+  let driftCount = 0;
   let activeTransport: ControllerTransportKind = 'none';
 
   const reset = (nextTransport: ControllerTransportKind = 'none') => {
     samples = [];
     ema = 0;
     displayed = 0;
+    driftCount = 0;
     activeTransport = nextTransport;
   };
 
@@ -156,31 +158,49 @@ export function createPingStabilizer(): PingStabilizer {
       samples = [];
       ema = 0;
       displayed = 0;
+      driftCount = 0;
     }
     if (transport !== 'none') activeTransport = transport;
 
-    let sample = Math.max(1, Math.min(800, rawRttMs));
-    if (samples.length >= 3 && ema > 0 && sample > Math.max(45, ema * 2.4)) {
-      // Attenuate isolated Wi-Fi/GC tail spikes so a single burst cannot spike displayed ping
-      sample = Math.max(1, ema * 1.4);
+    let sample = Math.max(1, Math.min(600, rawRttMs));
+    if (samples.length >= 3 && ema > 0 && sample > Math.max(25, ema * 1.65)) {
+      // Strongly clamp Wi-Fi/serverless tail bursts so occasional high packets never swing ping
+      sample = Math.max(1, ema * 1.15);
     }
 
     samples.push(sample);
-    if (samples.length > 7) samples.shift();
+    if (samples.length > 9) samples.shift();
 
     const sorted = [...samples].sort((a, b) => a - b);
-    const midIdx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.43));
+    const midIdx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.38));
     const filtered = sorted[midIdx];
 
-    ema = ema === 0 ? filtered : ema * 0.85 + filtered * 0.15;
+    if (samples.length <= 3) {
+      // Fast warm-up recovery if the very first TLS/serverless packet had a cold start spike
+      ema = filtered;
+    } else {
+      ema = ema === 0 ? filtered : ema * 0.88 + filtered * 0.12;
+    }
+
     const candidate = Math.max(1, Math.round(ema));
 
     if (displayed === 0) {
       displayed = candidate;
+      driftCount = 0;
+    } else if (samples.length <= 3 && candidate < displayed * 0.7) {
+      // Drop cleanly off a cold-start initial reading as warm packets arrive
+      displayed = candidate;
+      driftCount = 0;
     } else {
-      const deadband = Math.max(3, Math.round(displayed * 0.12));
+      const deadband = Math.max(4, Math.round(displayed * 0.22));
       if (Math.abs(candidate - displayed) >= deadband) {
-        displayed = candidate;
+        driftCount += 1;
+        if (driftCount >= 2) {
+          displayed = candidate;
+          driftCount = 0;
+        }
+      } else {
+        driftCount = 0;
       }
     }
     return displayed;

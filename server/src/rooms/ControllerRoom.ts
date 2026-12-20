@@ -61,6 +61,7 @@ export class ControllerRoom extends Room {
   private pairCode = '';
   private hostClient: Client | null = null;
   private padClient: Client | null = null;
+  private padJoinSeq = 0;
   private padDeviceName = 'Mobile Emulator';
   private clientRoles = new Map<string, 'host' | 'pad'>();
 
@@ -117,6 +118,7 @@ export class ControllerRoom extends Room {
         this.padClient.leave(4000, 'Replaced by newer phone controller');
       }
       this.padClient = client;
+      this.padJoinSeq += 1;
       if (parsed.success && parsed.data.deviceName) {
         this.padDeviceName = parsed.data.deviceName;
       }
@@ -143,6 +145,7 @@ export class ControllerRoom extends Room {
       pairCode: this.pairCode,
       hostConnected: Boolean(this.hostClient),
       padConnected: Boolean(this.padClient),
+      padJoinSeq: this.padJoinSeq,
       padDeviceName: this.padDeviceName,
     });
   }

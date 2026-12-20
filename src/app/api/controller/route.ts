@@ -22,6 +22,7 @@ interface ControllerSessionRecord {
   createdAt: number;
   hostLastSeenAt: number;
   padLastSeenAt: number;
+  padConnectSeq: number;
   padDeviceName: string;
   latestInput: ControllerInputPacket;
   pendingActions: ControllerAction[];
@@ -93,6 +94,7 @@ function getOrCreateSession(code: string, now: number): ControllerSessionRecord 
     createdAt: now,
     hostLastSeenAt: 0,
     padLastSeenAt: 0,
+    padConnectSeq: 0,
     padDeviceName: 'Mobile Emulator',
     latestInput: clampControllerInput({}),
     pendingActions: [],
@@ -134,6 +136,7 @@ function sessionStatusSnapshot(session: ControllerSessionRecord, now: number) {
   return {
     hostConnected: session.hostLastSeenAt > 0 && now - session.hostLastSeenAt <= PEER_ACTIVE_MS,
     padConnected: session.padLastSeenAt > 0 && now - session.padLastSeenAt <= PEER_ACTIVE_MS,
+    padConnectSeq: session.padConnectSeq,
     padDeviceName: session.padDeviceName,
   };
 }
@@ -158,6 +161,20 @@ export async function GET(request: Request) {
   pruneExpiredSessions(now);
   const roleParam = searchParams.get('role');
   const role: 'host' | 'pad' = roleParam === 'host' ? 'host' : 'pad';
+
+  if (searchParams.get('ping') === '1') {
+    const s = getSessionMap().get(code);
+    if (s) {
+      if (role === 'host') s.hostLastSeenAt = now;
+      else s.padLastSeenAt = now;
+    }
+    return NextResponse.json({
+      ok: true,
+      code,
+      hostConnected: s ? s.hostLastSeenAt > 0 && now - s.hostLastSeenAt <= PEER_ACTIVE_MS : false,
+      padConnected: s ? s.padLastSeenAt > 0 && now - s.padLastSeenAt <= PEER_ACTIVE_MS : false,
+    });
+  }
 
   // Server-Sent Events push stream for near-zero latency without polling intervals
   if (searchParams.get('stream') === '1') {
@@ -212,14 +229,14 @@ export async function GET(request: Request) {
 
         request.signal?.addEventListener('abort', cleanup, { once: true });
 
-        // Push immediate initial snapshot
+        // Push immediate initial snapshot (keep recent hostIce available across phone reloads/races)
         const snap = sessionStatusSnapshot(session, Date.now());
         writeEvent('init', {
           code,
           ...snap,
           offer: role === 'pad' ? session.offer : null,
           answer: role === 'host' ? session.answer : null,
-          hostIce: role === 'pad' ? session.hostIce.splice(0).map((c) => c.candidate) : [],
+          hostIce: role === 'pad' ? session.hostIce.map((c) => c.candidate) : [],
           padIce: role === 'host' ? session.padIce.splice(0).map((c) => c.candidate) : [],
           telemetry: session.telemetry,
         });
@@ -259,7 +276,8 @@ export async function GET(request: Request) {
   if (roleParam === 'host') session.hostLastSeenAt = now;
   if (roleParam === 'pad') session.padLastSeenAt = now;
 
-  const hostIce = role === 'pad' && drainIce ? session.hostIce.splice(0) : session.hostIce;
+  // Preserve recent hostIce across phone scans/reloads until signal_offer replaces them
+  const hostIce = role === 'pad' ? session.hostIce : [];
   const padIce = role === 'host' && drainIce ? session.padIce.splice(0) : session.padIce;
 
   return NextResponse.json({
@@ -309,6 +327,9 @@ export async function POST(request: Request) {
 
   if (action === 'pad_connect') {
     session.padLastSeenAt = now;
+    session.padConnectSeq += 1;
+    session.answer = null;
+    session.padIce = [];
     if (typeof body.deviceName === 'string' && body.deviceName.trim()) {
       session.padDeviceName = body.deviceName.trim().slice(0, 40);
     }
@@ -319,6 +340,7 @@ export async function POST(request: Request) {
       code,
       ...snap,
       offer: session.offer,
+      hostIce: session.hostIce.map((c) => c.candidate),
       telemetry: session.telemetry,
     });
   }
@@ -382,6 +404,7 @@ export async function POST(request: Request) {
     session.hostLastSeenAt = now;
     session.offer = (body.sdp as RTCSessionDescriptionInit) ?? null;
     session.answer = null;
+    session.hostIce = [];
     session.padIce = [];
     if (session.offer) {
       pushToPeer(code, 'pad', 'rtc_offer', { sdp: session.offer });

@@ -103,8 +103,13 @@ export function startHostControllerSession(options: {
   let colyseusPad = false;
   let supabasePad = false;
   let httpPad = false;
+  const sessionStartedAt = performance.now();
   const pingStabilizer = createPingStabilizer();
-  let lastHttpPingAt = 0;
+  let httpPingInFlight = false;
+  let lastPadSeq = 0;
+  let lastColyseusPadSeq = 0;
+  let lastOfferAt = 0;
+  let lastAppliedAnswerSdp: string | null = null;
   let deviceName = 'Mobile Emulator';
   let pollTimer: number | null = null;
   let wsTelemetryTimer: number | null = null;
@@ -168,6 +173,25 @@ export function startHostControllerSession(options: {
         event: 'host_ping',
         payload: { ts: performance.now() },
       });
+    } else if (
+      active === 'http' &&
+      !httpPingInFlight &&
+      performance.now() - sessionStartedAt >= 900
+    ) {
+      httpPingInFlight = true;
+      const t0 = performance.now();
+      void fetch(`/api/controller?code=${encodeURIComponent(pairCode)}&role=host&ping=1`, {
+        cache: 'no-store',
+      })
+        .then((res) => {
+          if (res.ok && !disposed) {
+            recordPing(performance.now() - t0, 'http');
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          httpPingInFlight = false;
+        });
     }
   };
 
@@ -217,8 +241,17 @@ export function startHostControllerSession(options: {
   };
 
   const applyAnswer = async (answer: RTCSessionDescriptionInit | null | undefined) => {
-    if (!answer || !pc || remoteDescApplied || pc.signalingState !== 'have-local-offer') return;
+    if (
+      !answer?.sdp ||
+      !pc ||
+      remoteDescApplied ||
+      pc.signalingState !== 'have-local-offer' ||
+      answer.sdp === lastAppliedAnswerSdp
+    ) {
+      return;
+    }
     remoteDescApplied = true;
+    lastAppliedAnswerSdp = answer.sdp;
     await pc.setRemoteDescription(answer).catch(() => undefined);
     for (const c of pendingCandidates.splice(0)) {
       await pc.addIceCandidate(c).catch(() => undefined);
@@ -236,6 +269,13 @@ export function startHostControllerSession(options: {
 
   const setupWebRtcOffer = async () => {
     if (disposed || typeof RTCPeerConnection === 'undefined') return;
+    lastOfferAt = performance.now();
+    lastAppliedAnswerSdp = null;
+    try {
+      dc?.close();
+    } catch {
+      // ignore
+    }
     try {
       pc?.close();
     } catch {
@@ -281,6 +321,19 @@ export function startHostControllerSession(options: {
           sendRtcSignaling('ice', ev.candidate.toJSON());
         }
       };
+      pc.oniceconnectionstatechange = () => {
+        if (!pc || disposed) return;
+        if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+          rtcOpen = false;
+          emitStatus();
+          if ((httpPad || colyseusPad || supabasePad) && performance.now() - lastOfferAt > 2500) {
+            if (rtcRetryTimer) window.clearTimeout(rtcRetryTimer);
+            rtcRetryTimer = window.setTimeout(() => {
+              if (!disposed && !rtcOpen) void setupWebRtcOffer();
+            }, 1400);
+          }
+        }
+      };
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -291,8 +344,16 @@ export function startHostControllerSession(options: {
     }
   };
 
+  const triggerFreshOfferForPad = () => {
+    if (disposed || performance.now() - lastOfferAt < 750) return;
+    if (rtcRetryTimer) window.clearTimeout(rtcRetryTimer);
+    rtcRetryTimer = window.setTimeout(() => {
+      if (!disposed) void setupWebRtcOffer();
+    }, 60);
+  };
+
   // Real stabilized echo RTT ping over active transport (never uses cross-device clock subtraction)
-  pingTimer = window.setInterval(sendActivePing, 1000);
+  pingTimer = window.setInterval(sendActivePing, 1200);
 
   // Instant SSE stream + backup HTTP telemetry push
   const initHttpAndSse = async () => {
@@ -316,11 +377,16 @@ export function startHostControllerSession(options: {
         try {
           const data = JSON.parse((ev as MessageEvent).data) as {
             padConnected?: boolean;
+            padConnectSeq?: number;
             padDeviceName?: string;
             answer?: RTCSessionDescriptionInit | null;
             padIce?: RTCIceCandidateInit[];
           };
           httpPad = Boolean(data.padConnected);
+          if (typeof data.padConnectSeq === 'number' && data.padConnectSeq > lastPadSeq) {
+            lastPadSeq = data.padConnectSeq;
+            if (httpPad) triggerFreshOfferForPad();
+          }
           if (data.padDeviceName) deviceName = data.padDeviceName;
           void applyAnswer(data.answer);
           if (Array.isArray(data.padIce)) {
@@ -336,16 +402,19 @@ export function startHostControllerSession(options: {
         try {
           const data = JSON.parse((ev as MessageEvent).data) as {
             padConnected?: boolean;
+            padConnectSeq?: number;
             padDeviceName?: string;
           };
           const prevPad = httpPad;
           httpPad = Boolean(data.padConnected);
           if (data.padDeviceName) deviceName = data.padDeviceName;
-          if (httpPad && !prevPad && !rtcOpen && pc?.signalingState !== 'stable') {
-            if (rtcRetryTimer) window.clearTimeout(rtcRetryTimer);
-            rtcRetryTimer = window.setTimeout(() => {
-              if (!disposed && !rtcOpen) void setupWebRtcOffer();
-            }, 900);
+          const seqAdvanced =
+            typeof data.padConnectSeq === 'number' && data.padConnectSeq > lastPadSeq;
+          if (seqAdvanced) {
+            lastPadSeq = data.padConnectSeq!;
+          }
+          if (httpPad && (seqAdvanced || (!prevPad && !rtcOpen))) {
+            triggerFreshOfferForPad();
           }
           emitStatus();
         } catch {
@@ -392,7 +461,6 @@ export function startHostControllerSession(options: {
       if (disposed) return;
       const sseOpen = sse?.readyState === EventSource.OPEN;
       const hasRealtime = rtcOpen || colyseusPad || supabasePad || sseOpen;
-      const reqStart = performance.now();
       try {
         const res = await fetch('/api/controller', {
           method: 'POST',
@@ -406,6 +474,7 @@ export function startHostControllerSession(options: {
         if (res.ok && !disposed) {
           const data = (await res.json()) as {
             padConnected?: boolean;
+            padConnectSeq?: number;
             padDeviceName?: string;
             input?: Partial<ControllerInputPacket>;
             actions?: ControllerAction[];
@@ -414,9 +483,9 @@ export function startHostControllerSession(options: {
           };
           httpPad = Boolean(data.padConnected);
           if (data.padDeviceName) deviceName = data.padDeviceName;
-          if (httpPad && !rtcOpen && !colyseusPad && !supabasePad && reqStart - lastHttpPingAt >= 900) {
-            lastHttpPingAt = reqStart;
-            recordPing(performance.now() - reqStart, 'http');
+          if (typeof data.padConnectSeq === 'number' && data.padConnectSeq > lastPadSeq) {
+            lastPadSeq = data.padConnectSeq;
+            if (httpPad) triggerFreshOfferForPad();
           }
           if (httpPad && data.input && !rtcOpen && !colyseusPad && !supabasePad && !sseOpen) {
             handlePacket(data.input, 'http');
@@ -465,15 +534,18 @@ export function startHostControllerSession(options: {
       });
       room.onMessage(
         'peer_status',
-        (st: { padConnected?: boolean; padDeviceName?: string }) => {
+        (st: { padConnected?: boolean; padJoinSeq?: number; padDeviceName?: string }) => {
           const prev = colyseusPad;
           colyseusPad = Boolean(st.padConnected);
           if (st.padDeviceName) deviceName = st.padDeviceName;
-          if (colyseusPad && !prev) {
+          const joinSeqAdvanced =
+            typeof st.padJoinSeq === 'number' && st.padJoinSeq > lastColyseusPadSeq;
+          if (joinSeqAdvanced) {
+            lastColyseusPadSeq = st.padJoinSeq!;
+          }
+          if (colyseusPad && (joinSeqAdvanced || !prev)) {
             window.setTimeout(sendActivePing, 120);
-            if (pc?.localDescription) {
-              sendRtcSignaling('offer', pc.localDescription);
-            }
+            triggerFreshOfferForPad();
           }
           emitStatus();
         }
@@ -508,7 +580,9 @@ export function startHostControllerSession(options: {
         event: 'host_hello',
         payload: { pairCode, ts: Date.now() },
       });
-      if (pc?.localDescription) {
+      if (!rtcOpen) {
+        triggerFreshOfferForPad();
+      } else if (pc?.localDescription) {
         sendRtcSignaling('offer', pc.localDescription);
       }
       emitStatus();
@@ -626,14 +700,19 @@ export function connectPhoneControllerClient(options: {
   let colyseusHost = false;
   let supabaseHost = false;
   let httpHost = false;
+  const sessionStartedAt = performance.now();
   const pingStabilizer = createPingStabilizer();
-  let lastHttpPingAt = 0;
+  let httpPingInFlight = false;
 
   let colyseusRoom: Room | null = null;
   let supabaseChannel: ReturnType<NonNullable<ReturnType<typeof getSupabaseBrowserClient>>['channel']> | null = null;
   let sse: EventSource | null = null;
   let pc: RTCPeerConnection | null = null;
   let dc: RTCDataChannel | null = null;
+  let currentOfferSdp: string | null = null;
+  let hasRemoteDesc = false;
+  const pendingHostIce: RTCIceCandidateInit[] = [];
+  const seenIceKeys = new Set<string>();
 
   let latestPacket: ControllerInputPacket = clampControllerInput({});
   let seq = 0;
@@ -643,7 +722,6 @@ export function connectPhoneControllerClient(options: {
   let keepaliveTimer: number | null = null;
   let pingTimer: number | null = null;
   let pendingAnalogFlush: number | null = null;
-  let webrtcOffered = false;
   let lastEmittedKey = '';
 
   const emitStatus = () => {
@@ -709,6 +787,25 @@ export function connectPhoneControllerClient(options: {
         event: 'pad_ping',
         payload: { ts: performance.now() },
       });
+    } else if (
+      active === 'http' &&
+      !httpPingInFlight &&
+      performance.now() - sessionStartedAt >= 900
+    ) {
+      httpPingInFlight = true;
+      const t0 = performance.now();
+      void fetch(`/api/controller?code=${encodeURIComponent(pairCode)}&role=pad&ping=1`, {
+        cache: 'no-store',
+      })
+        .then((res) => {
+          if (res.ok && !disposed) {
+            recordPing(performance.now() - t0, 'http');
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          httpPingInFlight = false;
+        });
     }
   };
 
@@ -748,12 +845,43 @@ export function connectPhoneControllerClient(options: {
     }
   };
 
+  const addHostIce = (cand: RTCIceCandidateInit | null | undefined) => {
+    if (!cand || disposed) return;
+    const key = `${cand.candidate ?? ''}|${cand.sdpMid ?? ''}|${cand.sdpMLineIndex ?? ''}`;
+    if (seenIceKeys.has(key)) return;
+    seenIceKeys.add(key);
+    if (hasRemoteDesc && pc && pc.remoteDescription) {
+      void pc.addIceCandidate(cand).catch(() => undefined);
+    } else if (pendingHostIce.length < 48) {
+      pendingHostIce.push(cand);
+    }
+  };
+
   const acceptOffer = async (offer: RTCSessionDescriptionInit | null | undefined) => {
-    if (!offer || disposed || webrtcOffered || typeof RTCPeerConnection === 'undefined') return;
-    webrtcOffered = true;
+    if (!offer?.sdp || disposed || typeof RTCPeerConnection === 'undefined') return;
+    if (offer.sdp === currentOfferSdp && pc && pc.signalingState !== 'closed') return;
+
+    currentOfferSdp = offer.sdp;
+    hasRemoteDesc = false;
+    rtcOpen = false;
+    seenIceKeys.clear();
+    pendingHostIce.length = 0;
+
     try {
-      pc = new RTCPeerConnection(RTC_CONFIG);
-      pc.ondatachannel = (ev) => {
+      dc?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      pc?.close();
+    } catch {
+      // ignore
+    }
+
+    try {
+      const nextPc = new RTCPeerConnection(RTC_CONFIG);
+      pc = nextPc;
+      nextPc.ondatachannel = (ev) => {
         dc = ev.channel;
         dc.onopen = () => {
           rtcOpen = true;
@@ -784,18 +912,27 @@ export function connectPhoneControllerClient(options: {
         };
       };
 
-      pc.onicecandidate = (ev) => {
+      nextPc.onicecandidate = (ev) => {
         if (ev.candidate && !disposed) {
           sendRtcSignaling('ice', ev.candidate.toJSON());
         }
       };
 
-      await pc.setRemoteDescription(offer);
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      sendRtcSignaling('answer', answer);
+      await nextPc.setRemoteDescription(offer);
+      if (disposed || pc !== nextPc) return;
+      hasRemoteDesc = true;
+      for (const c of pendingHostIce.splice(0)) {
+        await nextPc.addIceCandidate(c).catch(() => undefined);
+      }
+
+      const answer = await nextPc.createAnswer();
+      await nextPc.setLocalDescription(answer);
+      if (!disposed && pc === nextPc) {
+        sendRtcSignaling('answer', answer);
+      }
     } catch {
-      webrtcOffered = false;
+      currentOfferSdp = null;
+      hasRemoteDesc = false;
     }
   };
 
@@ -810,10 +947,14 @@ export function connectPhoneControllerClient(options: {
         const data = (await res.json()) as {
           hostConnected?: boolean;
           offer?: RTCSessionDescriptionInit | null;
+          hostIce?: RTCIceCandidateInit[];
           telemetry?: ControllerTelemetryPacket;
         };
         httpHost = Boolean(data.hostConnected);
         if (data.telemetry) options.onTelemetry(data.telemetry);
+        if (Array.isArray(data.hostIce)) {
+          for (const c of data.hostIce) addHostIce(c);
+        }
         if (data.offer) void acceptOffer(data.offer);
         emitStatus();
       }
@@ -835,10 +976,10 @@ export function connectPhoneControllerClient(options: {
           };
           httpHost = Boolean(data.hostConnected);
           if (data.telemetry) options.onTelemetry(data.telemetry);
-          if (data.offer && !webrtcOffered) void acceptOffer(data.offer);
-          if (pc && Array.isArray(data.hostIce) && pc.remoteDescription) {
-            for (const c of data.hostIce) void pc.addIceCandidate(c).catch(() => undefined);
+          if (Array.isArray(data.hostIce)) {
+            for (const c of data.hostIce) addHostIce(c);
           }
+          if (data.offer) void acceptOffer(data.offer);
           emitStatus();
         } catch {
           // ignore
@@ -861,7 +1002,6 @@ export function connectPhoneControllerClient(options: {
       sse.addEventListener('rtc_offer', (ev) => {
         try {
           const data = JSON.parse((ev as MessageEvent).data) as { sdp?: RTCSessionDescriptionInit };
-          webrtcOffered = false;
           void acceptOffer(data.sdp);
         } catch {
           // ignore
@@ -870,9 +1010,7 @@ export function connectPhoneControllerClient(options: {
       sse.addEventListener('rtc_ice', (ev) => {
         try {
           const data = JSON.parse((ev as MessageEvent).data) as { candidate?: RTCIceCandidateInit };
-          if (data.candidate && pc && pc.remoteDescription) {
-            void pc.addIceCandidate(data.candidate).catch(() => undefined);
-          }
+          if (data.candidate) addHostIce(data.candidate);
         } catch {
           // ignore
         }
@@ -897,10 +1035,10 @@ export function connectPhoneControllerClient(options: {
           if (data.telemetry && !rtcOpen && !colyseusHost && !supabaseHost) {
             options.onTelemetry(data.telemetry);
           }
-          if (data.offer && !webrtcOffered) void acceptOffer(data.offer);
-          if (pc && Array.isArray(data.hostIce) && pc.remoteDescription) {
-            for (const c of data.hostIce) await pc.addIceCandidate(c).catch(() => undefined);
+          if (Array.isArray(data.hostIce)) {
+            for (const c of data.hostIce) addHostIce(c);
           }
+          if (data.offer) void acceptOffer(data.offer);
           emitStatus();
         }
       } catch {
@@ -935,10 +1073,9 @@ export function connectPhoneControllerClient(options: {
       });
       room.onMessage('rtc_signal', (sig: { kind?: string; payload?: unknown }) => {
         if (sig.kind === 'offer') {
-          webrtcOffered = false;
           void acceptOffer(sig.payload as RTCSessionDescriptionInit);
-        } else if (sig.kind === 'ice' && pc && pc.remoteDescription) {
-          void pc.addIceCandidate(sig.payload as RTCIceCandidateInit).catch(() => undefined);
+        } else if (sig.kind === 'ice') {
+          addHostIce(sig.payload as RTCIceCandidateInit);
         }
       });
       room.onMessage('peer_status', (st: { hostConnected?: boolean }) => {
@@ -996,10 +1133,9 @@ export function connectPhoneControllerClient(options: {
       const msg = payload as { from?: string; kind?: string; payload?: unknown } | undefined;
       if (!msg || msg.from !== 'host') return;
       if (msg.kind === 'offer') {
-        webrtcOffered = false;
         void acceptOffer(msg.payload as RTCSessionDescriptionInit);
-      } else if (msg.kind === 'ice' && pc && pc.remoteDescription) {
-        void pc.addIceCandidate(msg.payload as RTCIceCandidateInit).catch(() => undefined);
+      } else if (msg.kind === 'ice') {
+        addHostIce(msg.payload as RTCIceCandidateInit);
       }
     });
     ch.subscribe((status) => {
@@ -1062,10 +1198,6 @@ export function connectPhoneControllerClient(options: {
             telemetry?: ControllerTelemetryPacket;
           };
           httpHost = Boolean(data.hostConnected);
-          if (httpHost && !rtcOpen && !colyseusHost && !supabaseHost && now - lastHttpPingAt >= 900) {
-            lastHttpPingAt = now;
-            recordPing(performance.now() - now, 'http');
-          }
           if (data.telemetry && sse?.readyState !== EventSource.OPEN) {
             options.onTelemetry(data.telemetry);
           }
@@ -1075,8 +1207,8 @@ export function connectPhoneControllerClient(options: {
       .catch(() => undefined);
   };
 
-  // Real stabilized echo ping over active channel at steady 1Hz cadence
-  pingTimer = window.setInterval(sendActivePing, 1000);
+  // Real stabilized echo ping over active channel at steady 1.2s cadence
+  pingTimer = window.setInterval(sendActivePing, 1200);
 
   // Light keepalive pump (only fires if controls stay held or idle > 220ms)
   keepaliveTimer = window.setInterval(() => {

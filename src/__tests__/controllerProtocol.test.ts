@@ -77,10 +77,15 @@ describe('mobile controller pairing & protocol', () => {
     expect(filter.record(190, 'webrtc')).toBe(7);
     expect(filter.record(8, 'webrtc')).toBe(7);
 
-    // Genuine sustained latency shift moves smoothly, and transport upgrade resets cleanly
+    // Cold-start first HTTP TLS spike drops cleanly to normal baseline within 3 samples, and multiple tail spikes never cause flicker
     const httpFilter = createPingStabilizer();
-    for (let i = 0; i < 6; i++) httpFilter.record(55, 'http');
-    expect(httpFilter.getValue()).toBeGreaterThanOrEqual(45);
+    expect(httpFilter.record(280, 'http')).toBe(280);
+    expect(httpFilter.record(12, 'http')).toBe(12);
+    expect(httpFilter.record(11, 'http')).toBe(12);
+    expect(httpFilter.record(220, 'http')).toBe(12);
+    expect(httpFilter.record(13, 'http')).toBe(12);
+    expect(httpFilter.record(190, 'http')).toBe(12);
+    expect(httpFilter.record(11, 'http')).toBe(12);
     expect(httpFilter.record(6, 'webrtc')).toBe(6);
   });
 
@@ -203,6 +208,22 @@ describe('mobile controller pairing & protocol', () => {
     const padJson = (await padPoll.json()) as { telemetry: { speedKmh: number; mirrorsOn: boolean } };
     expect(padJson.telemetry.speedKmh).toBe(98);
     expect(padJson.telemetry.mirrorsOn).toBe(true);
+
+    // Lightweight ping probe returns ok and increments padConnectSeq cleanly on rescan
+    const pingRes = await GET(
+      new Request(`http://localhost:3000/api/controller?code=${code}&role=pad&ping=1`)
+    );
+    expect(pingRes.status).toBe(200);
+    expect(((await pingRes.json()) as { hostConnected: boolean; padConnected: boolean }).padConnected).toBe(true);
+
+    const rescanRes = await POST(
+      new Request('http://localhost:3000/api/controller', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, action: 'pad_connect', deviceName: 'Test Phone' }),
+      })
+    );
+    expect(((await rescanRes.json()) as { padConnectSeq: number }).padConnectSeq).toBeGreaterThanOrEqual(2);
 
     // SSE stream pushes initial state with mirrorsOn over event-stream
     const sseAc = new AbortController();
