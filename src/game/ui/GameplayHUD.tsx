@@ -32,6 +32,7 @@ import {
   type WeatherMode,
 } from '../engine/store';
 import { liveTelemetry } from '../engine/telemetry';
+import { triggerHapticImpact } from '../engine/haptics';
 import { GTAMinimap } from './GTAMinimap';
 import { WorldMapModal } from './WorldMapModal';
 import { getTrackById } from '../racing/tracks';
@@ -88,6 +89,7 @@ export function GameplayHUD() {
   const combatStatus = useGameStore((s) => s.combatStatus);
   const combatTimeRemainingSec = useGameStore((s) => s.combatTimeRemainingSec);
   const combatScore = useGameStore((s) => s.combatScore);
+  const combatAliveCount = useGameStore((s) => s.combatAliveCount);
   const combatResults = useGameStore((s) => s.combatResults);
   const multiplayerRoomCode = useGameStore((s) => s.multiplayerRoomCode);
   const multiplayerPlayerCount = useGameStore((s) => s.multiplayerPlayerCount);
@@ -270,14 +272,16 @@ export function GameplayHUD() {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden font-sans text-white">
-      {/* NITRO BOOST PERIPHERAL SPEED VIGNETTE */}
-      {hudData.isNitroActive && (
+    <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden font-sans text-white safe-area-inset">
+      {/* HIGH-SPEED MOTION & NITRO PERIPHERAL SPEED VIGNETTE */}
+      {(hudData.isNitroActive || hudData.speedKmh > 110) && (
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-150"
           style={{
-            background:
-              'radial-gradient(circle, rgba(0,0,0,0) 58%, rgba(14,165,233,0.22) 86%, rgba(56,189,248,0.42) 100%)',
+            opacity: hudData.isNitroActive ? 1 : Math.min(0.75, (hudData.speedKmh - 110) / 40),
+            background: hudData.isNitroActive
+              ? 'radial-gradient(circle, rgba(0,0,0,0) 58%, rgba(14,165,233,0.22) 86%, rgba(56,189,248,0.42) 100%)'
+              : 'radial-gradient(circle, rgba(0,0,0,0) 64%, rgba(15,23,42,0.18) 88%, rgba(255,255,255,0.14) 100%)',
           }}
         />
       )}
@@ -435,6 +439,10 @@ export function GameplayHUD() {
               <div>
                 <span className="text-[10px] text-slate-400 uppercase block">Kills</span>
                 <span className="text-2xl font-black text-emerald-400">{kills}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Rivals</span>
+                <span className="text-2xl font-black text-cyan-300">{combatAliveCount}</span>
               </div>
             </div>
           )}
@@ -845,6 +853,7 @@ export function GameplayHUD() {
                   } catch {
                     // ignore
                   }
+                  triggerHapticImpact('light');
                   liveTelemetry.touchInput.steer = 1;
                 }}
                 onPointerUp={(e) => {
@@ -869,6 +878,7 @@ export function GameplayHUD() {
                   } catch {
                     // ignore
                   }
+                  triggerHapticImpact('light');
                   liveTelemetry.touchInput.steer = -1;
                 }}
                 onPointerUp={(e) => {
@@ -943,6 +953,7 @@ export function GameplayHUD() {
                   } catch {
                     // ignore
                   }
+                  triggerHapticImpact('medium');
                   liveTelemetry.touchInput.nitro = true;
                 }}
                 onPointerUp={(e) => {
@@ -968,6 +979,7 @@ export function GameplayHUD() {
                     } catch {
                       // ignore
                     }
+                    triggerHapticImpact('heavy');
                     liveTelemetry.touchInput.firing = true;
                   }}
                   onPointerUp={(e) => {

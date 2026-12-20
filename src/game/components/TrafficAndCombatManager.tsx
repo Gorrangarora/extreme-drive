@@ -752,6 +752,9 @@ export function TrafficAndCombatManager({
             }
           }
           const aliveBots = bots.filter((b) => b.alive).length;
+          if (aliveBots !== store.combatAliveCount) {
+            store.setCombatArenaState({ combatAliveCount: aliveBots });
+          }
           const finishMatch =
             combatTimerRef.current <= 0 ||
             (combatVariant === 'last_car_standing' && aliveBots === 0);
