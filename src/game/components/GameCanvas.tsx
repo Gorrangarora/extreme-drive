@@ -167,7 +167,10 @@ export default function GameCanvas() {
                 playerChunkZ={playerChunk.cz}
                 viewRadius={preset.chunkViewRadius}
               />
-              <WorldArchitecture />
+              <WorldArchitecture
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+              />
             </>
           ) : (
             <CombatArenaScene

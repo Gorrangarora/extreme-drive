@@ -34,6 +34,10 @@ class ProceduralAudioEngine {
   private hornOscA: OscillatorNode | null = null;
   private hornOscB: OscillatorNode | null = null;
   private hornGain: GainNode | null = null;
+  private surfaceGravelGain: GainNode | null = null;
+  private radioGain: GainNode | null = null;
+  private radioTimerId: ReturnType<typeof setInterval> | null = null;
+  private radioStep = 0;
 
   private initialized = false;
   private subscribed = false;
@@ -188,6 +192,27 @@ class ProceduralAudioEngine {
     this.hornOscA.start();
     this.hornOscB.start();
 
+    // Surface-specific gravel/dirt/sand tire crunch
+    const gravelSource = ctx.createBufferSource();
+    gravelSource.buffer = noiseBuffer;
+    gravelSource.loop = true;
+    const gravelFilter = ctx.createBiquadFilter();
+    gravelFilter.type = 'bandpass';
+    gravelFilter.frequency.value = 260;
+    gravelFilter.Q.value = 0.85;
+    this.surfaceGravelGain = ctx.createGain();
+    this.surfaceGravelGain.gain.value = 0;
+    gravelSource.connect(gravelFilter);
+    gravelFilter.connect(this.surfaceGravelGain);
+    this.surfaceGravelGain.connect(this.sfxGain);
+    gravelSource.start();
+
+    // Procedural Car Radio Bus
+    this.radioGain = ctx.createGain();
+    this.radioGain.gain.value = 0;
+    this.radioGain.connect(this.masterGain);
+    this.startRadioSequencer();
+
     this.initialized = true;
 
     if (!this.subscribed) {
@@ -218,8 +243,48 @@ class ProceduralAudioEngine {
     this.screechGain?.gain.setTargetAtTime(0, now, 0.015);
     this.nitroGain?.gain.setTargetAtTime(0, now, 0.015);
     this.ambientGain?.gain.setTargetAtTime(0, now, 0.015);
+    this.surfaceGravelGain?.gain.setTargetAtTime(0, now, 0.015);
     this.sirenGain?.gain.setTargetAtTime(0, now, 0.015);
     this.hornGain?.gain.setTargetAtTime(0, now, 0.012);
+    this.radioGain?.gain.setTargetAtTime(0, now, 0.03);
+  }
+
+  private startRadioSequencer(): void {
+    if (this.radioTimerId) return;
+    const scales: Record<'synthwave' | 'apex_bass' | 'chill', number[]> = {
+      synthwave: [110, 130.81, 146.83, 164.81, 196, 220, 164.81, 130.81],
+      apex_bass: [82.41, 82.41, 98, 110, 82.41, 123.47, 110, 98],
+      chill: [146.83, 174.61, 220, 261.63, 220, 196, 174.61, 146.83],
+    };
+    this.radioTimerId = setInterval(() => {
+      if (!this.ctx || !this.radioGain) return;
+      const { screen, paused, muted, radioStation, radioVolume } = useGameStore.getState();
+      if (screen !== 'playing' || paused || muted || radioStation === 'off') {
+        this.radioGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+        return;
+      }
+      this.radioGain.gain.setTargetAtTime(radioVolume * 0.24, this.ctx.currentTime, 0.05);
+      const notes = scales[radioStation];
+      const freq = notes[this.radioStep % notes.length];
+      const now = this.ctx.currentTime;
+
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = radioStation === 'chill' ? 'sine' : radioStation === 'apex_bass' ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq * (this.radioStep % 4 === 0 ? 1 : 2), now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(radioStation === 'chill' ? 620 : 1250, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.22, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(this.radioGain);
+      osc.start(now);
+      osc.stop(now + 0.24);
+      this.radioStep += 1;
+    }, 240);
   }
 
   public setHorn(active: boolean): void {
@@ -328,7 +393,6 @@ class ProceduralAudioEngine {
     this.lastGear = gear;
     this.lastThrottle = throttle;
 
-    this.syncVolumes();
     const now = this.ctx.currentTime;
     const rpmNorm = Math.max(0, Math.min(1, (rpm - 800) / 7600));
     const ts = Math.max(0.24, Math.min(1, liveTelemetry.timeScale));
@@ -351,9 +415,18 @@ class ProceduralAudioEngine {
     );
 
     if (this.screechGain) {
+      const surfaceScreechScale = liveTelemetry.surface === 'ice' ? 0.45 : 1.0;
       const targetScreech =
-        isDrifting && speedKmh > 30 ? Math.min(0.085, (speedKmh / 200) * 0.085) : 0;
+        isDrifting && speedKmh > 30 ? Math.min(0.085, (speedKmh / 200) * 0.085) * surfaceScreechScale : 0;
       this.screechGain.gain.setTargetAtTime(targetScreech, now, 0.05);
+    }
+    if (this.surfaceGravelGain) {
+      const isLooseSurface =
+        liveTelemetry.surface === 'dirt' ||
+        liveTelemetry.surface === 'sand' ||
+        liveTelemetry.surface === 'grass';
+      const targetGravel = isLooseSurface && speedKmh > 14 ? Math.min(0.11, (speedKmh / 140) * 0.11) : 0;
+      this.surfaceGravelGain.gain.setTargetAtTime(targetGravel, now, 0.06);
     }
     if (this.nitroGain) {
       this.nitroGain.gain.setTargetAtTime(isNitro ? 0.12 : 0, now, 0.05);

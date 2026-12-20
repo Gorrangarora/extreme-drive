@@ -255,24 +255,35 @@ export function PlayerCar({
       keysRef.current[code] = true;
 
       const store = useGameStore.getState();
+      const kb = store.keybinds;
       if (code === 'Escape') {
+        if (store.photoMode) {
+          store.setPhotoMode(false);
+          return;
+        }
         const nextPaused = !store.paused;
         if (nextPaused) audioEngine.silenceGameplay();
         audioEngine.playUiClick();
         store.setPaused(nextPaused);
-      } else if (code === 'KeyC') {
+      } else if (code === 'KeyP') {
+        audioEngine.playUiClick();
+        store.setPhotoMode(!store.photoMode);
+      } else if (code === 'KeyN') {
+        audioEngine.playUiClick();
+        store.cycleRadioStation();
+      } else if (code === kb.camera || code === 'KeyC') {
         store.cycleCameraStyle();
-      } else if (code === 'KeyH' || code === 'KeyL') {
+      } else if (code === kb.headlights || code === 'KeyH' || code === 'KeyL') {
         audioEngine.playUiClick();
         store.toggleHeadlights();
-      } else if (code === 'KeyV') {
+      } else if (code === kb.weapons || code === 'KeyV') {
         audioEngine.playUiClick();
         store.toggleWeapons();
       } else if (code === 'KeyG' && liveTelemetry.nearbyGarageName && store.mode === 'open_world') {
         audioEngine.playUiClick();
         audioEngine.silenceGameplay();
         store.openInWorldGarage();
-      } else if (code === 'KeyB' || code === 'KeyE') {
+      } else if (code === kb.horn || code === 'KeyB' || code === 'KeyE') {
         liveTelemetry.hornActive = true;
         audioEngine.setHorn(true);
       } else if (code === 'Digit1') {
@@ -305,7 +316,8 @@ export function PlayerCar({
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current[e.code] = false;
-      if (e.code === 'KeyB' || e.code === 'KeyE') {
+      const kb = useGameStore.getState().keybinds;
+      if (e.code === kb.horn || e.code === 'KeyB' || e.code === 'KeyE') {
         liveTelemetry.hornActive = false;
         audioEngine.setHorn(false);
       }
@@ -424,25 +436,49 @@ export function PlayerCar({
       }
     }
 
+    // Native Gamepad API polling (Xbox/PS/USB controllers)
+    let gpThrottle = 0;
+    let gpSteer = 0;
+    let gpHandbrake = false;
+    let gpNitro = false;
+    if (typeof navigator !== 'undefined' && navigator.getGamepads) {
+      const pads = navigator.getGamepads();
+      const pad = pads?.[0];
+      if (pad && pad.connected) {
+        const axisX = Math.abs(pad.axes[0] ?? 0) > 0.1 ? -(pad.axes[0] ?? 0) : 0;
+        const rt = pad.buttons[7]?.value ?? 0;
+        const lt = pad.buttons[6]?.value ?? 0;
+        gpSteer = clamp(axisX, -1, 1);
+        gpThrottle = clamp(rt - lt, -1, 1);
+        gpHandbrake = Boolean(pad.buttons[0]?.pressed || pad.buttons[2]?.pressed);
+        gpNitro = Boolean(pad.buttons[1]?.pressed || pad.buttons[5]?.pressed);
+      }
+    }
+
+    const kb = store.keybinds;
     const rawThrottle =
       controlsLocked || isDead
         ? 0
         : touch.throttle !== 0
           ? touch.throttle
-          : remoteActive && Math.abs(remote.throttle) > 0.01
-            ? remote.throttle
-            : (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
-              (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+          : Math.abs(gpThrottle) > 0.05
+            ? gpThrottle
+            : remoteActive && Math.abs(remote.throttle) > 0.01
+              ? remote.throttle
+              : (keys[kb.accelerate] || keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
+                (keys[kb.brake] || keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
 
     const rawSteer =
       controlsLocked || isDead
         ? 0
         : touch.steer !== 0
           ? touch.steer
-          : remoteActive && Math.abs(remote.steer) > 0.01
-            ? remote.steer
-            : (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
-              (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+          : Math.abs(gpSteer) > 0.05
+            ? gpSteer
+            : remoteActive && Math.abs(remote.steer) > 0.01
+              ? remote.steer
+              : (keys[kb.steerLeft] || keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
+                (keys[kb.steerRight] || keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
 
     const steerLerp = remoteActive || touch.steer !== 0 ? 0.38 : 0.26;
     steerAngleRef.current = THREE.MathUtils.lerp(steerAngleRef.current, rawSteer, steerLerp);
@@ -451,11 +487,15 @@ export function PlayerCar({
       throttle: rawThrottle,
       steer: steerAngleRef.current,
       handbrake:
-        (Boolean(keys['Space']) || touch.handbrake || (remoteActive && remote.handbrake)) &&
+        (Boolean(keys[kb.handbrake] || keys['Space']) ||
+          gpHandbrake ||
+          touch.handbrake ||
+          (remoteActive && remote.handbrake)) &&
         !controlsLocked &&
         !isDead,
       nitro:
-        (Boolean(keys['ShiftLeft'] || keys['ShiftRight']) ||
+        (Boolean(keys[kb.nitro] || keys['ShiftLeft'] || keys['ShiftRight']) ||
+          gpNitro ||
           touch.nitro ||
           (remoteActive && remote.nitro)) &&
         !controlsLocked &&

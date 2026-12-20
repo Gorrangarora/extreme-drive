@@ -38,6 +38,31 @@ type SseListener = (eventName: string, payload: Record<string, unknown>) => void
 const SESSION_TTL_MS = 15 * 60 * 1000;
 const PEER_ACTIVE_MS = 4000;
 
+async function redisSyncSession(code: string, session?: ControllerSessionRecord): Promise<ControllerSessionRecord | null> {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+  try {
+    const key = `ed_ctrl_${code}`;
+    if (session) {
+      await fetch(`${url}/set/${encodeURIComponent(key)}?EX=900`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(session),
+      });
+      return session;
+    }
+    const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { result?: string };
+    return data.result ? (JSON.parse(data.result) as ControllerSessionRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
 declare global {
   var __extremeDriveControllerSessions: Map<string, ControllerSessionRecord> | undefined;
   var __extremeDriveControllerListeners: Map<string, Set<SseListener>> | undefined;
@@ -149,6 +174,7 @@ export async function GET(request: Request) {
       ok: true,
       lanHosts,
       preferredHost: lanHosts[0] ?? null,
+      redisBacked: Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN),
     });
   }
 
@@ -159,6 +185,10 @@ export async function GET(request: Request) {
 
   const now = Date.now();
   pruneExpiredSessions(now);
+  if (!getSessionMap().has(code)) {
+    const remote = await redisSyncSession(code);
+    if (remote) getSessionMap().set(code, remote);
+  }
   const roleParam = searchParams.get('role');
   const role: 'host' | 'pad' = roleParam === 'host' ? 'host' : 'pad';
 
@@ -309,6 +339,10 @@ export async function POST(request: Request) {
   const action = typeof body.action === 'string' ? body.action : '';
   const now = Date.now();
   pruneExpiredSessions(now);
+  if (!getSessionMap().has(code)) {
+    const remote = await redisSyncSession(code);
+    if (remote) getSessionMap().set(code, remote);
+  }
   const session = getOrCreateSession(code, now);
 
   if (action === 'host_register') {
@@ -322,6 +356,7 @@ export async function POST(request: Request) {
     }
     const snap = sessionStatusSnapshot(session, now);
     pushToPeer(code, 'pad', 'peer_status', snap);
+    void redisSyncSession(code, session);
     return NextResponse.json({ ok: true, code, ...snap });
   }
 
@@ -409,6 +444,7 @@ export async function POST(request: Request) {
     if (session.offer) {
       pushToPeer(code, 'pad', 'rtc_offer', { sdp: session.offer });
     }
+    void redisSyncSession(code, session);
     return NextResponse.json({ ok: true });
   }
 
@@ -418,6 +454,7 @@ export async function POST(request: Request) {
     if (session.answer) {
       pushToPeer(code, 'host', 'rtc_answer', { sdp: session.answer });
     }
+    void redisSyncSession(code, session);
     return NextResponse.json({ ok: true });
   }
 

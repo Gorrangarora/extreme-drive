@@ -10,6 +10,7 @@ import {
   type RapierRigidBody,
 } from '@react-three/rapier';
 import { useGameStore, GRAPHICS_PRESETS } from '../engine/store';
+import { submitCombatResultToCloud } from '../engine/cloudSync';
 import { liveTelemetry } from '../engine/telemetry';
 import {
   applyTrafficCrashImpact,
@@ -780,6 +781,17 @@ export function TrafficAndCombatManager({
             ].sort((a, b) => b.score - a.score);
 
             store.addCredits(results[0].isPlayer ? 1800 : 750, 350);
+            void submitCombatResultToCloud({
+              arenaId: selectedArenaId,
+              variant: combatVariant,
+              vehicleId: store.selectedVehicleId,
+              kills: store.kills,
+              deaths: store.deaths,
+              damageDealt: store.combatScore,
+              score: store.combatScore,
+              won: results[0].isPlayer,
+              isMultiplayer: isMultiplayerCombat,
+            });
             store.setCombatArenaState({
               combatStatus: 'finished',
               combatResults: results,

@@ -22,8 +22,15 @@ import {
   Lightbulb,
   Volume2,
   Zap,
+  Music,
+  Aperture,
 } from 'lucide-react';
-import { useGameStore, type WeaponSlot, type WeatherMode } from '../engine/store';
+import {
+  useGameStore,
+  type PhotoFilter,
+  type WeaponSlot,
+  type WeatherMode,
+} from '../engine/store';
 import { liveTelemetry } from '../engine/telemetry';
 import { GTAMinimap } from './GTAMinimap';
 import { WorldMapModal } from './WorldMapModal';
@@ -69,7 +76,14 @@ export function GameplayHUD() {
   const raceTotalRacers = useGameStore((s) => s.raceTotalRacers);
   const raceElapsedMs = useGameStore((s) => s.raceElapsedMs);
   const raceDistanceRemainingM = useGameStore((s) => s.raceDistanceRemainingM);
+  const raceLastSplitDeltaMs = useGameStore((s) => s.raceLastSplitDeltaMs);
   const raceResults = useGameStore((s) => s.raceResults);
+  const radioStation = useGameStore((s) => s.radioStation);
+  const cycleRadioStation = useGameStore((s) => s.cycleRadioStation);
+  const photoMode = useGameStore((s) => s.photoMode);
+  const photoFilter = useGameStore((s) => s.photoFilter);
+  const setPhotoMode = useGameStore((s) => s.setPhotoMode);
+  const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
 
   const combatStatus = useGameStore((s) => s.combatStatus);
   const combatTimeRemainingSec = useGameStore((s) => s.combatTimeRemainingSec);
@@ -182,6 +196,70 @@ export function GameplayHUD() {
   const isRedline = hudData.rpm >= 6000;
 
   const track = getTrackById(selectedTrackId);
+
+  const capturePhoto = () => {
+    const canvas = document.querySelector('canvas');
+    if (!canvas) return;
+    try {
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `extreme-drive-${Date.now()}.png`;
+      a.click();
+    } catch {
+      // ignore tainted canvas
+    }
+  };
+
+  if (photoMode) {
+    const filterCss =
+      photoFilter === 'noir'
+        ? 'grayscale(1) contrast(1.2)'
+        : photoFilter === 'cyber'
+          ? 'saturate(1.6) hue-rotate(15deg) contrast(1.1)'
+          : photoFilter === 'golden'
+            ? 'sepia(0.35) saturate(1.35) brightness(1.05)'
+            : 'none';
+    return (
+      <div
+        className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-4"
+        style={{ backdropFilter: filterCss }}
+      >
+        <div className="pointer-events-auto flex items-center justify-between rounded-xl bg-slate-950/85 border border-cyan-500/40 px-4 py-2.5 text-white">
+          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-cyan-400">
+            <Aperture className="h-4 w-4" /> Photo Mode
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(['natural', 'noir', 'cyber', 'golden'] as PhotoFilter[]).map((f) => (
+              <button
+                key={f}
+                onClick={() => setPhotoFilter(f)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase ${
+                  photoFilter === f ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={capturePhoto}
+              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-emerald-400"
+            >
+              Snap PNG
+            </button>
+            <button
+              onClick={() => setPhotoMode(false)}
+              className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold hover:bg-slate-700"
+            >
+              Exit [P]
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const exitToMenu = async () => {
     audioEngine.silenceGameplay();
@@ -321,8 +399,22 @@ export function GameplayHUD() {
                   <span className="font-mono text-xl font-bold">{formatRaceTime(raceElapsedMs)}</span>
                 </div>
               </div>
-              <div className="mt-1 text-xs text-slate-400 flex items-center gap-1.5">
-                <Compass className="h-3.5 w-3.5 text-cyan-400" /> Next Gate: {raceDistanceRemainingM}m
+              <div className="mt-1 text-xs text-slate-400 flex items-center gap-2">
+                <span className="flex items-center gap-1.5">
+                  <Compass className="h-3.5 w-3.5 text-cyan-400" /> Next Gate: {raceDistanceRemainingM}m
+                </span>
+                {raceLastSplitDeltaMs !== null && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                      raceLastSplitDeltaMs <= 0
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-rose-500/20 text-rose-300'
+                    }`}
+                  >
+                    {raceLastSplitDeltaMs <= 0 ? '' : '+'}
+                    {(raceLastSplitDeltaMs / 1000).toFixed(2)}s vs PB
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -509,6 +601,32 @@ export function GameplayHUD() {
             >
               <Gamepad2 className="h-3.5 w-3.5" />
               {controllerConnected ? 'Phone Pad ✓' : 'Phone QR'}
+            </button>
+            <button
+              onClick={() => {
+                audioEngine.resume();
+                audioEngine.playUiClick();
+                cycleRadioStation();
+              }}
+              title="Cycle Car Radio Station [N]"
+              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                radioStation !== 'off'
+                  ? 'bg-fuchsia-500/25 border-fuchsia-400/60 text-fuchsia-200'
+                  : 'bg-slate-950/80 border-slate-700 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Music className="h-3.5 w-3.5" />
+              {radioStation === 'off' ? 'Radio [N]' : radioStation.replace('_', ' ').toUpperCase()}
+            </button>
+            <button
+              onClick={() => {
+                audioEngine.playUiClick();
+                setPhotoMode(true);
+              }}
+              title="Photo Mode [P]"
+              className="flex items-center gap-1 rounded-lg bg-slate-950/80 border border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+            >
+              <Aperture className="h-3.5 w-3.5 text-cyan-400" /> Photo [P]
             </button>
             <button
               onClick={() => {

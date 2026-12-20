@@ -13,11 +13,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useGameStore, type GraphicsQuality } from '../engine/store';
+import { useGameStore, type GraphicsQuality, type KeybindMap } from '../engine/store';
 import { RACE_TRACKS } from '../racing/tracks';
 import { COMBAT_ARENAS, type CombatVariant } from '../combat/arenas';
 import { VEHICLES, computeEffectiveStats } from '../vehicles/catalog';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
+import { syncProfileFromCloud } from '../engine/cloudSync';
 import { audioEngine } from '../engine/audio';
 import { GameLogo } from './GameLogo';
 import ShowcaseCanvas from '../components/ShowcaseCanvas';
@@ -665,6 +666,7 @@ export function ProfilePanel() {
           username: (data.user.user_metadata?.username as string) || email.split('@')[0],
           isGuest: false,
         });
+        void syncProfileFromCloud();
         setFeedback('Signed in successfully!');
       }
     }
@@ -810,12 +812,28 @@ export function SettingsPanel() {
   const masterVolume = useGameStore((s) => s.masterVolume);
   const engineVolume = useGameStore((s) => s.engineVolume);
   const sfxVolume = useGameStore((s) => s.sfxVolume);
+  const radioVolume = useGameStore((s) => s.radioVolume);
   const muted = useGameStore((s) => s.muted);
   const setAudioSettings = useGameStore((s) => s.setAudioSettings);
   const steeringSensitivity = useGameStore((s) => s.steeringSensitivity);
   const setSteeringSensitivity = useGameStore((s) => s.setSteeringSensitivity);
   const autoDayNight = useGameStore((s) => s.autoDayNight);
   const setAutoDayNight = useGameStore((s) => s.setAutoDayNight);
+  const keybinds = useGameStore((s) => s.keybinds);
+  const setKeybind = useGameStore((s) => s.setKeybind);
+  const resetKeybinds = useGameStore((s) => s.resetKeybinds);
+  const [capturingKey, setCapturingKey] = useState<keyof KeybindMap | null>(null);
+
+  useEffect(() => {
+    if (!capturingKey) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      setKeybind(capturingKey, e.code);
+      setCapturingKey(null);
+    };
+    window.addEventListener('keydown', onKey, { once: true });
+    return () => window.removeEventListener('keydown', onKey);
+  }, [capturingKey, setKeybind]);
 
   return (
     <div className="min-h-screen w-screen bg-[#080a0f] text-white p-6">
@@ -923,11 +941,34 @@ export function SettingsPanel() {
                 className="w-full accent-red-500"
               />
             </label>
+            <label className="block">
+              <span className="flex justify-between mb-1">
+                <span>Car Radio Music [N]</span>
+                <span>{Math.round(radioVolume * 100)}%</span>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={radioVolume}
+                onChange={(e) => setAudioSettings({ radioVolume: Number(e.target.value) })}
+                className="w-full accent-red-500"
+              />
+            </label>
           </div>
         </div>
 
         <div className="bg-zinc-900 border border-zinc-800 p-5 space-y-3 text-xs">
-          <h2 className="font-black uppercase text-sm text-red-500">Controls &amp; Handling</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="font-black uppercase text-sm text-red-500">Controls, Gamepad &amp; Keybinds</h2>
+            <button
+              onClick={resetKeybinds}
+              className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold"
+            >
+              Reset Defaults
+            </button>
+          </div>
           <label className="block">
             <span className="flex justify-between mb-1">
               <span>Steering Sensitivity</span>
@@ -943,13 +984,26 @@ export function SettingsPanel() {
               className="w-full accent-red-500"
             />
           </label>
-          <div className="grid grid-cols-2 gap-2 pt-2 text-zinc-300">
-            <div><kbd className="bg-zinc-800 px-1.5 py-0.5">W A S D</kbd> Drive / Steer</div>
-            <div><kbd className="bg-zinc-800 px-1.5 py-0.5">SPACE</kbd> Drift Handbrake</div>
-            <div><kbd className="bg-zinc-800 px-1.5 py-0.5">SHIFT</kbd> Nitro Boost</div>
-            <div><kbd className="bg-zinc-800 px-1.5 py-0.5">1 / 2 / 3</kbd> Switch Weapons</div>
-            <div><kbd className="bg-zinc-800 px-1.5 py-0.5">F / Click</kbd> Fire Weapon</div>
-            <div><kbd className="bg-zinc-800 px-1.5 py-0.5">C / R</kbd> Camera / Flip Car</div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 text-zinc-300">
+            {(Object.keys(keybinds) as Array<keyof KeybindMap>).map((action) => (
+              <button
+                key={action}
+                onClick={() => setCapturingKey(action)}
+                className={`flex items-center justify-between px-2.5 py-1.5 border text-left ${
+                  capturingKey === action
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    : 'border-zinc-800 bg-zinc-950 hover:border-zinc-600'
+                }`}
+              >
+                <span className="capitalize text-[11px] text-zinc-400">{action}</span>
+                <kbd className="font-mono text-[11px] font-bold text-white">
+                  {capturingKey === action ? 'PRESS...' : keybinds[action]}
+                </kbd>
+              </button>
+            ))}
+          </div>
+          <div className="text-[11px] text-zinc-400 pt-1">
+            Gamepad supported automatically (Left Stick: Steer • RT/LT: Gas/Brake • A: Drift • B: Nitro).
           </div>
         </div>
       </div>

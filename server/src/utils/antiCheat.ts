@@ -72,6 +72,27 @@ export function validateWeaponFireRate(
   return nowMs - lastFireMs >= minInterval;
 }
 
+export function validateCombatHitClaim(params: {
+  lastFireMs: number;
+  lastHitClaimMs: number;
+  nowMs: number;
+  distanceM: number;
+  damage: number;
+}): { valid: boolean; clampedDamage: number } {
+  const { lastFireMs, lastHitClaimMs, nowMs, distanceM, damage } = params;
+  if (lastFireMs <= 0 || nowMs - lastFireMs > 8000) {
+    return { valid: false, clampedDamage: 0 };
+  }
+  if (nowMs - lastHitClaimMs < 55) {
+    return { valid: false, clampedDamage: 0 };
+  }
+  if (!Number.isFinite(distanceM) || distanceM > 245) {
+    return { valid: false, clampedDamage: 0 };
+  }
+  const clampedDamage = Math.max(1, Math.min(95, Math.round(damage)));
+  return { valid: true, clampedDamage };
+}
+
 export function applyAuthoritativeDamage(
   armor: number,
   health: number,

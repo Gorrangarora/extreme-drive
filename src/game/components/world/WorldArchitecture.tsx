@@ -6,6 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import { RigidBody, CuboidCollider } from '@react-three/rapier';
 import {
   BRIDGES,
+  CHUNK_SIZE,
   FOREST_LAKES,
   ROAD_NETWORK,
   STUNT_RAMPS,
@@ -281,7 +282,15 @@ function seededRand(seed: number): number {
   return x - Math.floor(x);
 }
 
-export function WorldArchitecture() {
+export function WorldArchitecture({
+  playerChunkX = 9,
+  playerChunkZ = 9,
+}: {
+  playerChunkX?: number;
+  playerChunkZ?: number;
+}) {
+  const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
+  const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
   const timeOfDay = useGameStore((s) => s.timeOfDay);
   const weather = useGameStore((s) => s.weather);
   const isNight = timeOfDay < 6.2 || timeOfDay > 18.5;
@@ -608,7 +617,75 @@ export function WorldArchitecture() {
     );
   }, []);
 
+  const activeStreetLampColliders = useMemo(
+    () =>
+      streetLampPositions.filter(
+        (l) =>
+          Math.abs(l.x - chunkCenterX) <= 460 && Math.abs(l.z - chunkCenterZ) <= 460
+      ),
+    [streetLampPositions, chunkCenterX, chunkCenterZ]
+  );
+
+  const activeTreeColliders = useMemo(
+    () =>
+      treeTransforms.filter(
+        (t) =>
+          Math.abs(t.x - chunkCenterX) <= 460 && Math.abs(t.z - chunkCenterZ) <= 460
+      ),
+    [treeTransforms, chunkCenterX, chunkCenterZ]
+  );
+
+  const activeRockColliders = useMemo(
+    () =>
+      rockTransforms.filter(
+        (r) =>
+          Math.abs(r.x - chunkCenterX) <= 460 && Math.abs(r.z - chunkCenterZ) <= 460
+      ),
+    [rockTransforms, chunkCenterX, chunkCenterZ]
+  );
+
   const gpsBeaconRef = useRef<THREE.Mesh>(null);
+  const pedestrianInstRef = useRef<THREE.InstancedMesh>(null);
+  const coneInstRef = useRef<THREE.InstancedMesh>(null);
+  const propDummyRef = useRef(new THREE.Object3D());
+
+  const pedestrians = useMemo(
+    () =>
+      Array.from({ length: 48 }).map((_, i) => {
+        const alongX = i % 2 === 0;
+        const lane = i % 4 === 0 ? -13.5 : i % 4 === 1 ? 13.5 : i % 4 === 2 ? -153.5 : 153.5;
+        const pos = -260 + ((i * 37) % 520);
+        return {
+          x: alongX ? pos : lane,
+          z: alongX ? lane : pos,
+          vx: alongX ? (i % 2 === 0 ? 1.3 : -1.3) : 0,
+          vz: alongX ? 0 : i % 2 === 0 ? 1.3 : -1.3,
+          phase: i * 0.65,
+        };
+      }),
+    []
+  );
+
+  const trafficCones = useMemo(
+    () =>
+      Array.from({ length: 24 }).map((_, i) => {
+        const rmp = STUNT_RAMPS[i % STUNT_RAMPS.length];
+        const side = i % 2 === 0 ? 1 : -1;
+        const step = Math.floor(i / STUNT_RAMPS.length) * 14 + 10;
+        const cx = rmp.x - Math.sin(rmp.rotY) * step + Math.cos(rmp.rotY) * side * (rmp.width * 0.52);
+        const cz = rmp.z - Math.cos(rmp.rotY) * step - Math.sin(rmp.rotY) * side * (rmp.width * 0.52);
+        return {
+          x: cx,
+          y: getTerrainHeight(cx, cz),
+          z: cz,
+          knocked: false,
+          vx: 0,
+          vz: 0,
+          tilt: 0,
+        };
+      }),
+    []
+  );
 
   useEffect(() => {
     const dummy = new THREE.Object3D();
@@ -727,6 +804,64 @@ export function WorldArchitecture() {
       } else {
         gpsBeaconRef.current.visible = false;
       }
+    }
+
+    // Animate ambient sidewalk pedestrians (scatter when player drives close)
+    if (pedestrianInstRef.current) {
+      const dummy = propDummyRef.current;
+      const tNow = state.clock.elapsedTime;
+      for (let i = 0; i < pedestrians.length; i++) {
+        const p = pedestrians[i];
+        const dx = p.x - liveTelemetry.x;
+        const dz = p.z - liveTelemetry.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 10 && dist > 0.1) {
+          p.x += (dx / dist) * delta * 5.2;
+          p.z += (dz / dist) * delta * 5.2;
+        } else {
+          p.x += p.vx * delta;
+          p.z += p.vz * delta;
+          if (Math.abs(p.x) > 290) p.vx = -p.vx;
+          if (Math.abs(p.z) > 290) p.vz = -p.vz;
+        }
+        const bob = Math.abs(Math.sin(tNow * 6 + p.phase)) * 0.12;
+        dummy.position.set(p.x, 2.95 + bob, p.z);
+        dummy.rotation.set(0, Math.atan2(p.vx, p.vz), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        pedestrianInstRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      pedestrianInstRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    // Animate knockable traffic cones around stunt runways
+    if (coneInstRef.current) {
+      const dummy = propDummyRef.current;
+      for (let i = 0; i < trafficCones.length; i++) {
+        const c = trafficCones[i];
+        const dist = Math.hypot(c.x - liveTelemetry.x, c.z - liveTelemetry.z);
+        if (!c.knocked && dist < 2.2) {
+          c.knocked = true;
+          const dx = c.x - liveTelemetry.x || 0.2;
+          const dz = c.z - liveTelemetry.z || 0.2;
+          const len = Math.hypot(dx, dz) || 1;
+          c.vx = (dx / len) * Math.max(6, liveTelemetry.speedKmh * 0.14);
+          c.vz = (dz / len) * Math.max(6, liveTelemetry.speedKmh * 0.14);
+        }
+        if (c.knocked) {
+          c.x += c.vx * delta;
+          c.z += c.vz * delta;
+          c.vx *= Math.exp(-3.5 * delta);
+          c.vz *= Math.exp(-3.5 * delta);
+          c.tilt = Math.min(Math.PI * 0.48, c.tilt + delta * 8);
+        }
+        dummy.position.set(c.x, c.y + (c.knocked ? 0.22 : 0.45), c.z);
+        dummy.rotation.set(c.tilt, i * 0.5, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        coneInstRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      coneInstRef.current.instanceMatrix.needsUpdate = true;
     }
   });
 
@@ -1132,9 +1267,9 @@ export function WorldArchitecture() {
         ))}
       </group>
 
-      {/* PHYSICAL STREET LIGHT POLES + CANTILEVER ARMS + BULBS */}
+      {/* PHYSICAL STREET LIGHT POLES + CANTILEVER ARMS + BULBS (Chunk-Culled Colliders) */}
       <RigidBody type="fixed" colliders={false}>
-        {streetLampPositions.map((l, idx) => (
+        {activeStreetLampColliders.map((l, idx) => (
           <CuboidCollider key={`lamp-col-${idx}`} position={[l.x, l.y + 3.8, l.z]} args={[0.26, 3.8, 0.26]} />
         ))}
       </RigidBody>
@@ -1936,16 +2071,16 @@ export function WorldArchitecture() {
         </RigidBody>
       ))}
 
-      {/* 10. REALISTIC ORGANIC DUAL-TIER CONIFERS, SNOW CAPS, GRANITE ROCKS & STATIC TRUNK/ROCK COLLIDERS */}
+      {/* 10. REALISTIC ORGANIC DUAL-TIER CONIFERS, SNOW CAPS, GRANITE ROCKS & CHUNK-CULLED COLLIDERS */}
       <RigidBody type="fixed" colliders={false}>
-        {treeTransforms.map((t, idx) => (
+        {activeTreeColliders.map((t, idx) => (
           <CuboidCollider
             key={`tc-${idx}`}
             position={[t.x, t.y + 2.5 * t.scale, t.z]}
             args={[0.5 * t.scale, 2.5 * t.scale, 0.5 * t.scale]}
           />
         ))}
-        {rockTransforms.map((r, idx) => (
+        {activeRockColliders.map((r, idx) => (
           <CuboidCollider
             key={`rc-${idx}`}
             position={[r.x, r.y, r.z]}
@@ -2002,6 +2137,16 @@ export function WorldArchitecture() {
         <cylinderGeometry args={[1.6, 2.2, 95, 16, 1, true]} />
         <meshBasicMaterial color="#fbbf24" transparent opacity={0.38} side={THREE.DoubleSide} />
       </mesh>
+
+      {/* Ambient Sidewalk Pedestrians & Knockable Stunt Traffic Cones */}
+      <instancedMesh ref={pedestrianInstRef} args={[undefined, undefined, pedestrians.length]} castShadow>
+        <capsuleGeometry args={[0.26, 1.05, 4, 8]} />
+        <meshStandardMaterial color="#38bdf8" roughness={0.75} />
+      </instancedMesh>
+      <instancedMesh ref={coneInstRef} args={[undefined, undefined, trafficCones.length]} castShadow>
+        <coneGeometry args={[0.28, 0.85, 8]} />
+        <meshStandardMaterial color="#f97316" roughness={0.55} />
+      </instancedMesh>
 
       {/* World Boundary Safety Colliders (5.4km x 5.4km) */}
       <RigidBody type="fixed">

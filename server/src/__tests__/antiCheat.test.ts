@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyAuthoritativeDamage,
+  validateCombatHitClaim,
   validateMovementDelta,
   validateWeaponFireRate,
 } from '../utils/antiCheat.js';
@@ -52,5 +53,37 @@ describe('Multiplayer Anti-Cheat & Authoritative Combat Validation', () => {
     const res = applyAuthoritativeDamage(0, 30, 50);
     expect(res.nextHealth).toBe(0);
     expect(res.destroyed).toBe(true);
+  });
+
+  it('rejects spoofed combat hit claims without recent fire or out of range', () => {
+    expect(
+      validateCombatHitClaim({
+        lastFireMs: 0,
+        lastHitClaimMs: 0,
+        nowMs: 2000,
+        distanceM: 40,
+        damage: 50,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      validateCombatHitClaim({
+        lastFireMs: 1800,
+        lastHitClaimMs: 1000,
+        nowMs: 2000,
+        distanceM: 320,
+        damage: 50,
+      }).valid
+    ).toBe(false);
+
+    const ok = validateCombatHitClaim({
+      lastFireMs: 1800,
+      lastHitClaimMs: 1000,
+      nowMs: 2000,
+      distanceM: 45,
+      damage: 120,
+    });
+    expect(ok.valid).toBe(true);
+    expect(ok.clampedDamage).toBe(95);
   });
 });

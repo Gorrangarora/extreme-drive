@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { CombatRoomState, PlayerState } from '../schemas/GameState.js';
 import {
   applyAuthoritativeDamage,
+  validateCombatHitClaim,
   validateMovementDelta,
   validateWeaponFireRate,
   type MovementSample,
@@ -48,6 +49,7 @@ export class CombatRoom extends Room<{ state: CombatRoomState }> {
 
   private lastSamples = new Map<string, MovementSample>();
   private lastFireAt = new Map<string, number>();
+  private lastHitClaimAt = new Map<string, number>();
 
   onCreate(options: Record<string, unknown>) {
     this.state.roomCode = typeof options.roomCode === 'string' && options.roomCode
@@ -161,16 +163,25 @@ export class CombatRoom extends Room<{ state: CombatRoomState }> {
       if (!victim || !victim.alive || victim.sessionId === attacker.sessionId) return;
       if (this.state.variant === 'team' && attacker.team && attacker.team === victim.team) return;
 
-      // Authoritative distance & sanity check
+      // Authoritative distance, fire-history & rate-limit sanity check
       const dist = Math.hypot(attacker.x - victim.x, attacker.z - victim.z);
-      if (dist > 280) return;
+      const now = Date.now();
+      const hitCheck = validateCombatHitClaim({
+        lastFireMs: this.lastFireAt.get(client.sessionId) ?? 0,
+        lastHitClaimMs: this.lastHitClaimAt.get(client.sessionId) ?? 0,
+        nowMs: now,
+        distanceM: dist,
+        damage: parsed.data.damage,
+      });
+      if (!hitCheck.valid) return;
+      this.lastHitClaimAt.set(client.sessionId, now);
 
-      const outcome = applyAuthoritativeDamage(victim.armor, victim.health, parsed.data.damage);
+      const outcome = applyAuthoritativeDamage(victim.armor, victim.health, hitCheck.clampedDamage);
       victim.armor = outcome.nextArmor;
       victim.health = outcome.nextHealth;
 
-      attacker.damageDealt += Math.round(parsed.data.damage);
-      attacker.score += Math.round(parsed.data.damage);
+      attacker.damageDealt += hitCheck.clampedDamage;
+      attacker.score += hitCheck.clampedDamage;
 
       if (outcome.destroyed) {
         victim.alive = false;
@@ -264,6 +275,7 @@ export class CombatRoom extends Room<{ state: CombatRoomState }> {
     this.state.players.delete(client.sessionId);
     this.lastSamples.delete(client.sessionId);
     this.lastFireAt.delete(client.sessionId);
+    this.lastHitClaimAt.delete(client.sessionId);
     if (this.state.hostSessionId === client.sessionId) {
       this.state.hostSessionId = Array.from(this.state.players.keys())[0] ?? '';
     }

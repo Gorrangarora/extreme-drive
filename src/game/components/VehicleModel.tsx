@@ -19,8 +19,9 @@ import {
   getNeonUnderglowTexture,
 } from '../engine/textures';
 
-for (const v of VEHICLES) {
-  useGLTF.preload(v.glbPath);
+// Preload only the default starter vehicle; remaining GLBs load lazily on demand
+if (VEHICLES.length > 0) {
+  useGLTF.preload(VEHICLES[0].glbPath);
 }
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);

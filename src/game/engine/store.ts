@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   generatePairCode,
   type ControllerTransportKind,
@@ -25,6 +26,36 @@ export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
 export type WeatherMode = 'clear' | 'rain' | 'snow' | 'fog';
 export type WeaponSlot = 'mg' | 'missile' | 'mine';
 export type CameraStyle = 'chase' | 'far' | 'hood' | 'bumper' | 'cockpit' | 'side';
+export type RadioStation = 'off' | 'synthwave' | 'apex_bass' | 'chill';
+export type PhotoFilter = 'natural' | 'noir' | 'cyber' | 'golden';
+
+export interface KeybindMap {
+  accelerate: string;
+  brake: string;
+  steerLeft: string;
+  steerRight: string;
+  handbrake: string;
+  nitro: string;
+  fire: string;
+  horn: string;
+  camera: string;
+  headlights: string;
+  weapons: string;
+}
+
+export const DEFAULT_KEYBINDS: KeybindMap = {
+  accelerate: 'KeyW',
+  brake: 'KeyS',
+  steerLeft: 'KeyA',
+  steerRight: 'KeyD',
+  handbrake: 'Space',
+  nitro: 'ShiftLeft',
+  fire: 'KeyF',
+  horn: 'KeyB',
+  camera: 'KeyC',
+  headlights: 'KeyH',
+  weapons: 'KeyV',
+};
 
 export interface GraphicsPresetConfig {
   dpr: [number, number];
@@ -139,7 +170,12 @@ interface GameStoreState {
   masterVolume: number;
   engineVolume: number;
   sfxVolume: number;
+  radioVolume: number;
+  radioStation: RadioStation;
   muted: boolean;
+  keybinds: KeybindMap;
+  photoMode: boolean;
+  photoFilter: PhotoFilter;
 
   // Environment
   timeOfDay: number;
@@ -183,6 +219,8 @@ interface GameStoreState {
   raceTotalRacers: number;
   raceElapsedMs: number;
   raceDistanceRemainingM: number;
+  raceLastSplitDeltaMs: number | null;
+  bestLapMsByTrack: Record<string, number>;
   raceResults: RaceResultEntry[];
 
   // Combat Arena Mode State
@@ -234,7 +272,13 @@ interface GameStoreState {
   toggleHeadlights: () => void;
   openInWorldGarage: () => void;
   exitGarage: () => void;
-  setAudioSettings: (patch: Partial<{ masterVolume: number; engineVolume: number; sfxVolume: number; muted: boolean }>) => void;
+  setAudioSettings: (patch: Partial<{ masterVolume: number; engineVolume: number; sfxVolume: number; radioVolume: number; radioStation: RadioStation; muted: boolean }>) => void;
+  cycleRadioStation: () => void;
+  setKeybind: (action: keyof KeybindMap, code: string) => void;
+  resetKeybinds: () => void;
+  setPhotoMode: (enabled: boolean) => void;
+  setPhotoFilter: (filter: PhotoFilter) => void;
+  recordTrackBestTime: (trackId: string, timeMs: number) => void;
   setSteeringSensitivity: (val: number) => void;
 
   setTimeOfDay: (h: number) => void;
@@ -282,6 +326,7 @@ interface GameStoreState {
     raceTotalRacers: number;
     raceElapsedMs: number;
     raceDistanceRemainingM: number;
+    raceLastSplitDeltaMs: number | null;
     raceResults: RaceResultEntry[];
   }>) => void;
 
@@ -315,7 +360,9 @@ for (const v of VEHICLES) {
   initialCustomizations[v.id] = createDefaultCustomization(v.id);
 }
 
-export const useGameStore = create<GameStoreState>((set, get) => ({
+export const useGameStore = create<GameStoreState>()(
+  persist(
+    (set, get) => ({
   screen: 'menu',
   mode: 'open_world',
   paused: false,
@@ -332,7 +379,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   masterVolume: 0.78,
   engineVolume: 0.75,
   sfxVolume: 0.85,
+  radioVolume: 0.45,
+  radioStation: 'off',
   muted: false,
+  keybinds: { ...DEFAULT_KEYBINDS },
+  photoMode: false,
+  photoFilter: 'natural',
 
   timeOfDay: 14.5,
   autoDayNight: true,
@@ -376,6 +428,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   raceTotalRacers: 6,
   raceElapsedMs: 0,
   raceDistanceRemainingM: 0,
+  raceLastSplitDeltaMs: null,
+  bestLapMsByTrack: {},
   raceResults: [],
 
   selectedArenaId: 'apex-colosseum',
@@ -473,6 +527,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       garageReturnToPlaying: false,
     })),
   setAudioSettings: (patch) => set((s) => ({ ...s, ...patch })),
+  cycleRadioStation: () =>
+    set((s) => {
+      const order: RadioStation[] = ['off', 'synthwave', 'apex_bass', 'chill'];
+      const next = order[(order.indexOf(s.radioStation) + 1) % order.length];
+      return { radioStation: next };
+    }),
+  setKeybind: (action, code) =>
+    set((s) => ({ keybinds: { ...s.keybinds, [action]: code } })),
+  resetKeybinds: () => set({ keybinds: { ...DEFAULT_KEYBINDS } }),
+  setPhotoMode: (photoMode) => set({ photoMode, paused: photoMode }),
+  setPhotoFilter: (photoFilter) => set({ photoFilter }),
+  recordTrackBestTime: (trackId, timeMs) =>
+    set((s) => {
+      const prev = s.bestLapMsByTrack[trackId];
+      if (prev !== undefined && prev <= timeMs) return s;
+      return {
+        bestLapMsByTrack: { ...s.bestLapMsByTrack, [trackId]: timeMs },
+      };
+    }),
   setSteeringSensitivity: (steeringSensitivity) => set({ steeringSensitivity }),
 
   setTimeOfDay: (timeOfDay) => set({ timeOfDay: ((timeOfDay % 24) + 24) % 24 }),
@@ -557,4 +630,35 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       controllerPingMs: 0,
     }),
   setControllerStatus: (patch) => set((s) => ({ ...s, ...patch })),
-}));
+    }),
+    {
+      name: 'extreme-drive-save-v1',
+      storage: createJSONStorage(() =>
+        typeof window !== 'undefined'
+          ? window.localStorage
+          : {
+              getItem: () => null,
+              setItem: () => {},
+              removeItem: () => {},
+            }
+      ),
+      partialize: (s) => ({
+        credits: s.credits,
+        xp: s.xp,
+        selectedVehicleId: s.selectedVehicleId,
+        unlockedVehicles: s.unlockedVehicles,
+        customizations: s.customizations,
+        graphicsQuality: s.graphicsQuality,
+        steeringSensitivity: s.steeringSensitivity,
+        masterVolume: s.masterVolume,
+        engineVolume: s.engineVolume,
+        sfxVolume: s.sfxVolume,
+        radioVolume: s.radioVolume,
+        radioStation: s.radioStation,
+        muted: s.muted,
+        keybinds: s.keybinds,
+        bestLapMsByTrack: s.bestLapMsByTrack,
+      }),
+    }
+  )
+);

@@ -91,22 +91,55 @@ export function stepAiRacers(
   const safeDt = Math.min(dt, 0.05);
   const cps = track.checkpoints;
 
-  for (const r of racers) {
+  for (let i = 0; i < racers.length; i++) {
+    const r = racers[i];
     if (!r.isAI || r.finished) continue;
 
     const targetCp = cps[r.checkpointIndex];
+    const nextCp = cps[(r.checkpointIndex + 1) % cps.length];
     const dx = targetCp.x - r.x;
     const dz = targetCp.z - r.z;
     const dist = Math.hypot(dx, dz);
 
-    const desiredHeading = Math.atan2(dx, dz);
-    const angleDiff = normalizeAngle(desiredHeading - r.heading);
-    r.heading += clamp(angleDiff, -2.6 * safeDt, 2.6 * safeDt);
+    // Corner apex lookahead when approaching a checkpoint
+    const blendNext = dist < 35 ? clamp((35 - dist) / 35, 0, 0.45) : 0;
+    const aimX = targetCp.x + (nextCp.x - targetCp.x) * blendNext;
+    const aimZ = targetCp.z + (nextCp.z - targetCp.z) * blendNext;
 
-    // Slow down gently for tight turns
-    const turnPenalty = Math.abs(angleDiff) > 0.45 ? 0.62 : 1.0;
-    const targetSpeed = r.topSpeedMs * turnPenalty;
-    const accel = targetSpeed > r.speed ? 16 * r.skill : 24;
+    // Lateral overtaking & slipstream drafting check against rival AI cars
+    let slipstreamBoost = 1.0;
+    let avoidSteer = 0;
+    const fwdX = Math.sin(r.heading);
+    const fwdZ = Math.cos(r.heading);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    for (let j = 0; j < racers.length; j++) {
+      if (i === j) continue;
+      const other = racers[j];
+      const odx = other.x - r.x;
+      const odz = other.z - r.z;
+      const od = Math.hypot(odx, odz);
+      if (od > 0.5 && od < 18) {
+        const fwdDot = (odx / od) * fwdX + (odz / od) * fwdZ;
+        if (fwdDot > 0.72) {
+          slipstreamBoost = 1.08;
+          const sideDot = odx * rightX + odz * rightZ;
+          if (od < 9) {
+            avoidSteer = sideDot >= 0 ? -0.35 : 0.35;
+          }
+        }
+      }
+    }
+
+    const desiredHeading = Math.atan2(aimX - r.x, aimZ - r.z) + avoidSteer;
+    const angleDiff = normalizeAngle(desiredHeading - r.heading);
+    r.heading += clamp(angleDiff, -2.8 * safeDt, 2.8 * safeDt);
+
+    // Slow down gently for tight turns, accelerate with slipstream on straights
+    const turnPenalty = Math.abs(angleDiff) > 0.45 ? 0.64 : 1.0;
+    const targetSpeed = r.topSpeedMs * turnPenalty * slipstreamBoost;
+    const accel = targetSpeed > r.speed ? 16.5 * r.skill : 24;
     r.speed += clamp(targetSpeed - r.speed, -accel * safeDt, accel * safeDt);
 
     r.x += Math.sin(r.heading) * r.speed * safeDt;

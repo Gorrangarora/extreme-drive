@@ -32,7 +32,6 @@ const GameCanvas = dynamic(() => import('@/game/components/GameCanvas'), {
 
 export default function HomePage() {
   const screen = useGameStore((s) => s.screen);
-  const garageReturnToPlaying = useGameStore((s) => s.garageReturnToPlaying);
 
   const renderScreen = () => {
     if (screen === 'playing') {
@@ -45,16 +44,7 @@ export default function HomePage() {
     }
 
     if (screen === 'garage') {
-      return (
-        <>
-          {garageReturnToPlaying && (
-            <main className="hidden" aria-hidden="true">
-              <GameCanvas />
-            </main>
-          )}
-          <GaragePanel />
-        </>
-      );
+      return <GaragePanel />;
     }
     if (screen === 'multiplayer') return <MultiplayerLobby />;
     if (screen === 'leaderboards') return <LeaderboardsPanel />;

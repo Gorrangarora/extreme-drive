@@ -25,6 +25,7 @@ import {
   type WheelStyle,
 } from '../vehicles/catalog';
 import { useGameStore } from '../engine/store';
+import { pushVehicleCustomizationToCloud } from '../engine/cloudSync';
 import { audioEngine } from '../engine/audio';
 import ShowcaseCanvas, { type ShowroomCameraPreset } from '../components/ShowcaseCanvas';
 
@@ -83,6 +84,12 @@ export function GaragePanel() {
   const activePaintName =
     PAINT_PALETTE.find((p) => p.hex.toLowerCase() === custom.paintColor.toLowerCase())?.name ??
     custom.paintColor;
+
+  const exitGarageAndSync = () => {
+    void pushVehicleCustomizationToCloud(activeVehicle.id, custom);
+    if (garageReturnToPlaying) exitGarage();
+    else setScreen('menu');
+  };
 
   const upgradeLabels: Array<{
     key: keyof VehicleCustomization['upgrades'];
@@ -585,8 +592,7 @@ export function GaragePanel() {
         <button
           onClick={() => {
             audioEngine.playUiClick();
-            if (garageReturnToPlaying) exitGarage();
-            else setScreen('menu');
+            exitGarageAndSync();
           }}
           className="flex items-center gap-2 rounded-xl bg-slate-900 border border-slate-700 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold hover:bg-slate-800 transition"
         >

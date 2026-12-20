@@ -17,6 +17,7 @@ import {
   type RacerProgress,
 } from '../racing/raceEngine';
 import { useGameStore } from '../engine/store';
+import { submitRaceResultToCloud } from '../engine/cloudSync';
 import { liveTelemetry } from '../engine/telemetry';
 import { audioEngine } from '../engine/audio';
 import { VehicleModel } from './VehicleModel';
@@ -82,6 +83,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       racePosition: 1,
       raceTotalRacers: isMultiplayerRace ? Math.max(1, liveTelemetry.remoteEntities.length + 1) : 6,
       raceElapsedMs: 0,
+      raceLastSplitDeltaMs: null,
       raceResults: [],
     });
   }, [mode, track, isMultiplayerRace]);
@@ -205,6 +207,16 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       playerClearedRef.current += 1;
       const nextIdx = playerCpRef.current + 1;
 
+      // Live split delta against personal best pace on this track
+      const pbMs = store.bestLapMsByTrack[track.id];
+      if (pbMs !== undefined && cps.length > 0) {
+        const totalGates = track.isCircuit ? cps.length * track.laps : cps.length;
+        const expectedAtGate = (pbMs * playerClearedRef.current) / Math.max(1, totalGates);
+        store.setRaceState({
+          raceLastSplitDeltaMs: Math.round(elapsedMsRef.current - expectedAtGate),
+        });
+      }
+
       if (nextIdx >= cps.length) {
         if (!track.isCircuit || playerLapRef.current >= track.laps) {
           playerFinishedRef.current = true;
@@ -277,6 +289,16 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
           const playerResult = results.find((r) => r.isPlayer);
           if (playerResult) {
             store.addCredits(playerResult.rewardCredits, 450);
+            store.recordTrackBestTime(track.id, playerFinishTimeRef.current);
+            void submitRaceResultToCloud({
+              trackId: track.id,
+              vehicleId: store.selectedVehicleId,
+              position: playerResult.position,
+              totalRacers: results.length,
+              finishTimeMs: playerFinishTimeRef.current,
+              isMultiplayer: isMultiplayerRace,
+              rewardCredits: playerResult.rewardCredits,
+            });
           }
 
           store.setRaceState({
