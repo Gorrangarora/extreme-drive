@@ -225,7 +225,7 @@ export class CombatRoom extends Room<{ state: CombatRoomState }> {
     p.name = typeof options.username === 'string' && options.username.trim()
       ? options.username.trim().slice(0, 20)
       : `Fighter_${client.sessionId.slice(0, 4)}`;
-    p.vehicleId = typeof options.vehicleId === 'string' ? options.vehicleId.slice(0, 32) : 'suv-bronco-black';
+    p.vehicleId = typeof options.vehicleId === 'string' ? options.vehicleId.slice(0, 32) : 'suv-bronco-blue-offroad';
     p.paintColor = typeof options.paintColor === 'string' ? options.paintColor.slice(0, 16) : '#10b981';
     p.health = 140;
     p.maxHealth = 140;

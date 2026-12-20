@@ -129,7 +129,7 @@ async function main() {
 
     const raceB = await sdkB.joinById(raceA.roomId, {
       username: 'TesterB',
-      vehicleId: 'car-sierra-blue',
+      vehicleId: 'gt-fastback-blue',
     });
 
     raceA.send('move', { x: 10, y: 2.5, z: 20, heading: 1.2, speedKmh: 120 });

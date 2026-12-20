@@ -68,45 +68,30 @@ const FIXED_DT = 1 / 60;
 function getTrafficModelId(kind: string, idx: number): string | null {
   switch (kind) {
     case 'compact':
-      return ['roadster-cream', 'coupe-modern-silver', 'buggy-beach-turquoise', 'car-sierra-green'][
-        idx % 4
-      ];
+      return ['roadster-red', 'coupe-modern-red', 'buggy-beach-orange', 'car-sierra-red'][idx % 4];
     case 'coupe':
       return [
         'coupe-modern-red',
-        'coupe-modern-teal',
         'gt-fastback-blue',
         'supercar-wedge-yellow',
         'roadster-red',
-      ][idx % 5];
+      ][idx % 4];
     case 'sedan':
-      return [
-        'car-sierra-red',
-        'car-sierra-white',
-        'car-sierra-blue',
-        'car-sierra-green',
-        'gt-fastback-red',
-      ][idx % 5];
+      return idx % 3 === 0 ? 'gt-fastback-blue' : 'car-sierra-red';
     case 'suv':
-      return ['suv-bronco-grey', 'jeep-willys-red', 'suv-bronco-black'][idx % 3];
+      return idx % 2 === 0 ? 'suv-bronco-blue-offroad' : 'jeep-willys-olive';
     case 'jeep':
-      return [
-        'jeep-willys-olive',
-        'jeep-willys-sand',
-        'sandrail-yellow',
-        'buggy-beach-orange',
-        'suv-bronco-blue-offroad',
-      ][idx % 5];
-    case 'bike':
-      return ['bike-hornet-green', 'bike-bullet-black', 'atv-quad-red', 'bike-hornet-red', 'atv-quad-yellow'][
-        idx % 5
+      return ['jeep-willys-olive', 'sandrail-red', 'buggy-beach-orange', 'suv-bronco-blue-offroad'][
+        idx % 4
       ];
+    case 'bike':
+      return ['bike-hornet-green', 'bike-bullet-black', 'atv-quad-red'][idx % 3];
     case 'police':
       return idx % 3 === 0
-        ? 'suv-bronco-black'
+        ? 'suv-bronco-blue-offroad'
         : idx % 3 === 1
-          ? 'car-sierra-blue'
-          : 'gt-fastback-black';
+          ? 'car-sierra-red'
+          : 'gt-fastback-blue';
     default:
       return null;
   }
@@ -114,10 +99,10 @@ function getTrafficModelId(kind: string, idx: number): string | null {
 
 const COMBAT_BOT_VEHICLE_IDS = [
   'sandrail-red',
-  'gt-fastback-black',
-  'supercar-wedge-red',
+  'gt-fastback-blue',
+  'supercar-wedge-yellow',
   'jeep-willys-olive',
-  'suv-bronco-black',
+  'suv-bronco-blue-offroad',
 ] as const;
 
 export function TrafficAndCombatManager({

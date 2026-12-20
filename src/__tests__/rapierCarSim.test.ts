@@ -11,7 +11,7 @@ import {
 import { getTerrainHeight } from '../game/world/worldMap';
 
 describe('Rapier WASM Vehicle Simulation Stability', () => {
-  it('stays grounded across all 38 vehicles with fast real speed and <= 150 km/h display scaling', async () => {
+  it('stays grounded across all 12 unique vehicles with fast real speed and <= 150 km/h display scaling', async () => {
     await RAPIER.init();
 
     for (const def of VEHICLES) {

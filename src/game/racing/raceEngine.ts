@@ -30,7 +30,7 @@ export function createAiRacers(
   const aiProfiles = [
     { name: 'Vortex [AI]', vehicleId: 'supercar-wedge-yellow', color: '#f5c30f', skill: 1.02 },
     { name: 'Kira [AI]', vehicleId: 'gt-fastback-blue', color: '#1e4696', skill: 0.98 },
-    { name: 'Blaze [AI]', vehicleId: 'coupe-modern-teal', color: '#28828c', skill: 0.95 },
+    { name: 'Blaze [AI]', vehicleId: 'coupe-modern-red', color: '#28828c', skill: 0.95 },
     { name: 'Torque [AI]', vehicleId: 'roadster-red', color: '#be1c20', skill: 0.91 },
     { name: 'Nomad [AI]', vehicleId: 'suv-bronco-blue-offroad', color: '#3e7084', skill: 0.88 },
   ];

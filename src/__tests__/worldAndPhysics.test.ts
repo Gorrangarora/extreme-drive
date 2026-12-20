@@ -17,6 +17,7 @@ import {
   computeDisplaySpeedKmh,
   computeEffectiveStats,
   createDefaultCustomization,
+  getVehicleById,
 } from '../game/vehicles/catalog';
 import {
   computeTransmission,
@@ -82,15 +83,15 @@ describe('World Map & 9 Biomes', () => {
 });
 
 describe('Vehicles, Upgrades & Driving Physics', () => {
-  it('defines 38 car-module vehicles with fast real physics and realistic <= 150 km/h speedometer scaling', () => {
-    expect(VEHICLES.length).toBe(38);
+  it('defines 12 unique car-module models (no duplicate prefixes) with <= 150 km/h speedometer scaling', () => {
+    expect(VEHICLES.length).toBe(12);
+    const prefixes = new Set(VEHICLES.map((v) => v.modelPrefix));
+    expect(prefixes.size).toBe(12);
+
     const ids = new Set(VEHICLES.map((v) => v.id));
     expect(ids.has('car-sierra-red')).toBe(true);
-    expect(ids.has('car-sierra-green')).toBe(true);
-    expect(ids.has('suv-bronco-grey')).toBe(true);
     expect(ids.has('suv-bronco-blue-offroad')).toBe(true);
-    expect(ids.has('suv-bronco-black')).toBe(true);
-    expect(ids.has('bike-hornet-red')).toBe(true);
+    expect(ids.has('bike-hornet-green')).toBe(true);
     expect(ids.has('bike-bullet-black')).toBe(true);
     expect(ids.has('supercar-wedge-yellow')).toBe(true);
     expect(ids.has('gt-fastback-blue')).toBe(true);
@@ -101,7 +102,13 @@ describe('Vehicles, Upgrades & Driving Physics', () => {
     expect(ids.has('buggy-beach-orange')).toBe(true);
     expect(ids.has('sandrail-red')).toBe(true);
 
+    // Legacy variant IDs still resolve cleanly to their unique canonical vehicle model
+    expect(getVehicleById('car-sierra-blue').id).toBe('car-sierra-red');
+    expect(getVehicleById('suv-bronco-black').id).toBe('suv-bronco-blue-offroad');
+    expect(getVehicleById('bike-hornet-red').id).toBe('bike-hornet-green');
+
     for (const v of VEHICLES) {
+      expect(v.factoryVariants.length).toBeGreaterThanOrEqual(3);
       expect(v.stats.topSpeedKmh).toBeGreaterThanOrEqual(170);
       expect(v.stats.displayMaxKmh).toBeLessThanOrEqual(150);
       const maxed = createDefaultCustomization(v.id);

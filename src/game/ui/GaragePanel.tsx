@@ -99,13 +99,14 @@ export function GaragePanel() {
               [
                 'all',
                 'supercar',
-                'sports',
+                'racing',
                 'muscle',
-                'offroad',
+                'sports',
+                'sedan',
                 'suv',
+                'offroad',
                 'combat',
                 'bike',
-                'sedan',
               ] as const
             ).map((cat) => (
               <button
@@ -216,6 +217,45 @@ export function GaragePanel() {
           {/* Paint Tab */}
           {tab === 'paint' && (
             <div className="space-y-3">
+              {activeVehicle.factoryVariants.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold text-slate-400 uppercase mb-1.5">
+                    Factory Editions ({activeVehicle.factoryVariants.length})
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {activeVehicle.factoryVariants.map((fv) => {
+                      const isActiveTrim =
+                        (custom.factoryGlbPath ?? activeVehicle.glbPath) === fv.glbPath &&
+                        custom.paintColor.toLowerCase() === fv.paintColor.toLowerCase();
+                      return (
+                        <button
+                          key={fv.id}
+                          onClick={() =>
+                            updateCustomization(activeVehicle.id, {
+                              factoryGlbPath: fv.glbPath,
+                              paintColor: fv.paintColor,
+                              accentColor: fv.accentColor,
+                              ...(fv.wheelColor ? { wheelColor: fv.wheelColor } : {}),
+                            })
+                          }
+                          className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-[11px] font-bold transition ${
+                            isActiveTrim
+                              ? 'border-cyan-400 bg-cyan-500/20 text-white'
+                              : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-600'
+                          }`}
+                        >
+                          <span
+                            className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/40"
+                            style={{ backgroundColor: fv.paintColor }}
+                          />
+                          <span className="truncate">{fv.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div className="text-[11px] font-bold text-slate-400 uppercase mb-1.5">
                   Body Paint

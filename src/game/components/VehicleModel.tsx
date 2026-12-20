@@ -14,30 +14,8 @@ import { clamp } from '../world/worldMap';
 import { liveTelemetry } from '../engine/telemetry';
 import { useGameStore } from '../engine/store';
 
-const PRELOAD_VEHICLE_IDS = new Set([
-  'car-sierra-red',
-  'car-sierra-blue',
-  'car-sierra-green',
-  'car-sierra-white',
-  'suv-bronco-grey',
-  'suv-bronco-blue-offroad',
-  'suv-bronco-black',
-  'bike-hornet-green',
-  'bike-bullet-black',
-  'supercar-wedge-yellow',
-  'gt-fastback-blue',
-  'coupe-modern-red',
-  'roadster-red',
-  'jeep-willys-olive',
-  'atv-quad-red',
-  'buggy-beach-orange',
-  'sandrail-red',
-]);
-
 for (const v of VEHICLES) {
-  if (PRELOAD_VEHICLE_IDS.has(v.id)) {
-    useGLTF.preload(v.glbPath);
-  }
+  useGLTF.preload(v.glbPath);
 }
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -96,7 +74,8 @@ export function VehicleModel({
   castShadow = true,
 }: VehicleModelProps) {
   const def = useMemo(() => getVehicleById(vehicleId), [vehicleId]);
-  const gltf = useGLTF(def.glbPath);
+  const modelPath = customization?.factoryGlbPath ?? def.glbPath;
+  const gltf = useGLTF(modelPath);
   const weather = useGameStore((s) => s.weather);
 
   const bodyTiltGroupRef = useRef<THREE.Group>(null);

@@ -479,7 +479,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
         [
           { id: 'supercar-wedge-yellow', color: '#f5c30f' },
           { id: 'gt-fastback-blue', color: '#1e4696' },
-          { id: 'coupe-modern-teal', color: '#28828c' },
+          { id: 'coupe-modern-red', color: '#28828c' },
           { id: 'roadster-red', color: '#be1c20' },
           { id: 'suv-bronco-blue-offroad', color: '#3e7084' },
         ].map((c, idx) => (
