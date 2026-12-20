@@ -4,7 +4,7 @@ import { Suspense, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
-import { EffectComposer, Bloom } from '@react-three/postprocessing';
+import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import {
   useGameStore,
   GRAPHICS_PRESETS,
@@ -205,7 +205,8 @@ export default function GameCanvas() {
 
         {preset.postProcessing && preset.bloom && (
           <EffectComposer multisampling={0}>
-            <Bloom intensity={0.45} luminanceThreshold={0.95} mipmapBlur />
+            <Bloom intensity={0.52} luminanceThreshold={0.9} mipmapBlur />
+            <Vignette eskil={false} offset={0.22} darkness={0.42} />
           </EffectComposer>
         )}
 

@@ -346,7 +346,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
   credits: 12000,
   xp: 0,
-  selectedVehicleId: 'car-sierra-red',
+  selectedVehicleId: 'hypercar-valkyrie-cyan',
   unlockedVehicles: VEHICLES.map((v) => v.id),
   customizations: initialCustomizations,
 

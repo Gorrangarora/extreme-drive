@@ -28,8 +28,10 @@ import {
   combatVFXState,
   spawnCollisionSparks,
   spawnExplosion,
+  spawnShockwaveRing,
   spawnSkidMark,
   spawnTireSmoke,
+  triggerHighSpeedCrashSlowMo,
 } from './CombatVFX';
 import { applyCombatDamage, findBestMissileTarget, type LockTargetCandidate } from '../combat/combatSystem';
 
@@ -149,6 +151,41 @@ export function PlayerCar({
   const splashTickRef = useRef(0);
   const ringBonusCdRef = useRef<Record<string, number>>({});
   const crashShakeRef = useRef(0);
+  const peakRecentSpeedKmhRef = useRef(0);
+  const peakRecentSpeedTimerRef = useRef(0);
+  const slowMoPreStepRef = useRef<{
+    active: boolean;
+    ts: number;
+    x: number;
+    y: number;
+    z: number;
+    qx: number;
+    qy: number;
+    qz: number;
+    qw: number;
+    linX: number;
+    linY: number;
+    linZ: number;
+    angX: number;
+    angY: number;
+    angZ: number;
+  }>({
+    active: false,
+    ts: 1,
+    x: 0,
+    y: 0,
+    z: 0,
+    qx: 0,
+    qy: 0,
+    qz: 0,
+    qw: 1,
+    linX: 0,
+    linY: 0,
+    linZ: 0,
+    angX: 0,
+    angY: 0,
+    angZ: 0,
+  });
 
   const tmpWorldPos = useRef(new THREE.Vector3());
   const tmpWorldQuat = useRef(new THREE.Quaternion());
@@ -194,7 +231,25 @@ export function PlayerCar({
   }, [spawnPosition, spawnHeading, stats.nitroCapacity, stats.mass, def.dimensions.width, def.dimensions.length]);
 
   useEffect(() => {
+    const clearAllInputs = () => {
+      keysRef.current = {};
+      liveTelemetry.touchInput.throttle = 0;
+      liveTelemetry.touchInput.steer = 0;
+      liveTelemetry.touchInput.handbrake = false;
+      liveTelemetry.touchInput.nitro = false;
+      liveTelemetry.touchInput.firing = false;
+      liveTelemetry.hornActive = false;
+      audioEngine.setHorn(false);
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
+        return;
+      }
       audioEngine.resume();
       const code = e.code;
       keysRef.current[code] = true;
@@ -266,25 +321,47 @@ export function PlayerCar({
       keysRef.current['MouseLeft'] = false;
     };
 
+    const onVisibility = () => {
+      if (document.hidden) clearAllInputs();
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('blur', clearAllInputs);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', clearAllInputs);
+      document.removeEventListener('visibilitychange', onVisibility);
       liveTelemetry.playerBody = null;
+      liveTelemetry.timeScale = 1;
+      liveTelemetry.crashSlowMoUntil = 0;
+      clearAllInputs();
       audioEngine.silenceGameplay();
     };
   }, []);
 
   useEffect(() => {
+    if (paused || controlsLocked) {
+      keysRef.current = {};
+      liveTelemetry.touchInput.throttle = 0;
+      liveTelemetry.touchInput.steer = 0;
+      liveTelemetry.touchInput.handbrake = false;
+      liveTelemetry.touchInput.nitro = false;
+      liveTelemetry.touchInput.firing = false;
+      liveTelemetry.hornActive = false;
+      liveTelemetry.pendingBoostImpulse = 0;
+      audioEngine.setHorn(false);
+    }
     if (paused) {
       audioEngine.silenceGameplay();
     }
-  }, [paused]);
+  }, [paused, controlsLocked]);
 
   // =========================================================================
   // FIXED 60Hz PHYSICS CONTROLLER
@@ -299,7 +376,22 @@ export function PlayerCar({
     const touch = liveTelemetry.touchInput;
     const remote = liveTelemetry.remoteController;
     const remoteActive =
-      remote.connected && remote.lastPacketAt > 0 && Date.now() - remote.lastPacketAt < 800;
+      remote.connected && remote.lastPacketAt > 0 && Date.now() - remote.lastPacketAt < 380;
+
+    // Update bullet-time slow-motion curve (0.24x for 800ms -> smooth ramp back to 1.0x over 750ms)
+    const nowPerf = performance.now();
+    let ts = 1.0;
+    if (nowPerf < liveTelemetry.crashSlowMoUntil) {
+      const rem = liveTelemetry.crashSlowMoUntil - nowPerf;
+      if (rem > 750) {
+        ts = 0.24;
+      } else {
+        const ramp = 1 - rem / 750;
+        ts = 0.24 + 0.76 * (ramp * ramp * (3 - 2 * ramp));
+      }
+    }
+    liveTelemetry.timeScale = ts;
+    const stepDt = FIXED_DT * ts;
 
     if (liveTelemetry.pendingControllerActions.length > 0) {
       const actions = liveTelemetry.pendingControllerActions.splice(0);
@@ -353,7 +445,8 @@ export function PlayerCar({
             : (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
               (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
 
-    steerAngleRef.current = THREE.MathUtils.lerp(steerAngleRef.current, rawSteer, 0.22);
+    const steerLerp = remoteActive || touch.steer !== 0 ? 0.38 : 0.26;
+    steerAngleRef.current = THREE.MathUtils.lerp(steerAngleRef.current, rawSteer, steerLerp);
 
     const input: VehicleInputState = {
       throttle: rawThrottle,
@@ -371,6 +464,32 @@ export function PlayerCar({
     };
     latestInputRef.current = input;
 
+    if (ts < 0.99) {
+      const p0 = body.translation();
+      const r0 = body.rotation();
+      const l0 = body.linvel();
+      const a0 = body.angvel();
+      slowMoPreStepRef.current = {
+        active: true,
+        ts,
+        x: p0.x,
+        y: p0.y,
+        z: p0.z,
+        qx: r0.x,
+        qy: r0.y,
+        qz: r0.z,
+        qw: r0.w,
+        linX: l0.x,
+        linY: l0.y,
+        linZ: l0.z,
+        angX: a0.x,
+        angY: a0.y,
+        angZ: a0.z,
+      };
+    } else {
+      slowMoPreStepRef.current.active = false;
+    }
+
     stepRapierVehicleBody({
       rapier,
       world,
@@ -379,7 +498,7 @@ export function PlayerCar({
       stats,
       input,
       simState: simStateRef.current,
-      dt: FIXED_DT,
+      dt: stepDt,
       gravity: PHYSICS_GRAVITY,
       sensitivity: steeringSensitivity,
       useTerrainFallback: mode !== 'combat',
@@ -413,6 +532,45 @@ export function PlayerCar({
     const body = bodyRef.current;
     if (!body || paused) return;
     liveTelemetry.playerBody = body;
+
+    const pre = slowMoPreStepRef.current;
+    if (pre.active) {
+      const s = clamp(pre.ts, 0.2, 0.99);
+      const curP = body.translation();
+      const curR = body.rotation();
+      const curL = body.linvel();
+      const curA = body.angvel();
+
+      body.setTranslation(
+        {
+          x: pre.x + (curP.x - pre.x) * s,
+          y: pre.y + (curP.y - pre.y) * s,
+          z: pre.z + (curP.z - pre.z) * s,
+        },
+        true
+      );
+      const qPre = new THREE.Quaternion(pre.qx, pre.qy, pre.qz, pre.qw);
+      const qCur = new THREE.Quaternion(curR.x, curR.y, curR.z, curR.w);
+      qPre.slerp(qCur, s);
+      body.setRotation({ x: qPre.x, y: qPre.y, z: qPre.z, w: qPre.w }, true);
+      body.setLinvel(
+        {
+          x: pre.linX + (curL.x - pre.linX) * s,
+          y: pre.linY + (curL.y - pre.linY) * s,
+          z: pre.linZ + (curL.z - pre.linZ) * s,
+        },
+        true
+      );
+      body.setAngvel(
+        {
+          x: pre.angX + (curA.x - pre.angX) * s,
+          y: pre.angY + (curA.y - pre.angY) * s,
+          z: pre.angZ + (curA.z - pre.angZ) * s,
+        },
+        true
+      );
+    }
+
     enforceVehiclePostStepGroundGuard({
       body,
       useTerrainFallback: mode !== 'combat',
@@ -455,14 +613,23 @@ export function PlayerCar({
     const horizSpeedMs = Math.hypot(lin.x, lin.z);
     // Physical driving stays brisk & fast while HUD speedometer readout scales realistically to 0..150 km/h
     const speedKmh = computeDisplaySpeedKmh(horizSpeedMs, stats);
+    if (speedKmh >= peakRecentSpeedKmhRef.current) {
+      peakRecentSpeedKmhRef.current = speedKmh;
+      peakRecentSpeedTimerRef.current = 0.3;
+    } else {
+      peakRecentSpeedTimerRef.current = Math.max(0, peakRecentSpeedTimerRef.current - dt);
+      if (peakRecentSpeedTimerRef.current <= 0) {
+        peakRecentSpeedKmhRef.current = speedKmh;
+      }
+    }
 
-    // Real wall/building/tree/barrier impact damage + sparks + directional crash camera shake animation
+    // Real wall/building/tree/barrier impact damage + sparks + directional crash camera shake + >100 km/h slow-mo
     crashDamageCdRef.current = Math.max(0, crashDamageCdRef.current - dt);
     crashShakeRef.current = Math.max(0, crashShakeRef.current - dt * 2.2);
     const speedDropMs = prevHorizSpeedMsRef.current - horizSpeedMs;
     prevHorizSpeedMsRef.current = horizSpeedMs;
     if (
-      speedDropMs > 8.5 &&
+      speedDropMs > 7.8 &&
       crashDamageCdRef.current <= 0 &&
       !isDead &&
       !controlsLocked
@@ -473,6 +640,22 @@ export function PlayerCar({
       liveTelemetry.lastCrashAt = performance.now();
       liveTelemetry.lastCrashIntensity = impactStrength;
 
+      const impactX = pos.x + fwdX * (def.dimensions.length * 0.45);
+      const impactY = pos.y + 0.7;
+      const impactZ = pos.z + fwdZ * (def.dimensions.length * 0.45);
+
+      if (peakRecentSpeedKmhRef.current > 100) {
+        triggerHighSpeedCrashSlowMo(
+          impactX,
+          impactY,
+          impactZ,
+          peakRecentSpeedKmhRef.current,
+          impactStrength
+        );
+      } else {
+        audioEngine.playImpact(impactStrength);
+      }
+
       if (mode !== 'racing') {
         const dmgAmount = Math.min(44, (speedDropMs - 6.0) * 2.4);
         const out = applyCombatDamage(store.armor, store.health, dmgAmount);
@@ -482,13 +665,7 @@ export function PlayerCar({
         }
       }
 
-      spawnCollisionSparks(
-        pos.x + fwdX * (def.dimensions.length * 0.45),
-        pos.y + 0.7,
-        pos.z + fwdZ * (def.dimensions.length * 0.45),
-        18
-      );
-      audioEngine.playImpact(impactStrength);
+      spawnCollisionSparks(impactX, impactY, impactZ, 18);
     }
     const trans = computeTransmission(
       sim.forwardSpeed,
@@ -617,20 +794,41 @@ export function PlayerCar({
     // Stunts Engine (Big Air Jumps, Aerial Flip/Roll, 360 Donut, Drift Combos, Speed Blitz, Near Miss)
     if (stuntBannerClearRef.current > 0) {
       stuntBannerClearRef.current = Math.max(0, stuntBannerClearRef.current - dt);
-      if (stuntBannerClearRef.current === 0) liveTelemetry.activeStuntLabel = null;
+      if (stuntBannerClearRef.current === 0) {
+        liveTelemetry.activeStuntLabel = null;
+        liveTelemetry.stuntCombo = 0;
+      }
     }
     nearMissCdRef.current = Math.max(0, nearMissCdRef.current - dt);
 
-    const awardStunt = (title: string, bonus: number, sub = 'Clean Stunt Landing!') => {
-      liveTelemetry.activeStuntLabel = `${title} +$${bonus}`;
+    const awardStunt = (
+      kind: 'air' | 'flip' | 'donut' | 'drift' | 'ring' | 'speed',
+      title: string,
+      bonus: number,
+      sub = 'Clean Stunt Landing!'
+    ) => {
+      const nowMs = performance.now();
+      const nextCombo = nowMs - liveTelemetry.lastStuntAt < 8500 ? liveTelemetry.stuntCombo + 1 : 1;
+      const comboBonus = Math.round(bonus * (1 + Math.min(4, nextCombo - 1) * 0.15));
+      liveTelemetry.stuntCombo = nextCombo;
+      liveTelemetry.stuntAnimType = kind;
+      liveTelemetry.stuntAnimAt = nowMs;
+      liveTelemetry.activeStuntLabel = `${title} +$${comboBonus}`;
       liveTelemetry.stuntSubLabel = sub;
-      liveTelemetry.lastStuntAt = performance.now();
-      stuntBannerClearRef.current = 2.8;
+      liveTelemetry.lastStuntAt = nowMs;
+      stuntBannerClearRef.current = 2.9;
       sim.nitroAmount = Math.min(stats.nitroCapacity, sim.nitroAmount + 28);
-      spawnCollisionSparks(pos.x, pos.y + 1.1, pos.z, 18);
-      store.addCredits(bonus, Math.round(bonus * 0.25));
-      store.pushKillFeed(`Stunt: ${title} (+$${bonus})`, 'cyan');
-      audioEngine.playPickup();
+      spawnCollisionSparks(pos.x, pos.y + 1.0, pos.z, 26);
+      spawnShockwaveRing(
+        pos.x,
+        pos.y,
+        pos.z,
+        kind === 'ring' || kind === 'flip' ? '#22d3ee' : '#fbbf24',
+        kind === 'ring' ? 8.5 : 6.2
+      );
+      store.addCredits(comboBonus, Math.round(comboBonus * 0.25));
+      store.pushKillFeed(`Stunt: ${title} (+$${comboBonus})`, 'cyan');
+      audioEngine.playStunt(kind);
     };
 
     // Stunt Sky-Ring Pass-Through Check across all 6 dedicated Stunt Runways
@@ -647,7 +845,7 @@ export function PlayerCar({
         const ringY = getDriveableSurfaceHeight(rmp.x, rmp.z).height + rmp.height + 5.2;
         if (Math.hypot(pos.x - ringX, pos.z - ringZ) < 5.8 && Math.abs(pos.y - ringY) < 5.2) {
           ringBonusCdRef.current[rmp.id] = 6.0;
-          awardStunt(`${rmp.name.toUpperCase()} RING!`, rmp.rewardHint, 'PERFECT AERO RING CLEAR + NITRO REFILL');
+          awardStunt('ring', `${rmp.name.toUpperCase()} RING!`, rmp.rewardHint, 'PERFECT AERO RING CLEAR + NITRO REFILL');
         }
       }
     }
@@ -661,7 +859,7 @@ export function PlayerCar({
       accumSpinRadRef.current += dHeading;
       if (Math.abs(accumSpinRadRef.current) >= Math.PI * 1.9) {
         accumSpinRadRef.current = 0;
-        awardStunt('360° DONUT SPIN', 150, 'Tire Shredder Spin Bonus');
+        awardStunt('donut', '360° DONUT SPIN', 150, 'Tire Shredder Spin Bonus');
       }
     } else {
       accumSpinRadRef.current *= Math.exp(-2.0 * dt);
@@ -676,10 +874,10 @@ export function PlayerCar({
       }
     } else {
       if (airRollRef.current > 0.85 && airTimeRef.current > 0.5 && heightAboveSurface < 0.45) {
-        awardStunt('AERIAL STUNT FLIP', 280, `Air Time ${airTimeRef.current.toFixed(1)}s`);
+        awardStunt('flip', 'AERIAL STUNT FLIP', 280, `Air Time ${airTimeRef.current.toFixed(1)}s`);
       } else if (airTimeRef.current > 0.58 && heightAboveSurface < 0.45) {
         const reward = Math.min(360, Math.round(airTimeRef.current * 150));
-        awardStunt(`BIG AIR (${airTimeRef.current.toFixed(1)}s)`, reward, 'Stunt Ramp Airtime');
+        awardStunt('air', `BIG AIR (${airTimeRef.current.toFixed(1)}s)`, reward, 'Stunt Ramp Airtime');
       }
       airTimeRef.current = 0;
       airRollRef.current = 0;
@@ -690,7 +888,7 @@ export function PlayerCar({
     } else {
       if (driftTimeRef.current > 1.55) {
         const reward = Math.min(260, Math.round(driftTimeRef.current * 58));
-        awardStunt(`DRIFT MANIA (${driftTimeRef.current.toFixed(1)}s)`, reward, 'Sustained Power Slide');
+        awardStunt('drift', `DRIFT MANIA (${driftTimeRef.current.toFixed(1)}s)`, reward, 'Sustained Power Slide');
       }
       driftTimeRef.current = 0;
     }
@@ -699,7 +897,7 @@ export function PlayerCar({
       highSpeedTimeRef.current += dt;
       if (highSpeedTimeRef.current >= 3.6) {
         highSpeedTimeRef.current = 0;
-        awardStunt('TOP SPEED BLITZ', 120, 'Maximum Velocity Hold');
+        awardStunt('speed', 'TOP SPEED BLITZ', 120, 'Maximum Velocity Hold');
       }
     } else {
       highSpeedTimeRef.current = 0;
@@ -711,7 +909,7 @@ export function PlayerCar({
         const td = Math.hypot(tb.x - pos.x, tb.z - pos.z);
         if (td > 2.6 && td < 4.5) {
           nearMissCdRef.current = 2.6;
-          awardStunt('NEAR MISS', 90, 'High-Speed Traffic Thread');
+          awardStunt('drift', 'NEAR MISS', 90, 'High-Speed Traffic Thread');
           break;
         }
       }
@@ -909,12 +1107,26 @@ export function PlayerCar({
       );
       desiredLook = new THREE.Vector3(pos.x + fwdX * 8, pos.y + 0.95, pos.z + fwdZ * 8);
     } else {
-      const targetDist = cameraStyle === 'far' ? 11.8 + speedNorm * 1.4 : 7.6 + speedNorm * 1.35;
-      const targetHeight = cameraStyle === 'far' ? 4.2 : 2.65 + speedNorm * 0.35;
+      const slowMoBlend = clamp((1 - liveTelemetry.timeScale) / 0.76, 0, 1);
+      const isAirborneStunt = airTimeRef.current > 0.25 && mode !== 'combat';
+      const sinceStuntPop = Math.max(0, 1 - (performance.now() - liveTelemetry.stuntAnimAt) / 850);
+      const baseDist =
+        (cameraStyle === 'far' ? 11.8 + speedNorm * 1.4 : 7.6 + speedNorm * 1.35) +
+        (isAirborneStunt ? 1.55 : 0) +
+        sinceStuntPop * 0.75 -
+        slowMoBlend * 1.6;
+      const targetHeight =
+        (cameraStyle === 'far' ? 4.2 : 2.65 + speedNorm * 0.35) +
+        (isAirborneStunt ? 0.5 : 0) +
+        sinceStuntPop * 0.35 -
+        slowMoBlend * 0.35;
+      const camYaw = slowMoBlend * 0.38;
+      const offX = -fwdX * Math.cos(camYaw) + rightX * Math.sin(camYaw);
+      const offZ = -fwdZ * Math.cos(camYaw) + rightZ * Math.sin(camYaw);
       desiredCamPos = new THREE.Vector3(
-        pos.x - fwdX * targetDist,
+        pos.x + offX * baseDist,
         pos.y + targetHeight,
-        pos.z - fwdZ * targetDist
+        pos.z + offZ * baseDist
       );
       desiredLook = new THREE.Vector3(pos.x + fwdX * 6.0, pos.y + 1.2, pos.z + fwdZ * 6.0);
 
@@ -965,7 +1177,12 @@ export function PlayerCar({
     if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
       const persp = camera as THREE.PerspectiveCamera;
       const baseFov = cameraStyle === 'cockpit' ? 68 : 56;
-      const targetFov = baseFov + speedNorm * 18 + (sim.isNitroActive ? 6 : 0);
+      const slowMoBlend = clamp((1 - liveTelemetry.timeScale) / 0.76, 0, 1);
+      const stuntFovBoost =
+        (airTimeRef.current > 0.25 ? 6 : 0) +
+        Math.max(0, 1 - (performance.now() - liveTelemetry.stuntAnimAt) / 750) * 5;
+      const targetFov =
+        baseFov + speedNorm * 18 + (sim.isNitroActive ? 6 : 0) + stuntFovBoost - slowMoBlend * 10;
       const nextFov = THREE.MathUtils.lerp(persp.fov, targetFov, 1 - Math.exp(-6 * dt));
       if (Math.abs(persp.fov - nextFov) > 0.03) {
         persp.fov = nextFov;
@@ -1004,12 +1221,20 @@ export function PlayerCar({
       linearDamping={0.14}
       angularDamping={1.7}
       onCollisionEnter={(payload) => {
-        const speed = liveTelemetry.speedKmh;
-        if (speed > 38) {
+        const speed = Math.max(liveTelemetry.speedKmh, peakRecentSpeedKmhRef.current);
+        if (speed > 100) {
+          triggerHighSpeedCrashSlowMo(
+            liveTelemetry.x,
+            liveTelemetry.y + 0.6,
+            liveTelemetry.z,
+            speed,
+            clamp(speed / 135, 0.7, 1.0)
+          );
+        } else if (speed > 38) {
           audioEngine.playImpact(clamp(speed / 160, 0.2, 1));
           spawnCollisionSparks(liveTelemetry.x, liveTelemetry.y + 0.6, liveTelemetry.z, 10);
         }
-        if (payload.other.rigidBodyObject?.name?.startsWith('arena-bot') && speed > 55) {
+        if (payload.other.rigidBodyObject?.name?.startsWith('arena-bot') && speed > 55 && speed <= 100) {
           audioEngine.playImpact(0.95);
         }
       }}

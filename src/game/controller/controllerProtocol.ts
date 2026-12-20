@@ -35,6 +35,7 @@ export interface ControllerTelemetryPacket {
   mode: 'open_world' | 'racing' | 'combat';
   biome: string;
   headlightsOn: boolean;
+  mirrorsOn: boolean;
   weaponsVisible: boolean;
   vehicleName: string;
   paused: boolean;
@@ -102,6 +103,7 @@ export function buildEmptyTelemetryPacket(): ControllerTelemetryPacket {
     mode: 'open_world',
     biome: 'city',
     headlightsOn: false,
+    mirrorsOn: true,
     weaponsVisible: true,
     vehicleName: 'Sierra GT Turbo',
     paused: false,

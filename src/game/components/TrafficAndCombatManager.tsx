@@ -20,7 +20,7 @@ import {
   type TrafficVehicleState,
 } from '../traffic/trafficSystem';
 import { solveVehiclePairCollision } from '../physics/vehiclePhysics';
-import { combatVFXState, spawnCollisionSparks, spawnExplosion } from './CombatVFX';
+import { combatVFXState, spawnCollisionSparks, spawnExplosion, triggerHighSpeedCrashSlowMo } from './CombatVFX';
 import { audioEngine } from '../engine/audio';
 import {
   applyCombatDamage,
@@ -74,12 +74,17 @@ function getTrafficModelId(kind: string, idx: number): string | null {
         'coupe-modern-red',
         'gt-fastback-blue',
         'supercar-wedge-yellow',
-        'roadster-red',
-      ][idx % 4];
+        'hypercar-valkyrie-cyan',
+        'muscle-hellfire-purple',
+      ][idx % 5];
     case 'sedan':
       return idx % 3 === 0 ? 'gt-fastback-blue' : 'car-sierra-red';
     case 'suv':
-      return idx % 2 === 0 ? 'suv-bronco-blue-offroad' : 'jeep-willys-olive';
+      return idx % 3 === 0
+        ? 'cyber-titan-slate'
+        : idx % 2 === 0
+          ? 'suv-bronco-blue-offroad'
+          : 'jeep-willys-olive';
     case 'jeep':
       return ['jeep-willys-olive', 'sandrail-red', 'buggy-beach-orange', 'suv-bronco-blue-offroad'][
         idx % 4
@@ -88,21 +93,22 @@ function getTrafficModelId(kind: string, idx: number): string | null {
       return ['bike-hornet-green', 'bike-bullet-black', 'atv-quad-red'][idx % 3];
     case 'police':
       return idx % 3 === 0
-        ? 'suv-bronco-blue-offroad'
+        ? 'cyber-titan-slate'
         : idx % 3 === 1
           ? 'car-sierra-red'
-          : 'gt-fastback-blue';
+          : 'muscle-hellfire-purple';
     default:
       return null;
   }
 }
 
 const COMBAT_BOT_VEHICLE_IDS = [
+  'cyber-titan-slate',
+  'muscle-hellfire-purple',
+  'rally-stratos-white',
+  'hypercar-valkyrie-cyan',
   'sandrail-red',
-  'gt-fastback-blue',
-  'supercar-wedge-yellow',
   'jeep-willys-olive',
-  'suv-bronco-blue-offroad',
 ] as const;
 
 export function TrafficAndCombatManager({
@@ -206,13 +212,15 @@ export function TrafficAndCombatManager({
   useBeforePhysicsStep(() => {
     if (paused) return;
     const store = useGameStore.getState();
+    const timeScale = Math.max(0.22, Math.min(1, liveTelemetry.timeScale));
+    const scaledDt = FIXED_DT * timeScale;
 
     if (mode === 'open_world') {
-      simTimeRef.current += FIXED_DT;
+      simTimeRef.current += scaledDt;
       const pool = trafficPoolRef.current;
       stepTrafficPool(
         pool,
-        FIXED_DT,
+        scaledDt,
         liveTelemetry.x,
         liveTelemetry.z,
         store.wantedLevel,
@@ -220,7 +228,7 @@ export function TrafficAndCombatManager({
       );
 
       for (const k of Object.keys(hitCooldownsRef.current)) {
-        hitCooldownsRef.current[k] = Math.max(0, hitCooldownsRef.current[k] - FIXED_DT);
+        hitCooldownsRef.current[k] = Math.max(0, hitCooldownsRef.current[k] - scaledDt);
       }
 
       const playerBody = liveTelemetry.playerBody;
@@ -293,6 +301,15 @@ export function TrafficAndCombatManager({
               if (impactKmh > 35) {
                 liveTelemetry.lastCrashAt = performance.now();
                 liveTelemetry.lastCrashIntensity = clamp(impactKmh / 120, 0.3, 1.0);
+                if (liveTelemetry.speedKmh > 100 && impactKmh > 48) {
+                  triggerHighSpeedCrashSlowMo(
+                    liveTelemetry.x,
+                    liveTelemetry.y,
+                    liveTelemetry.z,
+                    Math.max(liveTelemetry.speedKmh, impactKmh),
+                    clamp(impactKmh / 115, 0.7, 1.0)
+                  );
+                }
               }
               if (impactKmh > 42) {
                 const out = applyCombatDamage(store.armor, store.health, impactKmh * 0.12);
@@ -355,6 +372,8 @@ export function TrafficAndCombatManager({
             length2: 4.6,
           });
           if (hit) {
+            const impactDeltaVKmh = Math.hypot(hit.nextVx1 - pLin.x, hit.nextVz1 - pLin.z) * 3.6;
+            const impactSpeedKmh = Math.max(liveTelemetry.speedKmh, Math.hypot(pLin.x, pLin.z) * 3.6);
             pPos = { x: pPos.x + hit.push1X, y: pPos.y, z: pPos.z + hit.push1Z };
             pLin = { x: hit.nextVx1, y: pLin.y, z: hit.nextVz1 };
             pAng = { x: pAng.x, y: pAng.y + hit.yawDelta1, z: pAng.z };
@@ -363,6 +382,15 @@ export function TrafficAndCombatManager({
             playerBody.setAngvel(pAng, true);
             b.x += hit.push2X;
             b.z += hit.push2Z;
+            if (impactSpeedKmh > 100 && impactDeltaVKmh > 30) {
+              triggerHighSpeedCrashSlowMo(
+                pPos.x,
+                pPos.y,
+                pPos.z,
+                impactSpeedKmh,
+                clamp(impactDeltaVKmh / 90, 0.65, 1.0)
+              );
+            }
           }
         }
         rb.setNextKinematicTranslation({ x: b.x, y: b.y, z: b.z });
@@ -379,7 +407,8 @@ export function TrafficAndCombatManager({
 
   useFrame((state, delta) => {
     if (paused) return;
-    const dt = clamp(delta, 0.001, 0.05);
+    const timeScale = Math.max(0.22, Math.min(1, liveTelemetry.timeScale));
+    const dt = clamp(delta, 0.001, 0.05) * timeScale;
     const store = useGameStore.getState();
 
     policeBarFlashRef.current += dt * 10;

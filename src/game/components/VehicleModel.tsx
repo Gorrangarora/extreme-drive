@@ -13,6 +13,11 @@ import {
 import { clamp } from '../world/worldMap';
 import { liveTelemetry } from '../engine/telemetry';
 import { useGameStore } from '../engine/store';
+import {
+  getBrakeRotorTexture,
+  getCarbonFiberTexture,
+  getNeonUnderglowTexture,
+} from '../engine/textures';
 
 for (const v of VEHICLES) {
   useGLTF.preload(v.glbPath);
@@ -44,15 +49,161 @@ interface VehicleModelProps {
 function getFinishParams(finish: VehicleCustomization['finish'] = 'metallic') {
   switch (finish) {
     case 'matte':
-      return { roughness: 0.68, metalness: 0.18, clearcoat: 0.1, clearcoatRoughness: 0.55 };
+      return { roughness: 0.68, metalness: 0.18, clearcoat: 0.1, clearcoatRoughness: 0.55, iridescence: 0 };
     case 'gloss':
-      return { roughness: 0.14, metalness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.05 };
+      return { roughness: 0.11, metalness: 0.34, clearcoat: 1.0, clearcoatRoughness: 0.04, iridescence: 0 };
     case 'chrome':
-      return { roughness: 0.08, metalness: 0.92, clearcoat: 1.0, clearcoatRoughness: 0.03 };
+      return { roughness: 0.06, metalness: 0.94, clearcoat: 1.0, clearcoatRoughness: 0.02, iridescence: 0 };
+    case 'iridescent':
+      return { roughness: 0.14, metalness: 0.66, clearcoat: 1.0, clearcoatRoughness: 0.04, iridescence: 1.0 };
+    case 'carbon':
+      return { roughness: 0.24, metalness: 0.45, clearcoat: 0.9, clearcoatRoughness: 0.08, iridescence: 0 };
     case 'metallic':
     default:
-      return { roughness: 0.22, metalness: 0.42, clearcoat: 0.92, clearcoatRoughness: 0.08 };
+      return { roughness: 0.2, metalness: 0.48, clearcoat: 0.95, clearcoatRoughness: 0.07, iridescence: 0 };
   }
+}
+
+function buildCustomRimOverlay(
+  style: VehicleCustomization['wheelStyle'],
+  rimHex: string,
+  accentHex: string,
+  wheelRadius: number,
+  wheelWidth: number,
+  rotorTex: THREE.CanvasTexture | null,
+  carbonTex: THREE.CanvasTexture | null
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'CustomRimOverlay';
+
+  const zFace = wheelWidth * 0.48;
+  const rimR = wheelRadius * (style === 'offroad' || style === 'armored' ? 0.57 : 0.69);
+
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(rimHex),
+    metalness: style === 'armored' ? 0.48 : style === 'deep_dish' ? 0.92 : 0.82,
+    roughness: style === 'offroad' ? 0.32 : style === 'deep_dish' ? 0.1 : 0.18,
+    envMapIntensity: 1.75,
+  });
+
+  const darkMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#18181b'),
+    metalness: 0.55,
+    roughness: 0.42,
+    map: style === 'aero' ? carbonTex : null,
+  });
+
+  const caliperMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(accentHex === '#18181b' || accentHex === '#111827' ? '#ef4444' : accentHex),
+    metalness: 0.45,
+    roughness: 0.3,
+  });
+
+  const rotorMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#cbd5e1'),
+    map: rotorTex,
+    metalness: 0.82,
+    roughness: 0.28,
+  });
+
+  // Drilled brake rotor + caliper tucked behind spokes
+  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.78, rimR * 0.78, 0.018, 24), rotorMat);
+  rotor.rotation.x = Math.PI / 2;
+  rotor.position.z = zFace - 0.042;
+  group.add(rotor);
+
+  const caliper = new THREE.Mesh(new THREE.BoxGeometry(rimR * 0.26, rimR * 0.42, 0.042), caliperMat);
+  caliper.position.set(rimR * 0.52, rimR * 0.14, zFace - 0.03);
+  caliper.rotation.z = -0.25;
+  group.add(caliper);
+
+  // Outer rim barrel lip
+  const lip = new THREE.Mesh(
+    new THREE.TorusGeometry(rimR * 0.94, rimR * (style === 'deep_dish' ? 0.1 : 0.07), 10, 28),
+    rimMat
+  );
+  lip.position.z = zFace + (style === 'deep_dish' ? 0.012 : 0.002);
+  group.add(lip);
+
+  // Hub center cap
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.18, rimR * 0.21, 0.03, 16), rimMat);
+  hub.rotation.x = Math.PI / 2;
+  hub.position.z = zFace + 0.006;
+  group.add(hub);
+
+  if (style === 'aero') {
+    // Carbon aero turbofan disc + cooling vanes
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.92, rimR * 0.92, 0.016, 28), darkMat);
+    disc.rotation.x = Math.PI / 2;
+    disc.position.z = zFace + 0.004;
+    group.add(disc);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(rimR * 0.34, 0.014, 0.016), rimMat);
+      fin.position.set(Math.cos(a) * rimR * 0.62, Math.sin(a) * rimR * 0.62, zFace + 0.012);
+      fin.rotation.z = a + 0.35;
+      group.add(fin);
+    }
+  } else if (style === 'armored') {
+    // Riveted tactical armored wheel plate
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.86, rimR * 0.86, 0.02, 8), darkMat);
+    shield.rotation.x = Math.PI / 2;
+    shield.position.z = zFace + 0.005;
+    group.add(shield);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.026, 6), rimMat);
+      bolt.rotation.x = Math.PI / 2;
+      bolt.position.set(Math.cos(a) * rimR * 0.68, Math.sin(a) * rimR * 0.68, zFace + 0.012);
+      group.add(bolt);
+    }
+  } else if (style === 'offroad') {
+    // 6-spoke chunky offroad + beadlock bolts
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(rimR * 0.84, 0.042, 0.022), rimMat);
+      sp.position.set(Math.cos(a) * rimR * 0.45, Math.sin(a) * rimR * 0.45, zFace + 0.002);
+      sp.rotation.z = a;
+      group.add(sp);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.018, 6), darkMat);
+      bolt.rotation.x = Math.PI / 2;
+      bolt.position.set(Math.cos(a) * rimR * 0.92, Math.sin(a) * rimR * 0.92, zFace + 0.012);
+      group.add(bolt);
+    }
+  } else if (style === 'deep_dish') {
+    // Stepped deep dish barrel + 5 sculpted star spokes
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(rimR * 0.91, rimR * 0.86, 0.06, 24, 1, true),
+      rimMat
+    );
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.z = zFace - 0.015;
+    group.add(barrel);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(rimR * 0.82, 0.036, 0.022), rimMat);
+      sp.position.set(Math.cos(a) * rimR * 0.42, Math.sin(a) * rimR * 0.42, zFace - 0.012);
+      sp.rotation.z = a;
+      group.add(sp);
+    }
+  } else {
+    // 'sport' — forged 10-spoke split Y-spoke racing wheel
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      for (const offset of [-0.14, 0.14]) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(rimR * 0.84, 0.018, 0.02), rimMat);
+        const midA = a + offset * 0.5;
+        sp.position.set(Math.cos(midA) * rimR * 0.46, Math.sin(midA) * rimR * 0.46, zFace + 0.004);
+        sp.rotation.z = a + offset;
+        group.add(sp);
+      }
+    }
+  }
+
+  return group;
 }
 
 export function VehicleModel({
@@ -79,13 +230,17 @@ export function VehicleModel({
   const weather = useGameStore((s) => s.weather);
 
   const bodyTiltGroupRef = useRef<THREE.Group>(null);
-  const flameLeftRef = useRef<THREE.Mesh>(null);
-  const flameRightRef = useRef<THREE.Mesh>(null);
+  const flameLeftRef = useRef<THREE.Group>(null);
+  const flameRightRef = useRef<THREE.Group>(null);
   const steeringWheelRef = useRef<THREE.Group>(null);
   const wiperRef = useRef<THREE.Mesh>(null);
   const rpmGaugeFillRef = useRef<THREE.Mesh>(null);
   const mgBarrelsLeftRef = useRef<THREE.Group>(null);
   const mgBarrelsRightRef = useRef<THREE.Group>(null);
+
+  const carbonTex = useMemo(() => (typeof document !== 'undefined' ? getCarbonFiberTexture() : null), []);
+  const rotorTex = useMemo(() => (typeof document !== 'undefined' ? getBrakeRotorTexture() : null), []);
+  const underglowTex = useMemo(() => (typeof document !== 'undefined' ? getNeonUnderglowTexture() : null), []);
 
   const tmpSpinQuatRef = useRef(new THREE.Quaternion());
   const tmpSteerQuatRef = useRef(new THREE.Quaternion());
@@ -131,19 +286,28 @@ export function VehicleModel({
     };
   }, [clonedScene]);
 
-  // Apply PBR Paint, Clearcoat, Wheel Finish, Visible Crash Damage & Cockpit Layer Filtering synchronously
+  // Apply PBR Paint, Clearcoat, Iridescent/Carbon Finish, Custom 3D Wheel Overlays & Cockpit Filtering
   useLayoutEffect(() => {
-    const { roughness, metalness, clearcoat, clearcoatRoughness } = getFinishParams(finish);
+    const { roughness, metalness, clearcoat, clearcoatRoughness, iridescence } = getFinishParams(finish);
     const basePaint = new THREE.Color(paintColor);
     if (damagePct > 0.25) {
       basePaint.lerp(new THREE.Color('#27272a'), clamp((damagePct - 0.25) * 0.8, 0, 0.7));
     }
-    const customWheelTint =
-      wheelColor.toLowerCase() !== factoryWheelHex.toLowerCase() ? wheelColor : null;
+    const accentHex = customization?.accentColor ?? def.accentColor;
 
     taillightMatRefs.current = [];
     headlightMatRefs.current = [];
     indicatorMatRefs.current = [];
+
+    const is4Wheeler = def.category !== 'bike';
+    const createdOverlays: THREE.Group[] = [];
+
+    // Remove any previous custom rim overlays before rebuilding
+    for (const w of [wheelRefs.fl, wheelRefs.fr, wheelRefs.rl, wheelRefs.rr]) {
+      if (!w) continue;
+      const old = w.getObjectByName('CustomRimOverlay');
+      if (old) w.remove(old);
+    }
 
     clonedScene.traverse((obj) => {
       const bp = obj.userData.basePos as THREE.Vector3 | undefined;
@@ -184,13 +348,18 @@ export function VehicleModel({
 
       if (mesh.name === 'Body_paint') {
         const scratchRough = damagePct > 0.25 ? (damagePct - 0.2) * 0.55 : 0;
+        const isCarbon = finish === 'carbon';
         mesh.material = new THREE.MeshPhysicalMaterial({
-          color: basePaint,
-          roughness: clamp(roughness + scratchRough, 0.06, 0.95),
+          color: isCarbon ? new THREE.Color('#ffffff').lerp(basePaint, 0.35) : basePaint,
+          map: isCarbon ? carbonTex : null,
+          roughness: clamp(roughness + scratchRough, 0.05, 0.95),
           metalness: metalness * (1 - damagePct * 0.45),
           clearcoat: clearcoat * (1 - damagePct * 0.75),
           clearcoatRoughness,
-          envMapIntensity: 1.5,
+          iridescence: iridescence * (1 - damagePct * 0.8),
+          iridescenceIOR: 1.48,
+          iridescenceThicknessRange: [140, 520],
+          envMapIntensity: finish === 'matte' ? 1.05 : 1.78,
           side: THREE.DoubleSide,
         });
       } else if (mesh.name === 'Body_paint2') {
@@ -206,28 +375,35 @@ export function VehicleModel({
             : new THREE.Color(def.accentColor);
         mesh.material = new THREE.MeshPhysicalMaterial({
           color: stripeCol,
-          roughness: clamp(roughness + 0.04, 0.08, 0.9),
-          metalness: metalness * 0.75,
+          roughness: clamp(roughness + 0.04, 0.06, 0.9),
+          metalness: metalness * 0.78,
           clearcoat: clearcoat * (1 - damagePct * 0.6),
           clearcoatRoughness,
-          envMapIntensity: 1.4,
+          envMapIntensity: 1.65,
           side: THREE.DoubleSide,
         });
       } else if (mesh.name === 'Body_glass') {
         const shattered = damagePct > 0.45;
         mesh.material = new THREE.MeshPhysicalMaterial({
           color: shattered ? '#64748b' : '#0f172a',
-          roughness: shattered ? 0.4 : 0.05,
-          metalness: shattered ? 0.08 : 0.18,
+          roughness: shattered ? 0.4 : 0.04,
+          metalness: shattered ? 0.08 : 0.22,
           clearcoat: shattered ? 0.2 : 1.0,
           clearcoatRoughness: shattered ? 0.35 : 0.02,
-          reflectivity: 0.95,
+          reflectivity: 0.98,
           ior: 1.52,
-          envMapIntensity: 1.75,
+          envMapIntensity: 1.9,
           transparent: true,
-          opacity: shattered ? 0.72 : 0.44,
+          opacity: shattered ? 0.72 : 0.42,
           side: THREE.DoubleSide,
         });
+      } else if (
+        is4Wheeler &&
+        mesh.name.startsWith('Wheel_') &&
+        !mesh.name.includes('_tyre')
+      ) {
+        // Hide stock wheel rim/hub meshes on 4-wheelers and replace with custom 3D forged rim & drilled rotor
+        mesh.visible = false;
       } else if (
         mesh.name.includes('_alloy') ||
         mesh.name.includes('_gold') ||
@@ -235,12 +411,12 @@ export function VehicleModel({
         mesh.name.includes('_rim') ||
         (mesh.name.startsWith('Wheel_') && mesh.name.includes('_chrome'))
       ) {
-        if (customWheelTint) {
-          mat.color.set(customWheelTint);
+        if (wheelColor.toLowerCase() !== factoryWheelHex.toLowerCase()) {
+          mat.color.set(wheelColor);
         }
-        mat.metalness = wheelStyle === 'armored' ? 0.4 : 0.65;
-        mat.roughness = wheelStyle === 'offroad' ? 0.34 : 0.2;
-        mat.envMapIntensity = 1.6;
+        mat.metalness = 0.8;
+        mat.roughness = 0.2;
+        mat.envMapIntensity = 1.65;
       } else if (mesh.name === 'Body_tail') {
         if (!mat.emissive || mat.emissive.getHex() === 0) {
           mat.emissive = new THREE.Color('#991b1b');
@@ -258,6 +434,37 @@ export function VehicleModel({
         indicatorMatRefs.current.push(mat);
       }
     });
+
+    if (is4Wheeler) {
+      for (const w of [wheelRefs.fl, wheelRefs.fr, wheelRefs.rl, wheelRefs.rr]) {
+        if (!w) continue;
+        const overlay = buildCustomRimOverlay(
+          wheelStyle,
+          wheelColor,
+          accentHex,
+          def.dimensions.wheelRadius,
+          def.dimensions.wheelWidth,
+          rotorTex,
+          carbonTex
+        );
+        w.add(overlay);
+        createdOverlays.push(overlay);
+      }
+    }
+
+    return () => {
+      for (const grp of createdOverlays) {
+        grp.parent?.remove(grp);
+        grp.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            const cm = c as THREE.Mesh;
+            cm.geometry?.dispose();
+            if (Array.isArray(cm.material)) cm.material.forEach((mm) => mm.dispose());
+            else cm.material?.dispose();
+          }
+        });
+      }
+    };
   }, [
     clonedScene,
     paintColor,
@@ -270,6 +477,11 @@ export function VehicleModel({
     customization?.accentColor,
     def.accentColor,
     def.category,
+    def.dimensions.wheelRadius,
+    def.dimensions.wheelWidth,
+    wheelRefs,
+    carbonTex,
+    rotorTex,
   ]);
 
   useFrame((state, delta) => {
@@ -346,12 +558,35 @@ export function VehicleModel({
     animateWheel(wheelRefs.rr, travel?.[3], 0, -1);
 
     if (bodyTiltGroupRef.current) {
-      const targetPitch = pitchRef?.current ?? 0;
+      let stuntPitch = 0;
+      let stuntRoll = 0;
+      let stuntSquashY = 0;
+      if (wheelTravelRef && liveTelemetry.stuntAnimAt > 0) {
+        const elapsedMs = performance.now() - liveTelemetry.stuntAnimAt;
+        if (elapsedMs >= 0 && elapsedMs < 920) {
+          const p = elapsedMs / 920;
+          const spring = Math.exp(-p * 4.4) * Math.sin(p * Math.PI * 3.4);
+          if (
+            liveTelemetry.stuntAnimType === 'air' ||
+            liveTelemetry.stuntAnimType === 'flip' ||
+            liveTelemetry.stuntAnimType === 'ring'
+          ) {
+            stuntSquashY = clamp(-spring * 0.14, -0.12, 0.1);
+            stuntPitch = -spring * 0.08;
+            stuntRoll = spring * 0.05;
+          } else {
+            stuntRoll = spring * 0.075;
+            stuntSquashY = Math.abs(spring) * 0.05;
+          }
+        }
+      }
+
+      const targetPitch = (pitchRef?.current ?? 0) + stuntPitch;
       const leanBias =
         def.category === 'bike'
           ? -steer * clamp(liveTelemetry.speedKmh / 100, 0, 1) * 0.36
           : 0;
-      const targetRoll = (rollRef?.current ?? 0) + leanBias;
+      const targetRoll = (rollRef?.current ?? 0) + leanBias + stuntRoll;
       bodyTiltGroupRef.current.rotation.x = THREE.MathUtils.lerp(
         bodyTiltGroupRef.current.rotation.x,
         targetPitch,
@@ -361,6 +596,11 @@ export function VehicleModel({
         bodyTiltGroupRef.current.rotation.z,
         targetRoll,
         0.16
+      );
+      bodyTiltGroupRef.current.position.y = THREE.MathUtils.lerp(
+        bodyTiltGroupRef.current.position.y,
+        stuntSquashY,
+        0.24
       );
     }
 
@@ -472,20 +712,42 @@ export function VehicleModel({
           </group>
         )}
 
-        {/* Dynamic Spoiler Attachment (4-wheel cars, coupes & SUVs only) */}
+        {/* Dynamic Spoiler & Carbon Aero Kit (4-wheel cars, coupes & SUVs) */}
         {!isAtvOrBike && !def.cockpitAnchor?.openTop && spoiler === 'gt_wing' && (
           <group position={[0, trunkY + 0.14, -halfL + 0.3]} rotation={[0, 0, spoilerTwist]}>
-            <mesh castShadow={castShadow} position={[0, 0.16, 0]}>
-              <boxGeometry args={[def.dimensions.width * 0.86, 0.045, 0.26]} />
-              <meshPhysicalMaterial color="#111827" roughness={0.22} metalness={0.75} clearcoat={0.8} />
+            {/* Primary Carbon Upper Wing Element */}
+            <mesh castShadow={castShadow} position={[0, 0.2, 0]} rotation={[-0.08, 0, 0]}>
+              <boxGeometry args={[def.dimensions.width * 0.88, 0.038, 0.28]} />
+              <meshPhysicalMaterial
+                color="#d4d4d8"
+                map={carbonTex}
+                roughness={0.2}
+                metalness={0.55}
+                clearcoat={0.95}
+              />
             </mesh>
-            <mesh position={[-0.44, 0, 0]}>
-              <boxGeometry args={[0.045, 0.26, 0.16]} />
-              <meshStandardMaterial color="#18181b" roughness={0.4} metalness={0.8} />
+            {/* Secondary Lower Flap */}
+            <mesh castShadow={castShadow} position={[0, 0.13, 0.08]}>
+              <boxGeometry args={[def.dimensions.width * 0.84, 0.024, 0.12]} />
+              <meshPhysicalMaterial color="#18181b" roughness={0.28} metalness={0.7} clearcoat={0.7} />
             </mesh>
-            <mesh position={[0.44, 0, 0]}>
-              <boxGeometry args={[0.045, 0.26, 0.16]} />
-              <meshStandardMaterial color="#18181b" roughness={0.4} metalness={0.8} />
+            {/* Wing Endplates */}
+            <mesh position={[-def.dimensions.width * 0.44, 0.17, 0]}>
+              <boxGeometry args={[0.028, 0.22, 0.34]} />
+              <meshPhysicalMaterial color={paintColor} roughness={0.2} metalness={0.6} clearcoat={0.9} />
+            </mesh>
+            <mesh position={[def.dimensions.width * 0.44, 0.17, 0]}>
+              <boxGeometry args={[0.028, 0.22, 0.34]} />
+              <meshPhysicalMaterial color={paintColor} roughness={0.2} metalness={0.6} clearcoat={0.9} />
+            </mesh>
+            {/* Swan-Neck Struts */}
+            <mesh position={[-0.42, 0.04, 0.06]} rotation={[0.25, 0, 0]}>
+              <boxGeometry args={[0.042, 0.32, 0.15]} />
+              <meshStandardMaterial color="#18181b" roughness={0.35} metalness={0.85} />
+            </mesh>
+            <mesh position={[0.42, 0.04, 0.06]} rotation={[0.25, 0, 0]}>
+              <boxGeometry args={[0.042, 0.32, 0.15]} />
+              <meshStandardMaterial color="#18181b" roughness={0.35} metalness={0.85} />
             </mesh>
           </group>
         )}
@@ -513,31 +775,95 @@ export function VehicleModel({
           </group>
         )}
 
-        {/* Dual Nitro Exhaust Flames */}
-        <mesh
-          ref={flameLeftRef}
-          position={[-0.38, def.dimensions.wheelRadius * 0.75, -halfL - 0.3]}
-          rotation={[Math.PI / 2, 0, 0]}
-          visible={false}
-        >
-          <coneGeometry args={[0.1, 0.95, 10]} />
-          <meshBasicMaterial color="#38bdf8" transparent opacity={0.92} />
-        </mesh>
-        <mesh
-          ref={flameRightRef}
-          position={[0.38, def.dimensions.wheelRadius * 0.75, -halfL - 0.3]}
-          rotation={[Math.PI / 2, 0, 0]}
-          visible={false}
-        >
-          <coneGeometry args={[0.1, 0.95, 10]} />
-          <meshBasicMaterial color="#38bdf8" transparent opacity={0.92} />
-        </mesh>
+        {/* Carbon Front Aero Splitter & Rear Diffuser when Aero Kit Equipped */}
+        {!isAtvOrBike &&
+          spoiler !== 'none' &&
+          spoiler !== 'combat_rack' &&
+          (def.category === 'supercar' ||
+            def.category === 'racing' ||
+            def.category === 'muscle' ||
+            def.category === 'sports' ||
+            def.category === 'sedan') && (
+            <group>
+              <mesh position={[0, 0.13, halfL - 0.04]} castShadow={castShadow}>
+                <boxGeometry args={[def.dimensions.width * 0.86, 0.032, 0.24]} />
+                <meshPhysicalMaterial
+                  color="#d4d4d8"
+                  map={carbonTex}
+                  roughness={0.22}
+                  metalness={0.45}
+                  clearcoat={0.9}
+                />
+              </mesh>
+              <mesh position={[0, 0.16, -halfL + 0.06]} castShadow={castShadow}>
+                <boxGeometry args={[def.dimensions.width * 0.76, 0.08, 0.22]} />
+                <meshPhysicalMaterial
+                  color="#d4d4d8"
+                  map={carbonTex}
+                  roughness={0.25}
+                  metalness={0.4}
+                  clearcoat={0.8}
+                />
+              </mesh>
+            </group>
+          )}
 
-        {/* Subtle Underglow Neon Strip */}
-        <mesh position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[def.dimensions.width * 0.75, def.dimensions.length * 0.72]} />
-          <meshBasicMaterial color={neonColor} transparent opacity={0.14} depthWrite={false} />
+        {/* Dual-Layer Nitro Exhaust Plasma Cones */}
+        <group
+          ref={flameLeftRef}
+          position={[-0.36, def.dimensions.wheelRadius * 0.75, -halfL - 0.28]}
+          rotation={[Math.PI / 2, 0, 0]}
+          visible={false}
+        >
+          <mesh>
+            <coneGeometry args={[0.11, 1.05, 12]} />
+            <meshBasicMaterial color="#38bdf8" transparent opacity={0.88} blending={THREE.AdditiveBlending} depthWrite={false} />
+          </mesh>
+          <mesh position={[0, 0.14, 0]}>
+            <coneGeometry args={[0.055, 0.65, 10]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0.95} blending={THREE.AdditiveBlending} depthWrite={false} />
+          </mesh>
+        </group>
+        <group
+          ref={flameRightRef}
+          position={[0.36, def.dimensions.wheelRadius * 0.75, -halfL - 0.28]}
+          rotation={[Math.PI / 2, 0, 0]}
+          visible={false}
+        >
+          <mesh>
+            <coneGeometry args={[0.11, 1.05, 12]} />
+            <meshBasicMaterial color="#38bdf8" transparent opacity={0.88} blending={THREE.AdditiveBlending} depthWrite={false} />
+          </mesh>
+          <mesh position={[0, 0.14, 0]}>
+            <coneGeometry args={[0.055, 0.65, 10]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0.95} blending={THREE.AdditiveBlending} depthWrite={false} />
+          </mesh>
+        </group>
+
+        {/* Radial Ground Underglow Pool & Side Neon Rocker LED Strips */}
+        <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[def.dimensions.width * 1.35, def.dimensions.length * 1.08]} />
+          <meshBasicMaterial
+            color={neonColor}
+            map={underglowTex}
+            transparent
+            opacity={0.55}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
         </mesh>
+        {!isAtvOrBike && (
+          <>
+            <mesh position={[def.dimensions.width * 0.46, 0.11, 0]}>
+              <boxGeometry args={[0.025, 0.025, def.dimensions.length * 0.56]} />
+              <meshBasicMaterial color={neonColor} />
+            </mesh>
+            <mesh position={[-def.dimensions.width * 0.46, 0.11, 0]}>
+              <boxGeometry args={[0.025, 0.025, def.dimensions.length * 0.56]} />
+              <meshBasicMaterial color={neonColor} />
+            </mesh>
+          </>
+        )}
 
         {/* Interior Cockpit Dashboard Rig (Cars, Broncos & Bikes) */}
         {isInteriorView && (

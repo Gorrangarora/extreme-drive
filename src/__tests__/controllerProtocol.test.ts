@@ -46,6 +46,14 @@ describe('mobile controller pairing & protocol', () => {
     expect(badAction.throttle).toBe(0);
     expect(badAction.steer).toBe(0);
     expect(badAction.action).toBeUndefined();
+
+    const mirrorAction = clampControllerInput({
+      throttle: 0,
+      steer: 0,
+      action: 'toggle_mirrors',
+    });
+    expect(mirrorAction.action).toBe('toggle_mirrors');
+    expect(buildEmptyTelemetryPacket().mirrorsOn).toBe(true);
   });
 
   it('serves LAN info and pairs host + phone over /api/controller', async () => {
@@ -103,7 +111,7 @@ describe('mobile controller pairing & protocol', () => {
         body: JSON.stringify({
           code,
           action: 'host_telemetry',
-          telemetry: { ...buildEmptyTelemetryPacket(), speedKmh: 98, gear: '4' },
+          telemetry: { ...buildEmptyTelemetryPacket(), speedKmh: 98, gear: '4', mirrorsOn: true },
         }),
       })
     );
@@ -132,5 +140,32 @@ describe('mobile controller pairing & protocol', () => {
     );
     const secondJson = (await secondPoll.json()) as { actions: string[] };
     expect(secondJson.actions).toEqual([]);
+
+    // Phone poll via GET receives updated host telemetry including mirrorsOn
+    const padPoll = await GET(
+      new Request(`http://localhost:3000/api/controller?code=${code}&role=pad`)
+    );
+    expect(padPoll.status).toBe(200);
+    const padJson = (await padPoll.json()) as { telemetry: { speedKmh: number; mirrorsOn: boolean } };
+    expect(padJson.telemetry.speedKmh).toBe(98);
+    expect(padJson.telemetry.mirrorsOn).toBe(true);
+
+    // SSE stream pushes initial state with mirrorsOn over event-stream
+    const sseAc = new AbortController();
+    const sseRes = await GET(
+      new Request(`http://localhost:3000/api/controller?code=${code}&role=pad&stream=1`, {
+        signal: sseAc.signal,
+      })
+    );
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+    const reader = sseRes.body?.getReader();
+    expect(reader).toBeDefined();
+    const firstChunk = await reader!.read();
+    const decoded = new TextDecoder().decode(firstChunk.value);
+    expect(decoded).toContain('event: init');
+    expect(decoded).toContain('"mirrorsOn":true');
+    sseAc.abort();
+    await reader?.cancel();
   });
 });

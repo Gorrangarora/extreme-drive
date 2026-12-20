@@ -32,11 +32,14 @@ interface ControllerSessionRecord {
   padIce: IceCandidateRecord[];
 }
 
+type SseListener = (eventName: string, payload: Record<string, unknown>) => void;
+
 const SESSION_TTL_MS = 15 * 60 * 1000;
 const PEER_ACTIVE_MS = 4000;
 
 declare global {
   var __extremeDriveControllerSessions: Map<string, ControllerSessionRecord> | undefined;
+  var __extremeDriveControllerListeners: Map<string, Set<SseListener>> | undefined;
 }
 
 function getSessionMap(): Map<string, ControllerSessionRecord> {
@@ -44,6 +47,30 @@ function getSessionMap(): Map<string, ControllerSessionRecord> {
     globalThis.__extremeDriveControllerSessions = new Map<string, ControllerSessionRecord>();
   }
   return globalThis.__extremeDriveControllerSessions;
+}
+
+function getListenerMap(): Map<string, Set<SseListener>> {
+  if (!globalThis.__extremeDriveControllerListeners) {
+    globalThis.__extremeDriveControllerListeners = new Map<string, Set<SseListener>>();
+  }
+  return globalThis.__extremeDriveControllerListeners;
+}
+
+function pushToPeer(
+  code: string,
+  targetRole: 'host' | 'pad',
+  eventName: string,
+  payload: Record<string, unknown>
+): void {
+  const listeners = getListenerMap().get(`${code}:${targetRole}`);
+  if (!listeners || listeners.size === 0) return;
+  for (const fn of listeners) {
+    try {
+      fn(eventName, payload);
+    } catch {
+      // closed stream handled on cancel/abort
+    }
+  }
 }
 
 function pruneExpiredSessions(now: number): void {
@@ -129,6 +156,88 @@ export async function GET(request: Request) {
 
   const now = Date.now();
   pruneExpiredSessions(now);
+  const roleParam = searchParams.get('role');
+  const role: 'host' | 'pad' = roleParam === 'host' ? 'host' : 'pad';
+
+  // Server-Sent Events push stream for near-zero latency without polling intervals
+  if (searchParams.get('stream') === '1') {
+    const session = getOrCreateSession(code, now);
+    if (role === 'host') session.hostLastSeenAt = now;
+    else session.padLastSeenAt = now;
+
+    const key = `${code}:${role}`;
+    const encoder = new TextEncoder();
+    let cleanupRef: (() => void) | null = null;
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const writeEvent = (eventName: string, payload: Record<string, unknown>) => {
+          controller.enqueue(encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`));
+        };
+
+        const listener: SseListener = (eventName, payload) => {
+          writeEvent(eventName, payload);
+        };
+
+        let set = getListenerMap().get(key);
+        if (!set) {
+          set = new Set<SseListener>();
+          getListenerMap().set(key, set);
+        }
+        set.add(listener);
+
+        const hbTimer = setInterval(() => {
+          try {
+            const s = getSessionMap().get(code);
+            if (s) {
+              const t = Date.now();
+              if (role === 'host') s.hostLastSeenAt = t;
+              else s.padLastSeenAt = t;
+            }
+            controller.enqueue(encoder.encode(': keepalive\n\n'));
+          } catch {
+            cleanup();
+          }
+        }, 12000);
+
+        const cleanup = () => {
+          clearInterval(hbTimer);
+          const curSet = getListenerMap().get(key);
+          curSet?.delete(listener);
+          if (curSet && curSet.size === 0) {
+            getListenerMap().delete(key);
+          }
+        };
+        cleanupRef = cleanup;
+
+        request.signal?.addEventListener('abort', cleanup, { once: true });
+
+        // Push immediate initial snapshot
+        const snap = sessionStatusSnapshot(session, Date.now());
+        writeEvent('init', {
+          code,
+          ...snap,
+          offer: role === 'pad' ? session.offer : null,
+          answer: role === 'host' ? session.answer : null,
+          hostIce: role === 'pad' ? session.hostIce.splice(0).map((c) => c.candidate) : [],
+          padIce: role === 'host' ? session.padIce.splice(0).map((c) => c.candidate) : [],
+          telemetry: session.telemetry,
+        });
+      },
+      cancel() {
+        cleanupRef?.();
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      },
+    });
+  }
+
   const session = getSessionMap().get(code);
   if (!session) {
     return NextResponse.json({
@@ -146,10 +255,9 @@ export async function GET(request: Request) {
     });
   }
 
-  const role = searchParams.get('role');
   const drainIce = searchParams.get('drainIce') === '1';
-  if (role === 'host') session.hostLastSeenAt = now;
-  if (role === 'pad') session.padLastSeenAt = now;
+  if (roleParam === 'host') session.hostLastSeenAt = now;
+  if (roleParam === 'pad') session.padLastSeenAt = now;
 
   const hostIce = role === 'pad' && drainIce ? session.hostIce.splice(0) : session.hostIce;
   const padIce = role === 'host' && drainIce ? session.padIce.splice(0) : session.padIce;
@@ -194,11 +302,9 @@ export async function POST(request: Request) {
       session.padIce = [];
       session.pendingActions = [];
     }
-    return NextResponse.json({
-      ok: true,
-      code,
-      ...sessionStatusSnapshot(session, now),
-    });
+    const snap = sessionStatusSnapshot(session, now);
+    pushToPeer(code, 'pad', 'peer_status', snap);
+    return NextResponse.json({ ok: true, code, ...snap });
   }
 
   if (action === 'pad_connect') {
@@ -206,10 +312,12 @@ export async function POST(request: Request) {
     if (typeof body.deviceName === 'string' && body.deviceName.trim()) {
       session.padDeviceName = body.deviceName.trim().slice(0, 40);
     }
+    const snap = sessionStatusSnapshot(session, now);
+    pushToPeer(code, 'host', 'peer_status', snap);
     return NextResponse.json({
       ok: true,
       code,
-      ...sessionStatusSnapshot(session, now),
+      ...snap,
       offer: session.offer,
       telemetry: session.telemetry,
     });
@@ -220,9 +328,17 @@ export async function POST(request: Request) {
     const rawInput = (typeof body.input === 'object' && body.input ? body.input : {}) as Partial<ControllerInputPacket>;
     const clamped = clampControllerInput(rawInput);
     session.latestInput = clamped;
-    if (clamped.action && session.pendingActions.length < 16) {
+
+    const hostSseListeners = getListenerMap().get(`${code}:host`);
+    if (hostSseListeners && hostSseListeners.size > 0) {
+      pushToPeer(code, 'host', 'pad_input', {
+        input: clamped,
+        padDeviceName: session.padDeviceName,
+      });
+    } else if (clamped.action && session.pendingActions.length < 16) {
       session.pendingActions.push(clamped.action);
     }
+
     return NextResponse.json({
       ok: true,
       code,
@@ -235,9 +351,10 @@ export async function POST(request: Request) {
     session.hostLastSeenAt = now;
     if (typeof body.telemetry === 'object' && body.telemetry) {
       session.telemetry = body.telemetry as ControllerTelemetryPacket;
+      pushToPeer(code, 'pad', 'hud_telemetry', { telemetry: session.telemetry });
     }
     const drainedActions = session.pendingActions.splice(0);
-    const padActive = now - session.padLastSeenAt <= 600;
+    const padActive = now - session.padLastSeenAt <= 450;
     const input: ControllerInputPacket = padActive
       ? session.latestInput
       : {
@@ -266,12 +383,18 @@ export async function POST(request: Request) {
     session.offer = (body.sdp as RTCSessionDescriptionInit) ?? null;
     session.answer = null;
     session.padIce = [];
+    if (session.offer) {
+      pushToPeer(code, 'pad', 'rtc_offer', { sdp: session.offer });
+    }
     return NextResponse.json({ ok: true });
   }
 
   if (action === 'signal_answer') {
     session.padLastSeenAt = now;
     session.answer = (body.sdp as RTCSessionDescriptionInit) ?? null;
+    if (session.answer) {
+      pushToPeer(code, 'host', 'rtc_answer', { sdp: session.answer });
+    }
     return NextResponse.json({ ok: true });
   }
 
@@ -284,9 +407,11 @@ export async function POST(request: Request) {
     if (role === 'host') {
       session.hostLastSeenAt = now;
       if (session.hostIce.length < 48) session.hostIce.push({ candidate, ts: now });
+      pushToPeer(code, 'pad', 'rtc_ice', { candidate });
     } else {
       session.padLastSeenAt = now;
       if (session.padIce.length < 48) session.padIce.push({ candidate, ts: now });
+      pushToPeer(code, 'host', 'rtc_ice', { candidate });
     }
     return NextResponse.json({ ok: true });
   }

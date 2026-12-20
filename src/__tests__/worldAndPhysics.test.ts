@@ -83,12 +83,16 @@ describe('World Map & 9 Biomes', () => {
 });
 
 describe('Vehicles, Upgrades & Driving Physics', () => {
-  it('defines 12 unique car-module models (no duplicate prefixes) with <= 150 km/h speedometer scaling', () => {
-    expect(VEHICLES.length).toBe(12);
+  it('defines 16 unique vehicle models (no duplicate prefixes) with <= 150 km/h speedometer scaling', () => {
+    expect(VEHICLES.length).toBe(16);
     const prefixes = new Set(VEHICLES.map((v) => v.modelPrefix));
-    expect(prefixes.size).toBe(12);
+    expect(prefixes.size).toBe(16);
 
     const ids = new Set(VEHICLES.map((v) => v.id));
+    expect(ids.has('hypercar-valkyrie-cyan')).toBe(true);
+    expect(ids.has('rally-stratos-white')).toBe(true);
+    expect(ids.has('muscle-hellfire-purple')).toBe(true);
+    expect(ids.has('cyber-titan-slate')).toBe(true);
     expect(ids.has('car-sierra-red')).toBe(true);
     expect(ids.has('suv-bronco-blue-offroad')).toBe(true);
     expect(ids.has('bike-hornet-green')).toBe(true);
@@ -154,6 +158,19 @@ describe('Vehicles, Upgrades & Driving Physics', () => {
     expect(computeTransmission(-5, 150, -1).gear).toBe('R');
     expect(computeTransmission(0, 150, 0).gear).toBe('N');
     expect(computeTransmission(38, 150, 1).gear).not.toBe('N');
+
+    const idleHold = solveVehicleDynamics({
+      dt: 0.016,
+      stats,
+      input: { throttle: 0, steer: 0, handbrake: false, nitro: false },
+      forwardSpeed: 0.4,
+      lateralSpeed: 0,
+      grounded: true,
+      surface: 'asphalt',
+      nitroAmount: 50,
+      sensitivity: 1,
+    });
+    expect(idleHold.forwardAccel).toBeLessThan(-2);
   });
 
   it('solves critically damped suspension without negative pull forces', () => {

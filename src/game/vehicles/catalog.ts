@@ -75,12 +75,14 @@ export interface VehicleDefinition {
   };
 }
 
+export type VehicleFinish = 'metallic' | 'matte' | 'gloss' | 'chrome' | 'iridescent' | 'carbon';
+
 export interface VehicleCustomization {
   vehicleId: string;
   factoryGlbPath?: string;
   paintColor: string;
   accentColor: string;
-  finish: 'metallic' | 'matte' | 'gloss' | 'chrome';
+  finish: VehicleFinish;
   wheelStyle: WheelStyle;
   wheelColor: string;
   spoiler: SpoilerStyle;
@@ -96,15 +98,21 @@ export interface VehicleCustomization {
 }
 
 export const PAINT_PALETTE = [
+  { name: 'Cyber Cyan', hex: '#06b6d4' },
   { name: 'Solaris Red', hex: '#be191e' },
-  { name: 'Racing Green', hex: '#124e3a' },
-  { name: 'Alpine White', hex: '#e8e8eb' },
+  { name: 'Apex Orange', hex: '#ea580c' },
+  { name: 'Solar Yellow', hex: '#eab308' },
+  { name: 'Phantom Violet', hex: '#7c3aed' },
+  { name: 'Miami Blue', hex: '#0284c7' },
   { name: 'Cobalt Blue', hex: '#234696' },
-  { name: 'Ocean Steel', hex: '#3e7084' },
+  { name: 'Racing Green', hex: '#124e3a' },
   { name: 'Venom Green', hex: '#28aa2d' },
-  { name: 'Signal Olive', hex: '#3e523a' },
+  { name: 'Magenta Pulse', hex: '#db2777' },
+  { name: 'Alpine White', hex: '#f1f5f9' },
+  { name: 'Champagne Gold', hex: '#d4a028' },
+  { name: 'Stone Grey', hex: '#94a3b8' },
+  { name: 'Graphite Slate', hex: '#334155' },
   { name: 'Royal Maroon', hex: '#69121e' },
-  { name: 'Stone Grey', hex: '#aab0ac' },
   { name: 'Obsidian Black', hex: '#18181b' },
 ] as const;
 
@@ -243,12 +251,196 @@ const SANDRAIL_DIMENSIONS: VehicleDefinition['dimensions'] = {
   trackWidth: 0.61,
 };
 
+const VALKYRIE_DIMENSIONS: VehicleDefinition['dimensions'] = {
+  length: 4.82,
+  width: 2.1,
+  height: 1.24,
+  wheelRadius: 0.35,
+  wheelWidth: 0.3,
+  wheelBase: 1.4,
+  trackWidth: 0.87,
+};
+
+const STRATOS_DIMENSIONS: VehicleDefinition['dimensions'] = {
+  length: 4.4,
+  width: 2.04,
+  height: 1.38,
+  wheelRadius: 0.34,
+  wheelWidth: 0.27,
+  wheelBase: 1.26,
+  trackWidth: 0.84,
+};
+
+const HELLFIRE_DIMENSIONS: VehicleDefinition['dimensions'] = {
+  length: 4.94,
+  width: 2.14,
+  height: 1.38,
+  wheelRadius: 0.35,
+  wheelWidth: 0.29,
+  wheelBase: 1.44,
+  trackWidth: 0.86,
+};
+
+const TITAN_X6_DIMENSIONS: VehicleDefinition['dimensions'] = {
+  length: 5.12,
+  width: 2.22,
+  height: 1.82,
+  wheelRadius: 0.44,
+  wheelWidth: 0.34,
+  wheelBase: 1.52,
+  trackWidth: 0.9,
+};
+
 /**
- * Exactly 12 distinct vehicle models (1 canonical vehicle per unique car-module prefix).
+ * 16 distinct vehicle models (1 canonical vehicle per unique model prefix).
  * Color/trim editions for each chassis live inside `factoryVariants` so switching cars
  * always changes to a completely different vehicle instead of cycling duplicate colors.
  */
 export const VEHICLES: VehicleDefinition[] = [
+  {
+    id: 'hypercar-valkyrie-cyan',
+    name: 'Valkyrie Hyper-GT',
+    modelPrefix: 'hypercar_valkyrie_gt',
+    category: 'supercar',
+    tagline: 'Sculpted Le Mans carbon-aero hypercar with swan-neck GT wing, Venturi tunnels & 285 km/h top pace.',
+    price: 0,
+    unlockedByDefault: true,
+    glbPath: '/models/cars/hypercar_valkyrie_gt_cyan.glb',
+    defaultColor: '#06b6d4',
+    accentColor: '#111827',
+    factoryVariants: [
+      { id: 'cyan', label: 'Cyber Cyan', glbPath: '/models/cars/hypercar_valkyrie_gt_cyan.glb', paintColor: '#06b6d4', accentColor: '#111827' },
+      { id: 'gold', label: 'Champagne Gold', glbPath: '/models/cars/hypercar_valkyrie_gt_gold.glb', paintColor: '#d4a028', accentColor: '#18181b' },
+      { id: 'crimson', label: 'Corsa Crimson', glbPath: '/models/cars/hypercar_valkyrie_gt_crimson.glb', paintColor: '#dc2626', accentColor: '#f8fafc' },
+    ],
+    dimensions: VALKYRIE_DIMENSIONS,
+    stats: {
+      topSpeedKmh: 285,
+      displayMaxKmh: 150,
+      acceleration: 44,
+      handling: 1.38,
+      braking: 48,
+      nitroCapacity: 142,
+      nitroPower: 1.44,
+      mass: 1210,
+      maxHealth: 118,
+      maxArmor: 92,
+      suspensionRest: 0.22,
+      suspensionStiffness: 50,
+      driftFactor: 0.99,
+      offroadGrip: 0.66,
+    },
+    weaponMount: { mgOffset: [0.46, 0.7, 1.62], missileOffset: [0, 1.24, -0.35] },
+    cockpitAnchor: { dashY: 0.8, dashZ: 0.72, driverX: 0.32, eyeY: 0.98, eyeZ: 0.04, headlightY: 0.49 },
+  },
+  {
+    id: 'rally-stratos-white',
+    name: 'Stratos Apex Rally',
+    modelPrefix: 'rally_stratos_apex',
+    category: 'racing',
+    tagline: 'Widebody WRC tarmac & gravel rally beast with quad bumper pod lights and ferocious cornering grip.',
+    price: 0,
+    unlockedByDefault: true,
+    glbPath: '/models/cars/rally_stratos_apex_white.glb',
+    defaultColor: '#f1f5f9',
+    accentColor: '#ef4444',
+    factoryVariants: [
+      { id: 'white', label: 'Martini White', glbPath: '/models/cars/rally_stratos_apex_white.glb', paintColor: '#f1f5f9', accentColor: '#ef4444' },
+      { id: 'blue', label: 'WRC Blue', glbPath: '/models/cars/rally_stratos_apex_blue.glb', paintColor: '#1d4ed8', accentColor: '#facc15' },
+      { id: 'carbon', label: 'Stealth Carbon', glbPath: '/models/cars/rally_stratos_apex_carbon.glb', paintColor: '#27272a', accentColor: '#22d3ee' },
+    ],
+    dimensions: STRATOS_DIMENSIONS,
+    stats: {
+      topSpeedKmh: 256,
+      displayMaxKmh: 150,
+      acceleration: 39.5,
+      handling: 1.36,
+      braking: 44,
+      nitroCapacity: 132,
+      nitroPower: 1.38,
+      mass: 1260,
+      maxHealth: 136,
+      maxArmor: 105,
+      suspensionRest: 0.28,
+      suspensionStiffness: 46,
+      driftFactor: 0.98,
+      offroadGrip: 0.98,
+    },
+    weaponMount: { mgOffset: [0.44, 0.88, 1.46], missileOffset: [0, 1.4, -0.3] },
+    cockpitAnchor: { dashY: 0.92, dashZ: 0.65, driverX: 0.32, eyeY: 1.12, eyeZ: 0.08, headlightY: 0.66 },
+  },
+  {
+    id: 'muscle-hellfire-purple',
+    name: 'Hellfire V8 Interceptor',
+    modelPrefix: 'muscle_hellfire_v8',
+    category: 'muscle',
+    tagline: 'Supercharged widebody V8 muscle interceptor with twin hood scoops, halo quads & brutal torque.',
+    price: 0,
+    unlockedByDefault: true,
+    glbPath: '/models/cars/muscle_hellfire_v8_purple.glb',
+    defaultColor: '#7c3aed',
+    accentColor: '#f1f5f9',
+    factoryVariants: [
+      { id: 'purple', label: 'Phantom Violet', glbPath: '/models/cars/muscle_hellfire_v8_purple.glb', paintColor: '#7c3aed', accentColor: '#f1f5f9' },
+      { id: 'orange', label: 'Inferno Orange', glbPath: '/models/cars/muscle_hellfire_v8_orange.glb', paintColor: '#ea580c', accentColor: '#18181b' },
+      { id: 'gunmetal', label: 'Satin Gunmetal', glbPath: '/models/cars/muscle_hellfire_v8_gunmetal.glb', paintColor: '#3f3f46', accentColor: '#ef4444' },
+    ],
+    dimensions: HELLFIRE_DIMENSIONS,
+    stats: {
+      topSpeedKmh: 264,
+      displayMaxKmh: 150,
+      acceleration: 40.5,
+      handling: 1.24,
+      braking: 41,
+      nitroCapacity: 134,
+      nitroPower: 1.4,
+      mass: 1580,
+      maxHealth: 162,
+      maxArmor: 126,
+      suspensionRest: 0.27,
+      suspensionStiffness: 45,
+      driftFactor: 1.0,
+      offroadGrip: 0.74,
+    },
+    weaponMount: { mgOffset: [0.46, 0.96, 1.58], missileOffset: [0, 1.4, -0.26] },
+    cockpitAnchor: { dashY: 0.96, dashZ: 0.65, driverX: 0.32, eyeY: 1.15, eyeZ: 0.1, headlightY: 0.66 },
+  },
+  {
+    id: 'cyber-titan-slate',
+    name: 'Titan X6 Armored',
+    modelPrefix: 'cyber_titan_x6',
+    category: 'combat',
+    tagline: 'Heavy tactical combat interceptor with reinforced ram bumper, roof LED bar & maximum ballistic armor.',
+    price: 0,
+    unlockedByDefault: true,
+    glbPath: '/models/cars/cyber_titan_x6_slate.glb',
+    defaultColor: '#334155',
+    accentColor: '#06b6d4',
+    factoryVariants: [
+      { id: 'slate', label: 'Tactical Slate', glbPath: '/models/cars/cyber_titan_x6_slate.glb', paintColor: '#334155', accentColor: '#06b6d4' },
+      { id: 'sand', label: 'Desert Ops', glbPath: '/models/cars/cyber_titan_x6_sand.glb', paintColor: '#b49a67', accentColor: '#18181b' },
+      { id: 'crimson', label: 'Crimson Strike', glbPath: '/models/cars/cyber_titan_x6_crimson.glb', paintColor: '#991b1b', accentColor: '#f59e0b' },
+    ],
+    dimensions: TITAN_X6_DIMENSIONS,
+    stats: {
+      topSpeedKmh: 218,
+      displayMaxKmh: 142,
+      acceleration: 33.5,
+      handling: 1.08,
+      braking: 36,
+      nitroCapacity: 136,
+      nitroPower: 1.34,
+      mass: 2420,
+      maxHealth: 225,
+      maxArmor: 210,
+      suspensionRest: 0.4,
+      suspensionStiffness: 35,
+      driftFactor: 0.89,
+      offroadGrip: 1.06,
+    },
+    weaponMount: { mgOffset: [0.54, 1.24, 1.66], missileOffset: [0, 1.9, -0.55] },
+    cockpitAnchor: { dashY: 1.26, dashZ: 0.96, driverX: 0.36, eyeY: 1.54, eyeZ: 0.2, headlightY: 0.9 },
+  },
   {
     id: 'car-sierra-red',
     name: 'Sierra GT Turbo',

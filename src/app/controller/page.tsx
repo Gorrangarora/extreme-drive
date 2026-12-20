@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import {
   Camera,
   Crosshair,
+  Eye,
   Flame,
   Gamepad2,
   Gauge,
@@ -187,7 +188,14 @@ export default function MobileControllerEmulatorPage() {
       flushInputs();
     };
     window.addEventListener('blur', resetAll);
-    return () => window.removeEventListener('blur', resetAll);
+    const onVisibility = () => {
+      if (document.hidden) resetAll();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', resetAll);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [flushInputs]);
 
   // Gyroscope tilt listener
@@ -495,7 +503,20 @@ export default function MobileControllerEmulatorPage() {
               type="button"
               onClick={() => {
                 vibrate(14);
+                inputRef.current.stickSteer = 0;
+                inputRef.current.dpadSteer = 0;
+                inputRef.current.gyroSteer = 0;
+                inputRef.current.dpadThrottle = 0;
+                setStickUi({ x: 0, y: 0, active: false });
+                setPedalsUi((p) => ({
+                  ...p,
+                  dpadLeft: false,
+                  dpadRight: false,
+                  dpadUp: false,
+                  dpadDown: false,
+                }));
                 setSteerMode(m);
+                flushInputs();
               }}
               className={`rounded-lg px-2 py-1 text-[10px] font-black uppercase tracking-wider transition ${
                 steerMode === m
@@ -563,6 +584,17 @@ export default function MobileControllerEmulatorPage() {
             </button>
             <button
               type="button"
+              onClick={() => triggerAction('toggle_mirrors')}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[10px] font-black uppercase active:scale-95 ${
+                telemetry.mirrorsOn
+                  ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                  : 'border-white/15 bg-slate-900/90 text-slate-300'
+              }`}
+            >
+              <Eye className="h-3 w-3" /> Mirrors
+            </button>
+            <button
+              type="button"
               onClick={() => triggerAction('reset_car')}
               className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[10px] font-black uppercase text-slate-200 active:scale-95"
             >
@@ -618,12 +650,22 @@ export default function MobileControllerEmulatorPage() {
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     vibrate(10);
                     inputRef.current.dpadThrottle = 1;
                     setPedalsUi((p) => ({ ...p, dpadUp: true }));
                     flushInputs();
                   }}
-                  onPointerUp={() => {
+                  onPointerUp={(e) => {
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     inputRef.current.dpadThrottle = 0;
                     setPedalsUi((p) => ({ ...p, dpadUp: false }));
                     flushInputs();
@@ -633,7 +675,7 @@ export default function MobileControllerEmulatorPage() {
                     setPedalsUi((p) => ({ ...p, dpadUp: false }));
                     flushInputs();
                   }}
-                  className={`flex h-14 w-14 items-center justify-center rounded-2xl border text-xs font-black ${
+                  className={`flex h-14 w-14 touch-none items-center justify-center rounded-2xl border text-xs font-black ${
                     pedalsUi.dpadUp
                       ? 'border-emerald-300 bg-emerald-500 text-slate-950'
                       : 'border-white/20 bg-slate-900 text-white'
@@ -647,12 +689,22 @@ export default function MobileControllerEmulatorPage() {
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     vibrate(10);
                     inputRef.current.dpadSteer = 1;
                     setPedalsUi((p) => ({ ...p, dpadLeft: true }));
                     flushInputs();
                   }}
-                  onPointerUp={() => {
+                  onPointerUp={(e) => {
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     inputRef.current.dpadSteer = 0;
                     setPedalsUi((p) => ({ ...p, dpadLeft: false }));
                     flushInputs();
@@ -662,7 +714,7 @@ export default function MobileControllerEmulatorPage() {
                     setPedalsUi((p) => ({ ...p, dpadLeft: false }));
                     flushInputs();
                   }}
-                  className={`flex h-16 w-16 items-center justify-center rounded-2xl border text-lg font-black ${
+                  className={`flex h-16 w-16 touch-none items-center justify-center rounded-2xl border text-lg font-black ${
                     pedalsUi.dpadLeft
                       ? 'border-cyan-300 bg-cyan-500 text-slate-950'
                       : 'border-white/20 bg-slate-900 text-white'
@@ -677,12 +729,22 @@ export default function MobileControllerEmulatorPage() {
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     vibrate(10);
                     inputRef.current.dpadSteer = -1;
                     setPedalsUi((p) => ({ ...p, dpadRight: true }));
                     flushInputs();
                   }}
-                  onPointerUp={() => {
+                  onPointerUp={(e) => {
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     inputRef.current.dpadSteer = 0;
                     setPedalsUi((p) => ({ ...p, dpadRight: false }));
                     flushInputs();
@@ -692,7 +754,7 @@ export default function MobileControllerEmulatorPage() {
                     setPedalsUi((p) => ({ ...p, dpadRight: false }));
                     flushInputs();
                   }}
-                  className={`flex h-16 w-16 items-center justify-center rounded-2xl border text-lg font-black ${
+                  className={`flex h-16 w-16 touch-none items-center justify-center rounded-2xl border text-lg font-black ${
                     pedalsUi.dpadRight
                       ? 'border-cyan-300 bg-cyan-500 text-slate-950'
                       : 'border-white/20 bg-slate-900 text-white'
@@ -706,12 +768,22 @@ export default function MobileControllerEmulatorPage() {
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     vibrate(10);
                     inputRef.current.dpadThrottle = -1;
                     setPedalsUi((p) => ({ ...p, dpadDown: true }));
                     flushInputs();
                   }}
-                  onPointerUp={() => {
+                  onPointerUp={(e) => {
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     inputRef.current.dpadThrottle = 0;
                     setPedalsUi((p) => ({ ...p, dpadDown: false }));
                     flushInputs();
@@ -721,7 +793,7 @@ export default function MobileControllerEmulatorPage() {
                     setPedalsUi((p) => ({ ...p, dpadDown: false }));
                     flushInputs();
                   }}
-                  className={`flex h-14 w-14 items-center justify-center rounded-2xl border text-xs font-black ${
+                  className={`flex h-14 w-14 touch-none items-center justify-center rounded-2xl border text-xs font-black ${
                     pedalsUi.dpadDown
                       ? 'border-rose-300 bg-rose-500 text-white'
                       : 'border-white/20 bg-slate-900 text-white'

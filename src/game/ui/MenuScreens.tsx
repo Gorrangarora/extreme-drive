@@ -30,6 +30,7 @@ export function MainMenu() {
   const selectedVehicleId = useGameStore((s) => s.selectedVehicleId);
   const selectVehicle = useGameStore((s) => s.selectVehicle);
   const customizations = useGameStore((s) => s.customizations);
+  const updateCustomization = useGameStore((s) => s.updateCustomization);
   const credits = useGameStore((s) => s.credits);
   const user = useGameStore((s) => s.user);
   const muted = useGameStore((s) => s.muted);
@@ -372,43 +373,108 @@ export function MainMenu() {
             </div>
           </div>
 
-          {/* Right: Active Vehicle Switcher & Spec Telemetry Bars */}
-          <div className="w-full sm:w-80 bg-black/75 backdrop-blur-md border-t-2 border-white/25 p-4 space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Right: Active Vehicle Switcher, Factory Swatches & Telemetry Bars */}
+          <div className="w-full sm:w-96 rounded-2xl border border-white/12 bg-slate-950/80 backdrop-blur-xl p-4 space-y-3 shadow-[0_12px_45px_rgba(0,0,0,0.65)]">
+            <div className="flex items-center justify-between gap-2">
               <button
                 onClick={() => cycleCar(-1)}
-                className="p-1.5 bg-white/5 hover:bg-white/15 text-zinc-300"
+                className="rounded-lg border border-white/10 bg-white/5 p-2 hover:bg-white/15 hover:border-cyan-400/50 text-zinc-200 transition"
+                title="Previous Vehicle"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <div className="text-center">
-                <div className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
-                  {activeCar.category} · {activeIdx + 1}/{VEHICLES.length}
+              <div className="text-center min-w-0 flex-1">
+                <div className="flex items-center justify-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-400">
+                  <span>{activeCar.category}</span>
+                  <span className="text-zinc-500">•</span>
+                  <span className="text-amber-400">
+                    {activeIdx + 1} / {VEHICLES.length}
+                  </span>
                 </div>
-                <div className="text-base font-black uppercase tracking-wide">
+                <div className="text-base font-black italic uppercase tracking-wide text-white truncate">
                   {activeCar.name}
                 </div>
               </div>
               <button
                 onClick={() => cycleCar(1)}
-                className="p-1.5 bg-white/5 hover:bg-white/15 text-zinc-300"
+                className="rounded-lg border border-white/10 bg-white/5 p-2 hover:bg-white/15 hover:border-cyan-400/50 text-zinc-200 transition"
+                title="Next Vehicle"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-1.5 text-[10px] font-bold uppercase tracking-wider">
+            {/* Quick Showroom Factory Edition Dots */}
+            {activeCar.factoryVariants.length > 0 && (
+              <div className="flex items-center justify-between gap-2 border-y border-white/10 py-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Edition
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {activeCar.factoryVariants.map((fv) => {
+                    const activeTrim =
+                      (customizations[activeCar.id]?.paintColor ?? activeCar.defaultColor).toLowerCase() ===
+                      fv.paintColor.toLowerCase();
+                    return (
+                      <button
+                        key={fv.id}
+                        title={fv.label}
+                        onClick={() => {
+                          audioEngine.playUiClick();
+                          updateCustomization(activeCar.id, {
+                            factoryGlbPath: fv.glbPath,
+                            paintColor: fv.paintColor,
+                            accentColor: fv.accentColor,
+                            ...(fv.wheelColor ? { wheelColor: fv.wheelColor } : {}),
+                          });
+                        }}
+                        className={`h-5 w-5 rounded-full border-2 transition ${
+                          activeTrim ? 'border-white scale-110 shadow-[0_0_8px_rgba(255,255,255,0.6)]' : 'border-white/25 opacity-80 hover:opacity-100'
+                        }`}
+                        style={{ backgroundColor: fv.paintColor }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2 text-[10px] font-bold uppercase tracking-wider">
               {[
-                { label: 'Top Speed', val: Math.min(100, (activeStats.displayMaxKmh / 150) * 100) },
-                { label: 'Acceleration', val: Math.min(100, (activeStats.acceleration / 38) * 100) },
-                { label: 'Handling', val: Math.min(100, (activeStats.handling / 1.4) * 100) },
-                { label: 'Armor', val: Math.min(100, (activeStats.maxArmor / 220) * 100) },
+                {
+                  label: 'Top Speed',
+                  text: `${activeStats.displayMaxKmh} km/h`,
+                  val: Math.min(100, (activeStats.displayMaxKmh / 150) * 100),
+                  bar: 'from-cyan-400 to-sky-300',
+                },
+                {
+                  label: 'Accel',
+                  text: `${activeStats.acceleration.toFixed(0)}`,
+                  val: Math.min(100, (activeStats.acceleration / 46) * 100),
+                  bar: 'from-emerald-400 to-teal-300',
+                },
+                {
+                  label: 'Handling',
+                  text: `${activeStats.handling.toFixed(2)}`,
+                  val: Math.min(100, (activeStats.handling / 1.42) * 100),
+                  bar: 'from-amber-400 to-yellow-300',
+                },
+                {
+                  label: 'Armor',
+                  text: `${activeStats.maxArmor}`,
+                  val: Math.min(100, (activeStats.maxArmor / 225) * 100),
+                  bar: 'from-rose-500 to-orange-400',
+                },
               ].map((stat) => (
                 <div key={stat.label} className="flex items-center gap-2">
                   <span className="w-20 text-zinc-400">{stat.label}</span>
-                  <div className="h-1.5 flex-1 bg-zinc-800">
-                    <div className="h-full bg-white" style={{ width: `${stat.val}%` }} />
+                  <div className="h-1.5 flex-1 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full bg-gradient-to-r ${stat.bar} transition-all duration-300`}
+                      style={{ width: `${stat.val}%` }}
+                    />
                   </div>
+                  <span className="w-14 text-right font-mono text-zinc-200">{stat.text}</span>
                 </div>
               ))}
             </div>

@@ -18,7 +18,7 @@ export function HostControllerBridge() {
   useEffect(() => {
     const staleTimer = window.setInterval(() => {
       const rc = liveTelemetry.remoteController;
-      if (rc.connected && rc.lastPacketAt > 0 && Date.now() - rc.lastPacketAt > 650) {
+      if (rc.connected && rc.lastPacketAt > 0 && Date.now() - rc.lastPacketAt > 380) {
         rc.throttle = 0;
         rc.steer = 0;
         rc.handbrake = false;
@@ -26,7 +26,7 @@ export function HostControllerBridge() {
         rc.firing = false;
         rc.horn = false;
       }
-    }, 120);
+    }, 80);
 
     const session = startHostControllerSession({
       pairCode: controllerCode,
@@ -99,6 +99,7 @@ export function HostControllerBridge() {
           mode: st.mode,
           biome: liveTelemetry.biome || 'City',
           headlightsOn: liveTelemetry.headlightsOn,
+          mirrorsOn: st.showMirrors,
           weaponsVisible: st.showWeapons,
           vehicleName: vehicle.name,
           paused: st.paused,

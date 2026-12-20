@@ -3,6 +3,8 @@
 import { useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
+import { liveTelemetry } from '../engine/telemetry';
+import { audioEngine } from '../engine/audio';
 
 export interface ActiveTracer {
   id: string;
@@ -80,6 +82,16 @@ export interface SkidMarkSegment {
   age: number;
 }
 
+export interface StuntShockwaveRing {
+  x: number;
+  y: number;
+  z: number;
+  age: number;
+  maxAge: number;
+  maxRadius: number;
+  color: string;
+}
+
 export interface CombatVFXState {
   tracers: ActiveTracer[];
   missiles: ActiveMissile[];
@@ -88,6 +100,7 @@ export interface CombatVFXState {
   smoke: SmokeParticle[];
   sparks: SparkParticle[];
   skids: SkidMarkSegment[];
+  stuntRings: StuntShockwaveRing[];
 }
 
 export const combatVFXState: CombatVFXState = {
@@ -98,7 +111,73 @@ export const combatVFXState: CombatVFXState = {
   smoke: [],
   sparks: [],
   skids: [],
+  stuntRings: [],
 };
+
+export function spawnShockwaveRing(
+  x: number,
+  y: number,
+  z: number,
+  color = '#fbbf24',
+  maxRadius = 6.5
+): void {
+  if (combatVFXState.stuntRings.length >= 8) {
+    combatVFXState.stuntRings.shift();
+  }
+  combatVFXState.stuntRings.push({
+    x,
+    y: y + 0.14,
+    z,
+    age: 0,
+    maxAge: 0.72,
+    maxRadius,
+    color,
+  });
+}
+
+let lastSlowMoTriggerAt = 0;
+
+/**
+ * Triggers cinematic bullet-time slow-motion (0.25x -> 1.0x over 1.55s) with
+ * sparks, dark impact smoke, expanding shockwave ring, and time-stretched crash sound
+ * whenever the player crashes above 100 km/h.
+ */
+export function triggerHighSpeedCrashSlowMo(
+  x: number,
+  y: number,
+  z: number,
+  impactSpeedKmh: number,
+  intensity = 0.9
+): boolean {
+  const now = performance.now();
+  if (impactSpeedKmh <= 100 || now - lastSlowMoTriggerAt < 5200) {
+    return false;
+  }
+  lastSlowMoTriggerAt = now;
+  liveTelemetry.crashSlowMoUntil = now + 1550;
+  liveTelemetry.crashSlowMoIntensity = Math.min(1, Math.max(0.55, intensity));
+  liveTelemetry.crashImpactSpeedKmh = Math.round(impactSpeedKmh);
+  liveTelemetry.timeScale = 0.24;
+  liveTelemetry.lastCrashAt = now;
+  liveTelemetry.lastCrashIntensity = Math.max(liveTelemetry.lastCrashIntensity, liveTelemetry.crashSlowMoIntensity);
+
+  spawnCollisionSparks(x, y + 0.65, z, 36);
+  spawnShockwaveRing(x, y + 0.3, z, '#ef4444', 10.5);
+  for (let i = 0; i < 12; i++) {
+    combatVFXState.smoke.push({
+      x: x + (Math.random() - 0.5) * 2.2,
+      y: y + 0.4 + Math.random() * 0.9,
+      z: z + (Math.random() - 0.5) * 2.2,
+      vy: 2.2 + Math.random() * 3.4,
+      age: 0,
+      maxAge: 1.05 + Math.random() * 0.45,
+      size: 1.35 + Math.random() * 0.55,
+      color: i % 3 === 0 ? '#f97316' : '#1e293b',
+    });
+  }
+  audioEngine.playSlowMoCrash(liveTelemetry.crashSlowMoIntensity);
+  return true;
+}
 
 export function spawnExplosion(x: number, y: number, z: number, scale = 1): void {
   combatVFXState.explosions.push({
@@ -172,12 +251,22 @@ export function CombatVFXRenderer() {
   const missileGroupRef = useRef<THREE.Group>(null);
   const explosionGroupRef = useRef<THREE.Group>(null);
   const mineGroupRef = useRef<THREE.Group>(null);
+  const stuntRingGroupRef = useRef<THREE.Group>(null);
 
   const dummy = useRef(new THREE.Object3D());
   const colorHelper = useRef(new THREE.Color());
 
   useFrame((_, delta) => {
-    const dt = Math.min(delta, 0.05);
+    const dt = Math.min(delta, 0.05) * Math.max(0.2, Math.min(1, liveTelemetry.timeScale));
+
+    // Update shockwave & stunt rings
+    for (let i = combatVFXState.stuntRings.length - 1; i >= 0; i--) {
+      const r = combatVFXState.stuntRings[i];
+      r.age += dt;
+      if (r.age >= r.maxAge) {
+        combatVFXState.stuntRings.splice(i, 1);
+      }
+    }
 
     // Update smoke & dust particles
     for (let i = combatVFXState.smoke.length - 1; i >= 0; i--) {
@@ -355,6 +444,27 @@ export function CombatVFXRenderer() {
         }
       }
     }
+
+    // Sync stunt & crash shockwave rings
+    if (stuntRingGroupRef.current) {
+      const children = stuntRingGroupRef.current.children;
+      for (let i = 0; i < children.length; i++) {
+        const sr = combatVFXState.stuntRings[i];
+        const obj = children[i] as THREE.Mesh;
+        if (sr) {
+          const p = Math.min(1, sr.age / sr.maxAge);
+          const s = 0.6 + p * sr.maxRadius;
+          obj.visible = true;
+          obj.position.set(sr.x, sr.y, sr.z);
+          obj.scale.set(s, s, 1);
+          const mat = obj.material as THREE.MeshBasicMaterial;
+          mat.color.set(sr.color);
+          mat.opacity = (1 - p) * 0.85;
+        } else {
+          obj.visible = false;
+        }
+      }
+    }
   });
 
   return (
@@ -428,6 +538,16 @@ export function CombatVFXRenderer() {
               <meshBasicMaterial color="#ef4444" />
             </mesh>
           </group>
+        ))}
+      </group>
+
+      {/* Expanding Stunt & High-Speed Crash Shockwave Rings */}
+      <group ref={stuntRingGroupRef}>
+        {Array.from({ length: 8 }).map((_, i) => (
+          <mesh key={i} visible={false} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.72, 1.0, 32]} />
+            <meshBasicMaterial color="#fbbf24" transparent opacity={0.8} side={THREE.DoubleSide} depthWrite={false} />
+          </mesh>
         ))}
       </group>
     </group>

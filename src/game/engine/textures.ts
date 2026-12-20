@@ -299,3 +299,91 @@ export function getContainerTexture(baseHex: string): THREE.CanvasTexture {
   cache.set(key, tex);
   return tex;
 }
+
+export function getCarbonFiberTexture(): THREE.CanvasTexture {
+  const key = 'carbon-fiber-weave-v1';
+  if (cache.has(key)) return cache.get(key)!;
+  const [canvas, ctx] = createCanvas(64);
+  ctx.fillStyle = '#111318';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const step = 8;
+  for (let y = 0; y < 64; y += step) {
+    for (let x = 0; x < 64; x += step) {
+      const diag = ((x / step + y / step) % 2) === 0;
+      const g = ctx.createLinearGradient(x, y, x + step, y + step);
+      if (diag) {
+        g.addColorStop(0, '#2a2f3a');
+        g.addColorStop(0.5, '#191d24');
+        g.addColorStop(1, '#0e1116');
+      } else {
+        g.addColorStop(0, '#101318');
+        g.addColorStop(0.5, '#222731');
+        g.addColorStop(1, '#161a21');
+      }
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, step, step);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 16);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  return tex;
+}
+
+export function getNeonUnderglowTexture(): THREE.CanvasTexture {
+  const key = 'neon-underglow-pool-v1';
+  if (cache.has(key)) return cache.get(key)!;
+  const [canvas, ctx] = createCanvas(256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  const grad = ctx.createRadialGradient(128, 128, 18, 128, 128, 126);
+  grad.addColorStop(0, 'rgba(255,255,255,0.92)');
+  grad.addColorStop(0.38, 'rgba(255,255,255,0.52)');
+  grad.addColorStop(0.72, 'rgba(255,255,255,0.16)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set(key, tex);
+  return tex;
+}
+
+export function getBrakeRotorTexture(): THREE.CanvasTexture {
+  const key = 'brake-rotor-drilled-v1';
+  if (cache.has(key)) return cache.get(key)!;
+  const [canvas, ctx] = createCanvas(128);
+  ctx.fillStyle = '#71717a';
+  ctx.fillRect(0, 0, 128, 128);
+
+  for (let r = 18; r < 62; r += 2) {
+    ctx.strokeStyle = r % 4 === 0 ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(64, 64, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#18181b';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    for (let ring = 0; ring < 3; ring++) {
+      const rr = 30 + ring * 10;
+      const aa = a + ring * 0.14;
+      ctx.beginPath();
+      ctx.arc(64 + Math.cos(aa) * rr, 64 + Math.sin(aa) * rr, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set(key, tex);
+  return tex;
+}

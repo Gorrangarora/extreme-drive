@@ -43,6 +43,7 @@ const TelemetrySchema = z.object({
   mode: z.enum(['open_world', 'racing', 'combat']),
   biome: z.string(),
   headlightsOn: z.boolean(),
+  mirrorsOn: z.boolean().optional().default(true),
   weaponsVisible: z.boolean(),
   vehicleName: z.string(),
   paused: z.boolean(),
@@ -84,6 +85,15 @@ export class ControllerRoom extends Room {
 
     this.onMessage('ping', (client, payload: { ts?: number }) => {
       client.send('pong', { ts: typeof payload?.ts === 'number' ? payload.ts : Date.now() });
+    });
+
+    this.onMessage('rtc_signal', (client, payload: Record<string, unknown>) => {
+      const role = this.clientRoles.get(client.sessionId);
+      if (role === 'host') {
+        this.padClient?.send('rtc_signal', payload);
+      } else if (role === 'pad') {
+        this.hostClient?.send('rtc_signal', payload);
+      }
     });
   }
 

@@ -118,8 +118,12 @@ export function GameplayHUD() {
     headlightsOn: false,
     activeStuntLabel: null as string | null,
     stuntSubLabel: null as string | null,
+    stuntCombo: 0,
     nearbyGarageName: null as string | null,
     crashFlashOpacity: 0,
+    slowMoActive: false,
+    slowMoIntensity: 0,
+    slowMoSpeedKmh: 0,
   });
 
   useEffect(() => {
@@ -134,8 +138,10 @@ export function GameplayHUD() {
       const hrs = Math.floor(liveTelemetry.timeOfDay) % 24;
       const mins = Math.floor((liveTelemetry.timeOfDay - Math.floor(liveTelemetry.timeOfDay)) * 60);
       const sinceCrashMs = performance.now() - liveTelemetry.lastCrashAt;
-      const crashFlashOpacity =
-        sinceCrashMs < 460
+      const slowMoActive = performance.now() < liveTelemetry.crashSlowMoUntil;
+      const crashFlashOpacity = slowMoActive
+        ? Math.max(0.28, (1 - liveTelemetry.timeScale) * 0.78)
+        : sinceCrashMs < 460
           ? Math.max(0, (1 - sinceCrashMs / 460) * 0.72 * liveTelemetry.lastCrashIntensity)
           : 0;
 
@@ -154,8 +160,12 @@ export function GameplayHUD() {
         headlightsOn: liveTelemetry.headlightsOn,
         activeStuntLabel: liveTelemetry.activeStuntLabel,
         stuntSubLabel: liveTelemetry.stuntSubLabel,
+        stuntCombo: liveTelemetry.stuntCombo,
         nearbyGarageName: liveTelemetry.nearbyGarageName,
         crashFlashOpacity,
+        slowMoActive,
+        slowMoIntensity: liveTelemetry.crashSlowMoIntensity,
+        slowMoSpeedKmh: liveTelemetry.crashImpactSpeedKmh,
       });
     }, 50);
     return () => clearInterval(id);
@@ -189,16 +199,40 @@ export function GameplayHUD() {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden font-sans text-white">
-      {/* CRASH IMPACT SHOCKWAVE VIGNETTE FLASH (#20) */}
+      {/* NITRO BOOST PERIPHERAL SPEED VIGNETTE */}
+      {hudData.isNitroActive && (
+        <div
+          className="pointer-events-none absolute inset-0 transition-opacity duration-150"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(0,0,0,0) 58%, rgba(14,165,233,0.22) 86%, rgba(56,189,248,0.42) 100%)',
+          }}
+        />
+      )}
+
+      {/* CRASH IMPACT SHOCKWAVE VIGNETTE & HIGH-SPEED SLOW-MO CINEMATIC LETTERBOX (#20) */}
       {hudData.crashFlashOpacity > 0.02 && (
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-75"
           style={{
             opacity: hudData.crashFlashOpacity,
             background:
-              'radial-gradient(circle, rgba(0,0,0,0) 45%, rgba(239,68,68,0.58) 88%, rgba(245,158,11,0.75) 100%)',
+              'radial-gradient(circle, rgba(0,0,0,0) 42%, rgba(239,68,68,0.58) 88%, rgba(245,158,11,0.78) 100%)',
           }}
         />
+      )}
+      {hudData.slowMoActive && (
+        <>
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/85 to-transparent transition-all duration-200" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/85 to-transparent transition-all duration-200" />
+          <div className="pointer-events-none absolute top-20 inset-x-0 flex justify-center">
+            <div className="flex items-center gap-2 rounded-full border border-red-400/60 bg-slate-950/85 px-4 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-red-300 shadow-[0_0_25px_rgba(239,68,68,0.6)] animate-pulse">
+              <span>HIGH-SPEED CRASH</span>
+              <span className="text-amber-300">• {hudData.slowMoSpeedKmh} KM/H •</span>
+              <span className="text-cyan-300">SLOW-MO</span>
+            </div>
+          </div>
+        </>
       )}
 
       {/* COCKPIT FIRST-PERSON WINDSHIELD FRAME */}
@@ -538,14 +572,20 @@ export function GameplayHUD() {
         </div>
       </div>
 
-      {/* STUNT BONUS BANNER + SUBTITLE ANIMATION (#10, #20) */}
+      {/* STUNT BONUS BANNER + COMBO ANIMATION (#10, #20) */}
       {hudData.activeStuntLabel && (
         <div className="pointer-events-none absolute top-28 inset-x-0 flex flex-col items-center">
-          <div className="flex items-center gap-2 rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 px-6 py-2 text-base font-black italic uppercase tracking-wider text-slate-950 shadow-[0_0_32px_rgba(250,204,21,0.85)] animate-bounce">
-            <Zap className="h-5 w-5 fill-slate-950" /> {hudData.activeStuntLabel}
+          <div className="relative overflow-hidden flex items-center gap-2.5 rounded-full border-2 border-yellow-100/80 bg-gradient-to-r from-amber-500 via-yellow-300 to-cyan-400 px-6 py-2 text-base font-black italic uppercase tracking-wider text-slate-950 shadow-[0_0_38px_rgba(250,204,21,0.9)] animate-bounce">
+            <Zap className="h-5 w-5 fill-slate-950 animate-spin" style={{ animationDuration: '1.8s' }} />
+            <span>{hudData.activeStuntLabel}</span>
+            {hudData.stuntCombo > 1 && (
+              <span className="rounded-full bg-slate-950 px-2 py-0.5 text-[11px] font-black not-italic text-amber-300">
+                {hudData.stuntCombo}X COMBO
+              </span>
+            )}
           </div>
           {hudData.stuntSubLabel && (
-            <div className="mt-1 rounded-full bg-slate-950/85 border border-amber-400/50 px-3 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+            <div className="mt-1 rounded-full bg-slate-950/90 border border-amber-400/60 px-3.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-amber-300 shadow-lg">
               {hudData.stuntSubLabel}
             </div>
           )}
@@ -684,92 +724,152 @@ export function GameplayHUD() {
           </div>
 
           {/* Mobile / Touch Controls Overlay (active on small screens) */}
-          <div className="pointer-events-auto flex md:hidden items-center gap-3">
+          <div className="pointer-events-auto flex md:hidden items-center gap-3 touch-none select-none">
             <div className="flex gap-1.5">
               <button
-                onPointerDown={() => {
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.steer = 1;
                 }}
-                onPointerUp={() => {
+                onPointerUp={(e) => {
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.steer = 0;
                 }}
-                onPointerLeave={() => {
+                onPointerCancel={() => {
                   liveTelemetry.touchInput.steer = 0;
                 }}
-                className="h-12 w-12 rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
+                className="h-12 w-12 touch-none rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
               >
                 ◀
               </button>
               <button
-                onPointerDown={() => {
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.steer = -1;
                 }}
-                onPointerUp={() => {
+                onPointerUp={(e) => {
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.steer = 0;
                 }}
-                onPointerLeave={() => {
+                onPointerCancel={() => {
                   liveTelemetry.touchInput.steer = 0;
                 }}
-                className="h-12 w-12 rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
+                className="h-12 w-12 touch-none rounded-xl bg-slate-900/85 border border-slate-600 font-black text-lg active:bg-cyan-500 active:text-slate-950"
               >
                 ▶
               </button>
             </div>
             <div className="flex gap-1.5">
               <button
-                onPointerDown={() => {
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.throttle = -1;
                 }}
-                onPointerUp={() => {
+                onPointerUp={(e) => {
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.throttle = 0;
                 }}
-                onPointerLeave={() => {
+                onPointerCancel={() => {
                   liveTelemetry.touchInput.throttle = 0;
                 }}
-                className="h-12 px-3 rounded-xl bg-red-900/85 border border-red-500/60 text-xs font-black"
+                className="h-12 px-3 touch-none rounded-xl bg-red-900/85 border border-red-500/60 text-xs font-black"
               >
                 BRK
               </button>
               <button
-                onPointerDown={() => {
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.throttle = 1;
                 }}
-                onPointerUp={() => {
+                onPointerUp={(e) => {
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.throttle = 0;
                 }}
-                onPointerLeave={() => {
+                onPointerCancel={() => {
                   liveTelemetry.touchInput.throttle = 0;
                 }}
-                className="h-12 px-4 rounded-xl bg-emerald-600/90 border border-emerald-400 text-xs font-black"
+                className="h-12 px-4 touch-none rounded-xl bg-emerald-600/90 border border-emerald-400 text-xs font-black"
               >
                 GAS
               </button>
               <button
-                onPointerDown={() => {
+                onPointerDown={(e) => {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.nitro = true;
                 }}
-                onPointerUp={() => {
+                onPointerUp={(e) => {
+                  try {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                   liveTelemetry.touchInput.nitro = false;
                 }}
-                onPointerLeave={() => {
+                onPointerCancel={() => {
                   liveTelemetry.touchInput.nitro = false;
                 }}
-                className="h-12 px-3 rounded-xl bg-sky-600/90 border border-sky-400 text-xs font-black"
+                className="h-12 px-3 touch-none rounded-xl bg-sky-600/90 border border-sky-400 text-xs font-black"
               >
                 NOS
               </button>
               {mode !== 'racing' && showWeapons && (
                 <button
-                  onPointerDown={() => {
+                  onPointerDown={(e) => {
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     liveTelemetry.touchInput.firing = true;
                   }}
-                  onPointerUp={() => {
+                  onPointerUp={(e) => {
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
                     liveTelemetry.touchInput.firing = false;
                   }}
-                  onPointerLeave={() => {
+                  onPointerCancel={() => {
                     liveTelemetry.touchInput.firing = false;
                   }}
-                  className="h-12 px-3 rounded-xl bg-amber-500/90 border border-amber-300 text-slate-950 text-xs font-black"
+                  className="h-12 px-3 touch-none rounded-xl bg-amber-500/90 border border-amber-300 text-slate-950 text-xs font-black"
                 >
                   FIRE
                 </button>
@@ -779,14 +879,27 @@ export function GameplayHUD() {
         </div>
 
         {/* Bottom-Right: Circular Tachometer & Digital Speedometer (1-8 RPM Arc + KMH) */}
-        <div className="flex flex-col items-end gap-1.5">
-          <div className="relative w-40 h-40 rounded-full bg-slate-900/55 backdrop-blur-md border border-slate-600/45 shadow-2xl flex items-center justify-center">
+        <div className="flex flex-col items-end gap-2">
+          <div
+            className={`relative w-40 h-40 rounded-full bg-slate-950/65 backdrop-blur-xl border shadow-2xl flex items-center justify-center transition ${
+              hudData.isNitroActive
+                ? 'border-cyan-400/70 shadow-[0_0_28px_rgba(34,211,238,0.35)]'
+                : 'border-white/15'
+            }`}
+          >
             <svg viewBox="0 0 120 120" className="w-full h-full">
+              <defs>
+                <linearGradient id="hudRpmGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="65%" stopColor="#ffffff" />
+                  <stop offset="100%" stopColor="#ef4444" />
+                </linearGradient>
+              </defs>
               {/* Background Gauge Arc Track (135 deg -> 405 deg = 270 deg sweep, r=43 -> length ~ 203) */}
               <path
                 d="M 29.6 90.4 A 43 43 0 1 1 90.4 90.4"
                 fill="none"
-                stroke="rgba(255,255,255,0.14)"
+                stroke="rgba(255,255,255,0.12)"
                 strokeWidth="7"
                 strokeLinecap="round"
               />
@@ -802,7 +915,7 @@ export function GameplayHUD() {
               <path
                 d="M 29.6 90.4 A 43 43 0 1 1 90.4 90.4"
                 fill="none"
-                stroke={isRedline ? '#ef4444' : '#ffffff'}
+                stroke={isRedline ? '#ef4444' : 'url(#hudRpmGrad)'}
                 strokeWidth="7"
                 strokeLinecap="round"
                 strokeDasharray={arcLen}
@@ -836,7 +949,7 @@ export function GameplayHUD() {
               <span className="text-[40px] font-black italic leading-none tracking-tighter text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] tabular-nums">
                 {hudData.speedKmh}
               </span>
-              <span className="text-[10px] font-black italic tracking-widest text-slate-200 -mt-0.5">
+              <span className="text-[10px] font-black italic tracking-widest text-slate-300 -mt-0.5">
                 KMH
               </span>
               <div className="mt-1 flex items-center gap-1.5">
@@ -852,34 +965,51 @@ export function GameplayHUD() {
             </div>
           </div>
 
-          {/* Compact Nitro, Health & Armor Bar Strip under Speedometer */}
-          <div className="rounded-xl bg-slate-950/80 backdrop-blur-md border border-slate-700/75 px-3 py-2 w-[212px] shadow-xl">
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase mb-1">
-              <span className="flex items-center gap-1 text-sky-400">
-                <Flame className="h-3 w-3" /> Nitro
-              </span>
-              <span className="font-mono">{hudData.nitro}%</span>
-            </div>
-            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full transition-all duration-75 ${
-                  hudData.isNitroActive ? 'bg-cyan-300 shadow-[0_0_10px_#67e8f9]' : 'bg-sky-500'
-                }`}
-                style={{ width: `${hudData.nitro}%` }}
-              />
-            </div>
-            <div className="mt-1.5 grid grid-cols-2 gap-2 text-[10px] font-semibold text-slate-300">
-              <div className="flex items-center gap-1">
-                <Heart className="h-3 w-3 text-emerald-400" />
-                <span>
-                  {health}/{maxHealth}
+          {/* Compact Nitro, Health & Armor Telemetry Pod under Speedometer */}
+          <div className="rounded-xl bg-slate-950/80 backdrop-blur-xl border border-white/12 px-3 py-2.5 w-[224px] shadow-2xl space-y-1.5">
+            <div>
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase mb-1">
+                <span className="flex items-center gap-1 text-sky-400">
+                  <Flame className="h-3 w-3" /> Nitro
                 </span>
+                <span className="font-mono text-sky-200">{hudData.nitro}%</span>
               </div>
-              <div className="flex items-center justify-end gap-1">
-                <Shield className="h-3 w-3 text-sky-400" />
-                <span>
-                  {armor}/{maxArmor}
-                </span>
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-75 ${
+                    hudData.isNitroActive
+                      ? 'bg-cyan-300 shadow-[0_0_12px_#67e8f9]'
+                      : 'bg-gradient-to-r from-sky-500 to-cyan-400'
+                  }`}
+                  style={{ width: `${hudData.nitro}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-0.5 text-[10px] font-semibold text-slate-200">
+              <div>
+                <div className="flex items-center justify-between mb-0.5">
+                  <Heart className="h-3 w-3 text-emerald-400" />
+                  <span className="font-mono">{health}</span>
+                </div>
+                <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400 transition-all"
+                    style={{ width: `${Math.max(0, Math.min(100, (health / Math.max(1, maxHealth)) * 100))}%` }}
+                  />
+                </div>
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-0.5">
+                  <Shield className="h-3 w-3 text-sky-400" />
+                  <span className="font-mono">{armor}</span>
+                </div>
+                <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-sky-400 transition-all"
+                    style={{ width: `${Math.max(0, Math.min(100, (armor / Math.max(1, maxArmor)) * 100))}%` }}
+                  />
+                </div>
               </div>
             </div>
           </div>

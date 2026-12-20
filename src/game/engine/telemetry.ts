@@ -85,7 +85,14 @@ export interface LiveTelemetry {
   lastMissileFiredAt: number;
   lastCrashAt: number;
   lastCrashIntensity: number;
+  timeScale: number;
+  crashSlowMoUntil: number;
+  crashSlowMoIntensity: number;
+  crashImpactSpeedKmh: number;
   lastStuntAt: number;
+  stuntAnimType: 'air' | 'flip' | 'donut' | 'drift' | 'ring' | 'speed' | null;
+  stuntAnimAt: number;
+  stuntCombo: number;
   activeStuntLabel: string | null;
   stuntSubLabel: string | null;
   stuntBonusPending: { label: string; reward: number } | null;
@@ -159,7 +166,14 @@ export const liveTelemetry: LiveTelemetry = {
   lastMissileFiredAt: 0,
   lastCrashAt: 0,
   lastCrashIntensity: 0,
+  timeScale: 1,
+  crashSlowMoUntil: 0,
+  crashSlowMoIntensity: 0,
+  crashImpactSpeedKmh: 0,
   lastStuntAt: 0,
+  stuntAnimType: null,
+  stuntAnimAt: 0,
+  stuntCombo: 0,
   activeStuntLabel: null,
   stuntSubLabel: null,
   stuntBonusPending: null,

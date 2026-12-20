@@ -206,7 +206,8 @@ export function solveVehicleDynamics(params: {
         forwardAccel = input.throttle * stats.acceleration * 0.58 * (1 - revRatio);
       }
     } else {
-      forwardAccel = -forwardSpeed * 0.48;
+      // Firm stationary hill-hold brake prevents gentle terrain slopes from creeping the car when throttle is released
+      forwardAccel = Math.abs(forwardSpeed) < 1.15 ? -forwardSpeed * 6.5 : -forwardSpeed * 0.55;
     }
 
     if (forwardSpeed > effectiveMaxSpeed) {
@@ -526,7 +527,7 @@ export function stepRapierVehicleBody(params: {
     (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce) * actualMass * dt;
   body.applyImpulse({ x: driveImpX, y: 0, z: driveImpZ }, true);
 
-  // Fast real-world physics speed limiter + shallow-water hydrodynamic drag
+  // Fast real-world physics speed limiter + shallow-water hydrodynamic drag + parked anti-creep
   const nextVel = body.linvel();
   const hSpeed = Math.hypot(nextVel.x, nextVel.z);
   const maxAllowedMs = (stats.topSpeedKmh / 3.6) * (simState.isNitroActive ? 1.12 : 1.0);
@@ -535,6 +536,16 @@ export function stepRapierVehicleBody(params: {
   if (hSpeed > maxAllowedMs || inShallowWater) {
     const scale = (hSpeed > maxAllowedMs ? maxAllowedMs / hSpeed : 1.0) * waterDrag;
     body.setLinvel({ x: nextVel.x * scale, y: nextVel.y, z: nextVel.z * scale }, true);
+  } else if (
+    groundedCount > 0 &&
+    !input.handbrake &&
+    Math.abs(input.throttle) <= 0.05 &&
+    Math.abs(forwardSpeed) < 0.16 &&
+    hSpeed < 0.25 &&
+    hSpeed > 0.0001
+  ) {
+    // Preserve nextVel.y (includes post-suspension impulse) while damping residual horizontal creep
+    body.setLinvel({ x: nextVel.x * 0.45, y: nextVel.y, z: nextVel.z * 0.45 }, true);
   }
 
   // Smooth steering yaw + world-space self-righting tilt damping (orientation-invariant)
