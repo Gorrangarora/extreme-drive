@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useGameStore } from '../engine/store';
@@ -81,80 +81,84 @@ export function LiveMirrorsRenderer() {
     };
   }, [resources]);
 
-  useFrame(() => {
+  const nextCapture = useRef(0);
+  useFrame(({ clock }) => {
     if (!showMirrors) return;
     const state = useGameStore.getState();
     if (state.paused || state.screen !== 'playing') return;
-
-    const px = liveTelemetry.x;
-    const py = liveTelemetry.y;
-    const pz = liveTelemetry.z;
-    const h = liveTelemetry.heading;
-
-    const fwdX = Math.sin(h);
-    const fwdZ = Math.cos(h);
-    const rightX = -fwdZ;
-    const rightZ = fwdX;
-
-    const halfL = def.dimensions.length * 0.5;
-    const halfW = def.dimensions.width * 0.5;
-    const topY = py + def.dimensions.height + 0.35;
-    const wingY = py + def.dimensions.height * 0.78;
-
-    // 1. Center Rearview Camera
-    resources.camRear.position.set(
-      px - fwdX * (halfL + 0.3),
-      topY,
-      pz - fwdZ * (halfL + 0.3)
-    );
-    resources.camRear.lookAt(
-      px - fwdX * 45,
-      py + def.dimensions.height * 0.65,
-      pz - fwdZ * 45
-    );
-
-    // 2. Left Side Mirror Camera
-    resources.camLeft.position.set(
-      px + rightX * (halfW + 0.22),
-      wingY,
-      pz + rightZ * (halfW + 0.22)
-    );
-    resources.camLeft.lookAt(
-      px - fwdX * 36 + rightX * 8.5,
-      wingY - 0.1,
-      pz - fwdZ * 36 + rightZ * 8.5
-    );
-
-    // 3. Right Side Mirror Camera
-    resources.camRight.position.set(
-      px - rightX * (halfW + 0.22),
-      wingY,
-      pz - rightZ * (halfW + 0.22)
-    );
-    resources.camRight.lookAt(
-      px - fwdX * 36 - rightX * 8.5,
-      wingY - 0.1,
-      pz - fwdZ * 36 - rightZ * 8.5
-    );
 
     const prevTarget = gl.getRenderTarget();
     const prevAutoClear = gl.autoClear;
     const prevShadowEnabled = gl.shadowMap.enabled;
 
-    gl.shadowMap.enabled = false;
-    gl.autoClear = true;
+    if (clock.elapsedTime >= nextCapture.current) {
+      nextCapture.current = clock.elapsedTime + 1 / 30 - 0.001;
+      const px = liveTelemetry.x;
+      const py = liveTelemetry.y;
+      const pz = liveTelemetry.z;
+      const h = liveTelemetry.heading;
 
-    gl.setRenderTarget(resources.rtRear);
-    gl.clear();
-    gl.render(scene, resources.camRear);
+      const fwdX = Math.sin(h);
+      const fwdZ = Math.cos(h);
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
 
-    gl.setRenderTarget(resources.rtLeft);
-    gl.clear();
-    gl.render(scene, resources.camLeft);
+      const halfL = def.dimensions.length * 0.5;
+      const halfW = def.dimensions.width * 0.5;
+      const topY = py + def.dimensions.height + 0.35;
+      const wingY = py + def.dimensions.height * 0.78;
 
-    gl.setRenderTarget(resources.rtRight);
-    gl.clear();
-    gl.render(scene, resources.camRight);
+      // 1. Center Rearview Camera
+      resources.camRear.position.set(
+        px - fwdX * (halfL + 0.3),
+        topY,
+        pz - fwdZ * (halfL + 0.3)
+      );
+      resources.camRear.lookAt(
+        px - fwdX * 45,
+        py + def.dimensions.height * 0.65,
+        pz - fwdZ * 45
+      );
+
+      // 2. Left Side Mirror Camera
+      resources.camLeft.position.set(
+        px + rightX * (halfW + 0.22),
+        wingY,
+        pz + rightZ * (halfW + 0.22)
+      );
+      resources.camLeft.lookAt(
+        px - fwdX * 36 + rightX * 8.5,
+        wingY - 0.1,
+        pz - fwdZ * 36 + rightZ * 8.5
+      );
+
+      // 3. Right Side Mirror Camera
+      resources.camRight.position.set(
+        px - rightX * (halfW + 0.22),
+        wingY,
+        pz - rightZ * (halfW + 0.22)
+      );
+      resources.camRight.lookAt(
+        px - fwdX * 36 - rightX * 8.5,
+        wingY - 0.1,
+        pz - fwdZ * 36 - rightZ * 8.5
+      );
+
+      gl.shadowMap.enabled = false;
+      gl.autoClear = true;
+
+      gl.setRenderTarget(resources.rtRear);
+      gl.clear();
+      gl.render(scene, resources.camRear);
+
+      gl.setRenderTarget(resources.rtLeft);
+      gl.clear();
+      gl.render(scene, resources.camLeft);
+
+      gl.setRenderTarget(resources.rtRight);
+      gl.clear();
+      gl.render(scene, resources.camRight);
+    }
 
     gl.setRenderTarget(null);
     gl.autoClear = false;

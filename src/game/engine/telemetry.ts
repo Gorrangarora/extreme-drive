@@ -60,6 +60,7 @@ export interface LiveTelemetry {
   rpm: number; // 800..8500
   gear: string; // 'R' | 'N' | '1'..'6'
   nitro: number; // 0..100
+  tyreContact: boolean;
   isDrifting: boolean;
   isNitroActive: boolean;
   steerAngle: number; // -1..1
@@ -137,6 +138,7 @@ const initialTelemetry = (): LiveTelemetry => ({
   rpm: 950,
   gear: 'N',
   nitro: 100,
+  tyreContact: false,
   isDrifting: false,
   isNitroActive: false,
   steerAngle: 0,

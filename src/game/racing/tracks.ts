@@ -97,7 +97,7 @@ export const RACE_TRACKS: RaceTrackDefinition[] = [
     id: 'street-midnight-bridge',
     name: 'Midnight Bridge Street Run',
     category: 'street',
-    description: 'Neon night street race crossing the Apex Suspension Bridge and riverfront highway.',
+    description: 'Race through rain across the Apex Suspension Bridge and along the riverfront highway.',
     difficulty: 'Medium',
     isCircuit: true,
     laps: 2,

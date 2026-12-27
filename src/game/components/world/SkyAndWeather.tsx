@@ -7,6 +7,23 @@ import { Environment, Lightformer, Stars } from '@react-three/drei';
 import { useGameStore, GRAPHICS_PRESETS } from '../../engine/store';
 import { liveTelemetry } from '../../engine/telemetry';
 
+// A seamless noise field. Hardware filtering blends the cloud layers at the horizon.
+function cloudNoise() {
+  let seed = 41;
+  const bytes = new Uint8Array(128 * 128);
+  for (let i = 0; i < bytes.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    bytes[i] = seed >>> 24;
+  }
+  const noise = new THREE.DataTexture(bytes, 128, 128, THREE.RedFormat);
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
+  noise.generateMipmaps = true;
+  noise.minFilter = THREE.LinearMipmapLinearFilter;
+  noise.magFilter = THREE.LinearFilter;
+  noise.needsUpdate = true;
+  return noise;
+}
+
 export function SkyAndWeather() {
   const timeOfDayStore = useGameStore((s) => s.timeOfDay);
   const autoDayNight = useGameStore((s) => s.autoDayNight && s.mode === 'open_world');
@@ -18,7 +35,9 @@ export function SkyAndWeather() {
   const dirLightRef = useRef<THREE.DirectionalLight>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight>(null);
   const particlesRef = useRef<THREE.Points>(null);
-  const cloudsGroupRef = useRef<THREE.Group>(null);
+  const rainRef = useRef<THREE.LineSegments>(null);
+  const noise = useMemo(() => cloudNoise(), []);
+  useEffect(() => () => noise.dispose(), [noise]);
   const skyDomeRef = useRef<THREE.Mesh>(null);
   const skyDomeMatRef = useRef<THREE.ShaderMaterial>(null);
   const localTimeRef = useRef(timeOfDayStore);
@@ -34,6 +53,10 @@ export function SkyAndWeather() {
   const skyShaderArgs = useMemo(
     () => ({
       uniforms: {
+        uClouds: { value: noise },
+        uTime: { value: 0 },
+        uCover: { value: 0 },
+        uDay: { value: 1 },
         uTopColor: { value: new THREE.Color('#0ea5e9') },
         uHorizonColor: { value: new THREE.Color('#bae6fd') },
         uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
@@ -48,6 +71,10 @@ export function SkyAndWeather() {
         }
       `,
       fragmentShader: `
+        uniform sampler2D uClouds;
+        uniform float uTime;
+        uniform float uCover;
+        uniform float uDay;
         uniform vec3 uTopColor;
         uniform vec3 uHorizonColor;
         uniform vec3 uSunDir;
@@ -57,35 +84,37 @@ export function SkyAndWeather() {
           vec3 dir = normalize(vWorldPos - cameraPosition);
           float h = clamp(dir.y * 1.4, 0.0, 1.0);
           vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.65));
-          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-          col += uSunColor * pow(sunDot, 220.0) * 1.3;
-          col += uSunColor * pow(sunDot, 16.0) * 0.25;
+          vec2 uv = dir.xz / max(dir.y + 0.085, 0.06) * vec2(0.023, 0.041);
+          uv += vec2(uTime * 0.00055, 0.);
+          float field = texture2D(uClouds, uv).r * 0.52
+                      + texture2D(uClouds, uv * 2.13).r * 0.27
+                      + texture2D(uClouds, uv * 5.31).r * 0.14
+                      + texture2D(uClouds, uv * 13.27).r * 0.07;
+          float density = smoothstep(0.49, 0.72, field + uCover * 0.29);
+          float cloud = density * smoothstep(0., 0.19, dir.y);
+          float sunDot = clamp(dot(dir, uSunDir), 0., 1.);
+          float direct = (1. - uCover) * smoothstep(0.21, 0.38, uDay);
+          vec3 shade = mix(uHorizonColor, uSunColor * uDay, 0.28);
+          shade *= mix(1.28, 0.51, field) * (1. - 0.36 * uCover);
+          shade += uSunColor * direct * pow(sunDot, 14.) * (1. - density);
+          col = mix(col, shade, cloud);
+          float glow = pow(sunDot, 28.) * 0.26 + pow(sunDot, 480.) * 0.76;
+          col += uSunColor * direct * (1. - cloud * 0.9) * (glow + 3. * smoothstep(0.99987, 0.99995, sunDot));
           gl_FragColor = vec4(col, 1.0);
         }
       `,
       side: THREE.BackSide,
       depthWrite: false,
     }),
-    []
+    [noise]
   );
 
-  // Cloud cluster transforms
-  const cloudClusters = useMemo(() => {
-    const arr: Array<{ x: number; y: number; z: number; sx: number; sz: number }> = [];
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      const r = 380 + (i % 4) * 260;
-      arr.push({
-        x: Math.cos(a) * r,
-        y: 185 + (i % 5) * 28,
-        z: Math.sin(a) * r,
-        sx: 75 + (i % 3) * 45,
-        sz: 42 + (i % 4) * 24,
-      });
-    }
-    return arr;
-  }, []);
-
+  const palette = useMemo(() => ({
+    zenith: new THREE.Color('#477ba2'), horizon: new THREE.Color('#d6e3e9'),
+    sunset: new THREE.Color('#ffb573'), dusk: new THREE.Color('#5e5777'),
+    storm: new THREE.Color('#63778a'), overcast: new THREE.Color('#acbac5'),
+    gold: new THREE.Color('#ffac63'),
+  }), []);
   const topColTmp = useRef(new THREE.Color());
   const horColTmp = useRef(new THREE.Color());
   const sunColTmp = useRef(new THREE.Color());
@@ -117,26 +146,25 @@ export function SkyAndWeather() {
       }
     }
 
-    // Vibrant azure daylight sky -> warm golden sunset -> deep starlit twilight
-    topColTmp.current.set('#070d1f').lerp(new THREE.Color('#0284c7'), daylight);
-    horColTmp.current.set('#1e293b').lerp(new THREE.Color('#bae6fd'), daylight);
-    if (sunsetFactor > 0.05) {
-      horColTmp.current.lerp(new THREE.Color('#fb923c'), sunsetFactor * 0.78);
-      topColTmp.current.lerp(new THREE.Color('#9a3412'), sunsetFactor * 0.36);
+    const cover = weather === 'rain' ? 1 : weather === 'clear' ? 0 : 0.74;
+    topColTmp.current.set('#070d1f').lerp(palette.zenith, daylight);
+    horColTmp.current.set('#1e293b').lerp(palette.horizon, daylight);
+    horColTmp.current.lerp(palette.sunset, sunsetFactor * 0.85 * (1 - cover));
+    topColTmp.current.lerp(palette.dusk, sunsetFactor * 0.45 * (1 - cover));
+    if (cover > 0) {
+      topColTmp.current.lerp(sunColTmp.current.set('#101b2d').lerp(palette.storm, daylight), cover);
+      horColTmp.current.lerp(sunColTmp.current.set('#394860').lerp(palette.overcast, daylight), cover);
     }
-    if (weather === 'fog' || weather === 'rain') {
-      topColTmp.current.lerp(new THREE.Color('#475569'), 0.55);
-      horColTmp.current.lerp(new THREE.Color('#94a3b8'), 0.6);
-    }
-    sunColTmp.current
-      .set('#fffcf5')
-      .lerp(new THREE.Color('#f97316'), sunsetFactor * 0.85);
-    if (isNight) sunColTmp.current.set('#93c5fd');
+    sunColTmp.current.set('#fffcf5').lerp(palette.gold, sunsetFactor);
+    if (isNight) sunColTmp.current.set('#a9c9f5');
 
     if (skyDomeRef.current) {
       skyDomeRef.current.position.set(liveTelemetry.x, 0, liveTelemetry.z);
     }
     if (skyDomeMatRef.current) {
+      skyDomeMatRef.current.uniforms.uTime.value += dt;
+      skyDomeMatRef.current.uniforms.uCover.value = cover;
+      skyDomeMatRef.current.uniforms.uDay.value = daylight;
       skyDomeMatRef.current.uniforms.uTopColor.value.copy(topColTmp.current);
       skyDomeMatRef.current.uniforms.uHorizonColor.value.copy(horColTmp.current);
       skyDomeMatRef.current.uniforms.uSunColor.value.copy(sunColTmp.current);
@@ -166,45 +194,41 @@ export function SkyAndWeather() {
       dirLightRef.current.target.position.set(liveTelemetry.x, liveTelemetry.y, liveTelemetry.z);
       dirLightRef.current.target.updateMatrixWorld();
       dirLightRef.current.color.copy(sunColTmp.current);
-      dirLightRef.current.intensity = THREE.MathUtils.lerp(0.65, 2.9, daylight);
+      dirLightRef.current.intensity = THREE.MathUtils.lerp(0.65, 2.9, daylight) * (1 - cover * 0.62);
     }
 
     if (hemiLightRef.current) {
-      hemiLightRef.current.intensity = THREE.MathUtils.lerp(0.48, 1.15, daylight);
+      hemiLightRef.current.intensity = THREE.MathUtils.lerp(0.56, 1.15, daylight) + cover * 0.32;
     }
 
-    // Drift moving clouds around player
-    if (cloudsGroupRef.current) {
-      cloudsGroupRef.current.position.set(liveTelemetry.x, 0, liveTelemetry.z);
-      cloudsGroupRef.current.rotation.y += dt * 0.008;
-    }
-
-    // Animate weather particles (rain / snow) around player
-    if (
-      particlesRef.current &&
-      (weather === 'rain' || weather === 'snow' || liveTelemetry.biome === 'snow')
-    ) {
-      const isSnow = weather === 'snow' || (weather !== 'rain' && liveTelemetry.biome === 'snow');
-      const posAttr = particlesRef.current.geometry.attributes.position as THREE.BufferAttribute;
+    const particles = rainRef.current ?? particlesRef.current;
+    if (particles && dt > 0) {
+      const isSnow = !rainRef.current;
+      const posAttr = particles.geometry.attributes.position as THREE.BufferAttribute;
       const arr = posAttr.array as Float32Array;
       const fallSpeed = isSnow ? 9.5 : 52;
       const driftX = isSnow ? Math.sin(state.clock.elapsedTime * 1.1) * 3.5 : -7;
-      const box = 105;
+      const box = isSnow ? 45 : 29;
       const px = liveTelemetry.x;
       const py = liveTelemetry.y;
       const pz = liveTelemetry.z;
 
-      for (let i = 0; i < arr.length; i += 3) {
+      for (let i = 0; i < arr.length; i += isSnow ? 3 : 6) {
         arr[i] += driftX * dt;
         arr[i + 1] -= fallSpeed * dt;
         if (
-          arr[i + 1] < py - 10 ||
+          arr[i + 1] < py - 2 || arr[i + 1] > py + 30 ||
           Math.abs(arr[i] - px) > box ||
           Math.abs(arr[i + 2] - pz) > box
         ) {
           arr[i] = px + (Math.random() - 0.5) * box * 2;
-          arr[i + 1] = py + 14 + Math.random() * 44;
+          arr[i + 1] = py + (arr[i + 1] < py - 2 && arr[i + 1] > py - 6 ? 20 : 0) + Math.random() * 9;
           arr[i + 2] = pz + (Math.random() - 0.5) * box * 2;
+        }
+        if (!isSnow) {
+          arr[i + 3] = arr[i] + 0.09;
+          arr[i + 4] = arr[i + 1] + 0.67;
+          arr[i + 5] = arr[i + 2];
         }
       }
       posAttr.needsUpdate = true;
@@ -213,14 +237,16 @@ export function SkyAndWeather() {
 
   const particleCount = Math.round(1100 * preset.particleScale);
   const particlePositions = useMemo(() => {
-    const arr = new Float32Array(particleCount * 3);
-    for (let i = 0; i < particleCount; i++) {
-      arr[i * 3] = (Math.random() - 0.5) * 200;
-      arr[i * 3 + 1] = Math.random() * 50;
-      arr[i * 3 + 2] = (Math.random() - 0.5) * 200;
+    const stride = weather === 'rain' ? 6 : 3;
+    const arr = new Float32Array(particleCount * stride);
+    for (let i = 0; i < arr.length; i += stride) {
+      arr[i] = liveTelemetry.x + (Math.random() - 0.5) * 56;
+      arr[i + 1] = liveTelemetry.y + Math.random() * 28;
+      arr[i + 2] = liveTelemetry.z + (Math.random() - 0.5) * 56;
+      if (stride === 6) arr.copyWithin(i + 3, i, i + 3);
     }
     return arr;
-  }, [particleCount]);
+  }, [particleCount, weather]);
 
   const showWeatherParticles =
     weather === 'rain' || weather === 'snow' || liveTelemetry.biome === 'snow';
@@ -280,38 +306,6 @@ export function SkyAndWeather() {
         <shaderMaterial ref={skyDomeMatRef} args={[skyShaderArgs]} />
       </mesh>
 
-      {/* Moving Multi-Puff Stylized Clouds */}
-      <group ref={cloudsGroupRef}>
-        {/* All cloud puffs in one draw call */}
-        <instancedMesh
-          args={[undefined, undefined, cloudClusters.length * 3]}
-          frustumCulled={false}
-          ref={(mesh) => {
-            if (!mesh) return;
-            const o = new THREE.Object3D();
-            cloudClusters.forEach((c, i) => {
-              [[0, 0, 0, 0.52, 16, 0.65], [0.34, -3, 0.14, 0.38, 13, 0.5], [-0.32, -2, -0.1, 0.34, 12, 0.48]]
-                .forEach(([ox, oy, oz, sx, sy, sz], k) => {
-                  o.position.set(c.x + c.sx * ox, c.y + oy, c.z + c.sz * oz);
-                  o.scale.set(c.sx * sx, sy, c.sz * sz);
-                  o.updateMatrix();
-                  mesh.setMatrixAt(i * 3 + k, o.matrix);
-                });
-            });
-            mesh.instanceMatrix.needsUpdate = true;
-          }}
-        >
-          <dodecahedronGeometry args={[1, 1]} />
-          <meshStandardMaterial
-            color={weather === 'rain' ? '#94a3b8' : '#ffffff'}
-            roughness={0.92}
-            transparent
-            opacity={weather === 'rain' ? 0.78 : 0.68}
-            depthWrite={false}
-          />
-        </instancedMesh>
-      </group>
-
       <hemisphereLight ref={hemiLightRef} args={['#bae6fd', '#334155', 0.85]} />
 
       <directionalLight
@@ -330,20 +324,28 @@ export function SkyAndWeather() {
         shadow-bias={-0.0005}
       />
 
-      {isNightStatic && (
+      {isNightStatic && weather === 'clear' && (
         <Stars radius={900} depth={80} count={1800} factor={4} saturation={0.3} fade speed={0.4} />
       )}
 
-      {showWeatherParticles && (
+      {weather === 'rain' && (
+        <lineSegments ref={rainRef} frustumCulled={false}>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" args={[particlePositions, 3]} />
+          </bufferGeometry>
+          <lineBasicMaterial color="#ccd8e3" transparent opacity={0.23} depthWrite={false} />
+        </lineSegments>
+      )}
+      {showWeatherParticles && isSnow && (
         <points ref={particlesRef} frustumCulled={false}>
           <bufferGeometry>
             <bufferAttribute attach="attributes-position" args={[particlePositions, 3]} />
           </bufferGeometry>
           <pointsMaterial
-            color={isSnow ? '#f8fafc' : '#93c5fd'}
-            size={isSnow ? 0.65 : 0.45}
+            color="#f8fafc"
+            size={0.32}
             transparent
-            opacity={isSnow ? 0.88 : 0.65}
+            opacity={0.8}
             depthWrite={false}
           />
         </points>

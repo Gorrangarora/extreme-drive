@@ -140,6 +140,13 @@ export interface VehiclePhysicsStepOutput {
   wheelSpinDelta: number;
 }
 
+/** Slow turn-in at speed, while retaining fast countersteer and self-centering. */
+export function smoothSteering(current: number, target: number, speed: number, dt: number) {
+  const releasing = Math.abs(target) < Math.abs(current) || target * current < 0;
+  const rate = releasing ? 24 : 19 - 10 * clamp(Math.abs(speed) / 55, 0, 1);
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
 /**
  * Fixed-step vehicle dynamics solver with slip-angle lateral tire curve,
  * load-transfer cornering, gear-weighted torque, and speed-sensitive steering.
@@ -174,8 +181,9 @@ export function solveVehicleDynamics(params: {
   const topSpeedMs = stats.topSpeedKmh / 3.6;
   const hardCeilingMs = 285 / 3.6;
   const baseGrip = getSurfaceGripMultiplier(surface, stats.offroadGrip);
-  const weatherGrip = isRaining && (surface === 'asphalt' || surface === 'concrete') ? 0.8 : 1.0;
+  const weatherGrip = isRaining && (surface === 'asphalt' || surface === 'concrete' || surface === 'wood') ? 0.8 : 1.0;
   const gripMult = baseGrip * weatherGrip;
+  const braking = stats.braking * Math.min(1, gripMult);
 
   const canUseNitro = input.nitro && nitroAmount > 0.5 && input.throttle > 0.1;
   let nextNitro = nitroAmount;
@@ -203,11 +211,10 @@ export function solveVehicleDynamics(params: {
 
   if (grounded) {
     if (input.handbrake) {
-      const brakeSign = forwardSpeed > 0.4 ? -1 : forwardSpeed < -0.4 ? 1 : 0;
-      forwardAccel = brakeSign * stats.braking * 0.72;
+      forwardAccel = -Math.sign(forwardSpeed) * Math.min(braking * 0.72, Math.abs(forwardSpeed) / Math.max(dt, 1e-6));
     } else if (input.throttle > 0.05) {
       if (forwardSpeed < -1.0) {
-        forwardAccel = stats.braking * 1.2;
+        forwardAccel = braking * 1.2 * input.throttle;
       } else {
         const speedRatio = clamp(forwardSpeed / effectiveMaxSpeed, 0, 1.1);
         const torqueCurve = Math.max(0.08, 1 - Math.pow(speedRatio, 1.85));
@@ -221,10 +228,10 @@ export function solveVehicleDynamics(params: {
       }
     } else if (input.throttle < -0.05) {
       if (forwardSpeed > 1.2) {
-        forwardAccel = -stats.braking * Math.abs(input.throttle);
+        forwardAccel = -braking * Math.abs(input.throttle);
       } else {
         const revRatio = clamp(Math.abs(forwardSpeed) / 24, 0, 1);
-        forwardAccel = input.throttle * stats.acceleration * 0.58 * (1 - revRatio);
+        forwardAccel = input.throttle * stats.acceleration * 0.58 * (1 - revRatio) * Math.min(1, gripMult);
       }
     } else {
       forwardAccel = Math.abs(forwardSpeed) < 1.15 ? -forwardSpeed * 6.5 : -forwardSpeed * 0.55;
@@ -255,7 +262,7 @@ export function solveVehicleDynamics(params: {
 
   const lowSpeedCurve = clamp(absFwd / 5.5, 0, 1);
   const highSpeedDamp = 1 - clamp(Math.pow(absFwd / (topSpeedMs * 1.28), 1.25), 0, 0.56);
-  const trailBrakeBoost = input.throttle < -0.1 && absFwd > 8 ? 1.12 : 1.0;
+  const trailBrakeBoost = input.throttle < -0.1 && forwardSpeed > 8 ? 1.12 : 1.0;
   const reverseSign = forwardSpeed >= -0.3 ? 1 : -1;
   const driftTurnBoost = input.handbrake ? 1.38 : 1.0;
   const yawRate = grounded

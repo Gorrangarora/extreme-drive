@@ -8,8 +8,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 if (typeof globalThis.FileReader === 'undefined') {
   globalThis.FileReader = class {
@@ -142,6 +143,13 @@ function buildSculptedBody({
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setIndex(indices);
+  if (rows > 12) {
+    const uv = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      uv.push(positions[i] * .5 + positions[i+1] * .25, positions[i+2] * .4);
+    }
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  }
   geo.computeVertexNormals();
   return geo;
 }
@@ -191,7 +199,21 @@ function mirrorX(geo) {
       idx.setX(i + 2, b);
     }
   }
-  g.computeVertexNormals();
+  else {
+    // Rounded boxes and extrusions have unindexed triangles. Reverse their
+    // winding together with UVs, then reflect the original smooth normals.
+    for (const attr of Object.values(g.attributes)) {
+      for (let i = 0; i < attr.count; i += 3) {
+        for (let k = 0; k < attr.itemSize; k++) {
+          const a = (i + 1) * attr.itemSize + k;
+          const b = a + attr.itemSize;
+          [attr.array[a], attr.array[b]] = [attr.array[b], attr.array[a]];
+        }
+      }
+    }
+  }
+  const normal = g.attributes.normal;
+  for (let i = 0; i < normal.count; i++) normal.setX(i, -normal.getX(i));
   return g;
 }
 
@@ -321,8 +343,9 @@ class CarBuilder {
           g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
         }
       }
-      const merged = mergeGeometries(normalized, false);
-      merged.computeVertexNormals();
+      const triangles = mergeGeometries(normalized, false);
+      const merged = this.name === 'valkyrie' ? mergeVertices(triangles, 1e-6) : triangles;
+      if (merged === triangles) merged.computeVertexNormals();
       const mesh = new THREE.Mesh(merged, this.mats[key] ?? this.mats.black);
       mesh.name = `Body_${key}`;
       scene.add(mesh);
@@ -344,8 +367,9 @@ class CarBuilder {
             g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2));
           }
         }
-        const merged = mergeGeometries(normalized, false);
-        merged.computeVertexNormals();
+        const triangles = mergeGeometries(normalized, false);
+        const merged = this.name === 'valkyrie' ? mergeVertices(triangles, 1e-6) : triangles;
+        if (merged === triangles) merged.computeVertexNormals();
         const mesh = new THREE.Mesh(merged, this.mats[key] ?? this.mats.black);
         mesh.name = `${w.nodeName}_${key}`;
         group.add(mesh);
@@ -361,6 +385,36 @@ class CarBuilder {
 // ============================================================================
 // 1. VALKYRIE HYPER-GT (Mid-Engine Le Mans Hypercar)
 // ============================================================================
+// Interpolate the body sections with slope limits so the nose and tail stay
+// inside the authored dimensions and the cockpit flows through its apex.
+function loftSections(points, steps) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    const span = b.z - a.z;
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps;
+      const sample = { z: a.z + t * span };
+      for (const key of ['yBot', 'yTop', 'hw', 'crown', 'tumble', 'power']) {
+        const slope = (p, q) => (q[key] - p[key]) / (q.z - p.z);
+        const limit = (l, r) => l * r <= 0 ? 0 : 2 * l * r / (l + r);
+        const m = slope(a, b);
+        const left = i ? limit(slope(points[i-1], a), m) : m;
+        const right = points[i+2] ? limit(m, slope(b, points[i+2])) : m;
+        sample[key] = THREE.MathUtils.lerp(a[key], b[key], t*t*(3-2*t))
+          + span*t*(1-t)*((1-t)*left-t*right);
+      }
+      out.push(sample);
+    }
+  }
+  return [...out, points.at(-1)];
+}
+
+function fairing(w, h, d, x, y, z, pitch = 0, yaw = 0, roll = 0) {
+  const geo = new RoundedBoxGeometry(w, h, d, 1, Math.min(w,h,d) * .36);
+  return geo.rotateX(pitch).rotateY(yaw).rotateZ(roll).translate(x,y,z);
+}
+
 function buildValkyrie(paint, accent) {
   const m = new CarBuilder('valkyrie', makeBaseMats(paint, accent));
   const fz = 1.40, rz = -1.38, r = 0.35, tw = 0.30, tx = 0.87;
@@ -372,73 +426,90 @@ function buildValkyrie(paint, accent) {
   // Sculpted low-slung hypercar hull
   const body = buildSculptedBody({
     arches,
-    radialSegs: 40,
-    stations: [
+    radialSegs: 56,
+    stations: loftSections([
       { z: -2.36, yBot: 0.24, yTop: 0.72, hw: 0.92, crown: 0.03, tumble: 0.08, power: 3.4 },
       { z: -2.10, yBot: 0.14, yTop: 0.84, hw: 1.02, crown: 0.05, tumble: 0.14, power: 3.2 },
       { z: -1.38, yBot: 0.12, yTop: 0.88, hw: 1.04, crown: 0.06, tumble: 0.16, power: 3.0 },
       { z: -0.45, yBot: 0.12, yTop: 0.84, hw: 0.98, crown: 0.05, tumble: 0.18, power: 3.0 },
       { z: 0.55, yBot: 0.12, yTop: 0.78, hw: 0.96, crown: 0.05, tumble: 0.18, power: 3.0 },
-      { z: 1.40, yBot: 0.12, yTop: 0.72, hw: 1.00, crown: 0.04, tumble: 0.18, power: 3.0 },
+      { z: 1.40, yBot: 0.12, yTop: 0.81, hw: 1.02, crown: 0.04, tumble: 0.18, power: 3.0 },
       { z: 2.02, yBot: 0.14, yTop: 0.56, hw: 0.92, crown: 0.03, tumble: 0.22, power: 2.8 },
       { z: 2.38, yBot: 0.18, yTop: 0.42, hw: 0.80, crown: 0.02, tumble: 0.25, power: 2.6 },
-    ],
+    ], 5),
   });
   m.add('paint', body);
 
   // Teardrop glass cockpit canopy + roof carbon intake
   const canopy = buildSculptedBody({
-    radialSegs: 32,
-    stations: [
+    radialSegs: 48,
+    stations: loftSections([
       { z: -1.15, yBot: 0.76, yTop: 0.84, hw: 0.62, crown: 0.04, tumble: 0.22, power: 2.6 },
       { z: -0.55, yBot: 0.76, yTop: 1.14, hw: 0.66, crown: 0.06, tumble: 0.24, power: 2.6 },
       { z: 0.15, yBot: 0.76, yTop: 1.16, hw: 0.66, crown: 0.06, tumble: 0.24, power: 2.6 },
       { z: 1.08, yBot: 0.66, yTop: 0.76, hw: 0.72, crown: 0.03, tumble: 0.22, power: 2.6 },
-    ],
+    ], 5),
   });
   m.add('glass', canopy);
-  m.add('paint', makeBox(0.96, 0.05, 0.82, 0, 1.17, -0.22));
+  m.add('paint', fairing(.9, .064, .73, 0, 1.193, -.18));
+  // Curved windscreen rails and rear buttresses tie the glass to the fenders.
+  for (const profile of [
+    [[.42,1.19,.14],[.49,1.09,.49],[.57,.93,.79],[.64,.77,1.04]],
+    [[.42,1.18,-.49],[.56,1.12,-.65],[.71,.97,-.91],[.84,.82,-1.36]],
+  ]) {
+    const curve = new THREE.CatmullRomCurve3(profile.map(p=>new THREE.Vector3(...p)));
+    m.add('paint', new THREE.TubeGeometry(curve, 14, .034, 8, false), true);
+  }
   // Roof snorkel scoop + dorsal fin
-  m.add('black', makeBox(0.22, 0.12, 0.62, 0, 1.24, -0.52));
-  m.add('paint2', makeBox(0.035, 0.20, 0.88, 0, 1.16, -1.25, 0.12, 0, 0));
+  m.add('black', fairing(0.22, 0.12, 0.62, 0, 1.24, -0.52));
+  m.add('paint2', fairing(.054,.115,1.12,0,1.053,-1.18,-.33));
+  for (let i=0;i<5;i++) m.add('black',fairing(.33,.024,.055,.32,.946-i*.007,-1.27-i*.108,.23),true);
 
   // Front carbon splitter + aero canards
-  m.add('black', makeBox(1.88, 0.04, 0.34, 0, 0.14, 2.28));
-  m.add('paint2', makeBox(1.76, 0.016, 0.05, 0, 0.155, 2.43));
-  m.add('black', makeBox(0.05, 0.16, 0.26, 0.94, 0.20, 2.22), true);
+  m.add('black', fairing(1.88, 0.04, 0.34, 0, 0.14, 2.28));
+  m.add('paint2', fairing(1.76, 0.016, 0.05, 0, 0.155, 2.43));
+  m.add('black', fairing(0.05, 0.16, 0.26, 0.94, 0.20, 2.22), true);
 
   // Side sculpted Venturi skirts & intakes
-  m.add('black', makeBox(0.14, 0.07, 2.0, 0.96, 0.16, 0.0), true);
-  m.add('black', makeBox(0.14, 0.32, 0.72, 0.96, 0.50, -0.78, 0, 0.14, 0), true);
-  m.add('paint2', makeBox(0.04, 0.04, 1.65, 0.99, 0.20, 0.05), true);
+  m.add('black', fairing(0.14, 0.07, 2.0, 0.96, 0.16, 0.0), true);
+  m.add('black',fairing(.115,.28,.62,.957,.472,-.752,0,-.09),true);
+  for (let i=0;i<3;i++) m.add('paint2',fairing(.035,.022,.48,1.008,.38+i*.074,-.75,.11,-.09),true);
+  m.add('paint2', fairing(0.04, 0.04, 1.65, 0.99, 0.20, 0.05), true);
 
   // Fender arch flares
   m.add('paint', buildFenderArchFlare(fz, r, r + 0.05, r + 0.12, 0.88, 1.03), true);
   m.add('paint', buildFenderArchFlare(rz, r, r + 0.05, r + 0.13, 0.90, 1.06), true);
 
   // Aggressive cyber-blade LED headlights
-  m.add('black', makeBox(0.42, 0.10, 0.22, 0.62, 0.48, 2.10, 0.2, 0, 0), true);
-  m.add('head', makeBox(0.36, 0.032, 0.26, 0.62, 0.49, 2.14, 0.22, 0, 0), true);
-  m.add('head', makeBox(0.032, 0.11, 0.16, 0.78, 0.44, 2.19), true);
+  m.add('black', fairing(0.42, 0.10, 0.22, 0.62, 0.48, 2.10, 0.2, 0, 0), true);
+  m.add('head', fairing(0.36, 0.032, 0.26, 0.62, 0.49, 2.14, 0.22, 0, 0), true);
+  m.add('head', fairing(0.032, 0.11, 0.16, 0.78, 0.44, 2.19), true);
 
   // Full-width horizon LED taillight bar + lower diffuser + quad exhausts
-  m.add('tail', makeBox(1.74, 0.048, 0.06, 0, 0.68, -2.35));
-  m.add('black', makeBox(1.72, 0.16, 0.30, 0, 0.21, -2.28));
+  m.add('black',fairing(1.78,.16,.082,0,.62,-2.355));
+  m.add('tail',fairing(1.72,.026,.032,0,.664,-2.395));
+  for(let i=0;i<7;i++) m.add('tail',fairing(.045,.048,.028,.535+i*.051,.596,-2.399,0,0,-.24),true);
+  m.add('black',fairing(1.42,.18,.04,0,.425,-2.36));
+  for(let i=0;i<5;i++) m.add('paint2',fairing(.015,.115,.027,.34+i*.07,.425,-2.386,0,0,-.25),true);
+  m.add('black', fairing(1.72, 0.16, 0.30, 0, 0.21, -2.28));
   for (const fx of [-0.62, -0.32, 0, 0.32, 0.62]) {
-    m.add('black', makeBox(0.04, 0.18, 0.26, fx, 0.20, -2.30));
+    m.add('black', fairing(0.04, 0.18, 0.26, fx, 0.20, -2.30));
   }
   for (const ex of [-0.22, -0.09, 0.09, 0.22]) {
-    m.add('chrome', makeCyl(0.042, 0.042, 0.18, 16, 'z', ex, 0.44, -2.38));
+    m.add('chrome', makeCyl(.052,.052,.13,20,'z',ex,.44,-2.36));
+    m.add('black', makeCyl(.043,.043,.012,20,'z',ex,.44,-2.426));
   }
 
   // Swan-neck carbon rear wing
-  m.add('black', makeBox(1.86, 0.045, 0.32, 0, 1.12, -2.14, -0.08, 0, 0));
-  m.add('paint2', makeBox(0.03, 0.18, 0.36, 0.94, 1.12, -2.14), true);
-  m.add('black', makeBox(0.04, 0.32, 0.18, 0.42, 0.95, -2.06, 0.25, 0, 0), true);
+  m.add('black', fairing(1.86, 0.045, 0.32, 0, 1.12, -2.14, -0.08, 0, 0));
+  m.add('paint2', fairing(0.03, 0.18, 0.36, 0.94, 1.12, -2.14), true);
+  m.add('black', fairing(0.04, 0.32, 0.18, 0.42, 0.95, -2.06, 0.25, 0, 0), true);
 
   // Side mirrors & center racing stripe
-  m.add('black', makeBox(0.18, 0.07, 0.14, 0.88, 0.82, 0.72), true);
-  m.add('paint2', makeBox(0.28, 0.015, 1.35, 0, 0.62, 1.48, 0.16, 0, 0));
+  m.add('black',makeTube([.74,.74,.7],[1,.855,.69],.02),true);
+  m.add('paint',fairing(.21,.083,.14,1.013,.86,.695,0,-.2),true);
+  m.add('chrome',fairing(.155,.05,.01,1.024,.86,.625,0,-.2),true);
+  m.add('paint2', fairing(0.28, 0.015, 1.35, 0, 0.62, 1.48, 0.16, 0, 0));
 
   buildInterior(m, { dashZ: 0.72, dashY: 0.76, seatZ: -0.18, seatY: 0.42, trackX: 0.56, steerZ: 0.48, steerY: 0.82 });
 
@@ -694,6 +765,7 @@ const TARGETS = [
 
 const exporter = new GLTFExporter();
 for (const [name, fn] of TARGETS) {
+  if (process.argv[2] && !name.startsWith(process.argv[2])) continue;
   const builder = fn();
   const scene = builder.toScene();
   await new Promise((resolve, reject) => {

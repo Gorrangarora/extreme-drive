@@ -347,7 +347,9 @@ export function SettingsPanel({ onBack }: { onBack?: () => void }) {
   const steeringSensitivity = useGameStore((s) => s.steeringSensitivity);
   const setSteeringSensitivity = useGameStore((s) => s.setSteeringSensitivity);
   const autoDayNight = useGameStore((s) => s.autoDayNight);
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
   const setAutoDayNight = useGameStore((s) => s.setAutoDayNight);
+  const setReducedMotion = useGameStore((s) => s.setReducedMotion);
   const keybinds = useGameStore((s) => s.keybinds);
   const setKeybind = useGameStore((s) => s.setKeybind);
   const resetKeybinds = useGameStore((s) => s.resetKeybinds);
@@ -469,6 +471,14 @@ export function SettingsPanel({ onBack }: { onBack?: () => void }) {
                 The game can reduce detail during a drive to keep the frame rate steady. Your preset
                 returns on the next drive.
               </p>
+              <label className="tool-line">
+                Reduce camera motion and speed blur
+                <input
+                  type="checkbox"
+                  checked={reducedMotion}
+                  onChange={(e) => setReducedMotion(e.target.checked)}
+                />
+              </label>
               <label className="tool-line">
                 Day and night cycle in Free Drive
                 <input

@@ -9,7 +9,7 @@ export function RoadScenery() {
   const posts = useMemo(() => {
     const out: THREE.Vector3[] = [];
     for (const seg of ROAD_NETWORK) {
-      if (seg.elevated || seg.kind !== 'highway') continue;
+      if (seg.elevated || (seg.kind !== 'highway' && seg.kind !== 'drag')) continue;
       for (let i = 0; i < seg.points.length - 1; i++) {
         const a = seg.points[i];
         const b = seg.points[i + 1];
@@ -17,7 +17,7 @@ export function RoadScenery() {
         if (len < 1) continue;
         const nx = -(b.z - a.z) / len;
         const nz = (b.x - a.x) / len;
-        for (let d = 0; d < len; d += 30) {
+        for (let d = 0; d < len; d += seg.kind === 'drag' ? 20 : 30) {
           for (const side of [-1, 1]) {
             const off = side * (seg.width / 2 + 1.2);
             const x = a.x + ((b.x - a.x) * d) / len + nx * off;

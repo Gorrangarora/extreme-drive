@@ -17,6 +17,7 @@ import { liveTelemetry } from '../engine/telemetry';
 import { audioEngine } from '../engine/audio';
 import {
   computeTransmission,
+  smoothSteering,
   enforceVehiclePostStepGroundGuard,
   stepRapierVehicleBody,
   type RapierCarSimState,
@@ -151,6 +152,7 @@ export function PlayerCar({
     nitro: false,
   });
 
+  const lastFollowPos = useRef(new THREE.Vector3());
   const camPosRef = useRef(
     new THREE.Vector3(
       spawnPosition[0] - Math.sin(spawnHeading) * 8,
@@ -249,6 +251,7 @@ export function PlayerCar({
     simStateRef.current.wasGrounded = [false, false, false, false];
     simStateRef.current.forwardSpeed = 0;
 
+    lastFollowPos.current.set(0, 0, 0);
     camPosRef.current.set(
       spawnPosition[0] - Math.sin(spawnHeading) * 8.2,
       spawnPosition[1] + 3.0,
@@ -516,8 +519,9 @@ export function PlayerCar({
               : (keys[kb.steerLeft] || keys['ArrowLeft'] ? 1 : 0) -
                 (keys[kb.steerRight] || keys['ArrowRight'] ? 1 : 0);
 
-    const steerLerp = remoteActive || touch.steer !== 0 ? 0.38 : 0.26;
-    steerAngleRef.current = THREE.MathUtils.lerp(steerAngleRef.current, rawSteer, steerLerp);
+    steerAngleRef.current = smoothSteering(
+      steerAngleRef.current, rawSteer, simStateRef.current.forwardSpeed, FIXED_DT
+    );
 
     const input: VehicleInputState = {
       throttle: rawThrottle,
@@ -600,7 +604,8 @@ export function PlayerCar({
     rollRef.current = simStateRef.current.rollVisual;
     wheelTravelRef.current = simStateRef.current.wheelTravel;
     smoothNitroActiveRef.current = simStateRef.current.isNitroActive;
-    smoothBrakingRef.current = input.throttle < -0.1 || input.handbrake;
+    smoothBrakingRef.current = input.handbrake ||
+      (Math.abs(input.throttle) > 0.05 && input.throttle * simStateRef.current.forwardSpeed < 0);
   });
 
   useAfterPhysicsStep(() => {
@@ -773,12 +778,15 @@ export function PlayerCar({
         ? { height: 0, surface: 'asphalt' as const, road: null }
         : getDriveableSurfaceHeight(pos.x, pos.z);
 
+    const tyreContact = sim.wasGrounded[2] || sim.wasGrounded[3];
+    liveTelemetry.tyreContact = tyreContact;
+    const dryContact = tyreContact && store.weather !== 'rain';
     smokeTickRef.current += dt;
     skidTickRef.current += dt;
     const isOffroadDust =
       (surfaceInfo.surface === 'dirt' || surfaceInfo.surface === 'sand') && speedKmh > 35;
 
-    if ((sim.isDrifting || isOffroadDust) && smokeTickRef.current > 0.05) {
+    if (dryContact && (sim.isDrifting || isOffroadDust) && smokeTickRef.current > 0.05) {
       smokeTickRef.current = 0;
       const rearX = pos.x - fwdX * def.dimensions.wheelBase;
       const rearZ = pos.z - fwdZ * def.dimensions.wheelBase;
@@ -796,7 +804,7 @@ export function PlayerCar({
       );
     }
 
-    if (sim.isDrifting && skidTickRef.current > 0.04) {
+    if (dryContact && sim.isDrifting && skidTickRef.current > 0.04) {
       skidTickRef.current = 0;
       const rearX = pos.x - fwdX * def.dimensions.wheelBase;
       const rearZ = pos.z - fwdZ * def.dimensions.wheelBase;
@@ -833,7 +841,8 @@ export function PlayerCar({
     liveTelemetry.fps = Math.round(1 / Math.max(0.008, delta));
 
     const lightsActive =
-      headlightsMode === 'on' ? true : headlightsMode === 'off' ? false : liveTelemetry.isNight;
+      headlightsMode === 'on' || (headlightsMode === 'auto' &&
+        (liveTelemetry.isNight || store.weather === 'rain' || store.weather === 'fog'));
     liveTelemetry.headlightsOn = lightsActive;
     if (spotlightRef.current) {
       spotlightRef.current.visible = lightsActive;
@@ -1195,7 +1204,7 @@ export function PlayerCar({
         (isAirborneStunt ? 0.5 : 0) +
         sinceStuntPop * 0.35 -
         slowMoBlend * 0.35;
-      const camYaw = slowMoBlend * 0.38;
+      const camYaw = store.reducedMotion ? 0 : slowMoBlend * 0.38;
       const offX = -fwdX * Math.cos(camYaw) + rightX * Math.sin(camYaw);
       const offZ = -fwdZ * Math.cos(camYaw) + rightZ * Math.sin(camYaw);
       desiredCamPos = new THREE.Vector3(
@@ -1215,7 +1224,7 @@ export function PlayerCar({
           { x: origin.x, y: origin.y, z: origin.z },
           { x: dir.x, y: dir.y, z: dir.z }
         );
-        const wallHit = world.castRay(camRay, maxDist, false, undefined, undefined, ownCol, body);
+        const wallHit = world.castRay(camRay, maxDist, false, rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, ownCol, body);
         if (wallHit && wallHit.timeOfImpact > 1.8 && wallHit.timeOfImpact < maxDist) {
           desiredCamPos.copy(origin).addScaledVector(dir, wallHit.timeOfImpact - 0.55);
         }
@@ -1231,12 +1240,26 @@ export function PlayerCar({
       camPosRef.current.copy(desiredCamPos);
       camLookRef.current.lerp(desiredLook, 1 - Math.exp(-26 * dt));
     } else {
+      // Follow horizontal translation immediately. Dampen heading and suspension independently.
+      const dx = pos.x - lastFollowPos.current.x;
+      const dz = pos.z - lastFollowPos.current.z;
+      if (dx * dx + dz * dz < 100) {
+        camPosRef.current.x += dx;
+        camPosRef.current.z += dz;
+        camLookRef.current.x += dx;
+        camLookRef.current.z += dz;
+      } else {
+        camPosRef.current.copy(desiredCamPos);
+        camLookRef.current.copy(desiredLook);
+      }
       camPosRef.current.lerp(desiredCamPos, 1 - Math.exp(-10.5 * dt));
       camLookRef.current.lerp(desiredLook, 1 - Math.exp(-15 * dt));
     }
 
+    lastFollowPos.current.copy(pos);
+
     // Impact-only crash shake impulse animation (decays smoothly to zero)
-    const shakeMag = crashShakeRef.current;
+    const shakeMag = store.reducedMotion ? 0 : crashShakeRef.current;
     if (shakeMag > 0.02) {
       const tClock = state.clock.elapsedTime * 55;
       camera.position.set(
@@ -1257,7 +1280,7 @@ export function PlayerCar({
         (airTimeRef.current > 0.25 ? 6 : 0) +
         Math.max(0, 1 - (performance.now() - liveTelemetry.stuntAnimAt) / 750) * 5;
       const targetFov =
-        baseFov + speedNorm * 18 + (sim.isNitroActive ? 6 : 0) + stuntFovBoost - slowMoBlend * 10;
+        store.reducedMotion ? baseFov : baseFov + speedNorm * 10 + (sim.isNitroActive ? 4 : 0) + stuntFovBoost - slowMoBlend * 10;
       const nextFov = THREE.MathUtils.lerp(persp.fov, targetFov, 1 - Math.exp(-6 * dt));
       if (Math.abs(persp.fov - nextFov) > 0.03) {
         persp.fov = nextFov;

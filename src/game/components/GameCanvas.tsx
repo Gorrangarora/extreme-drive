@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { WetRoadReflection } from './world/WetRoadReflection';
-import { TyreSmoke } from './world/TyreSmoke';
+import { TyreSpray } from './world/TyreSpray';
 import { RoadScenery } from './world/RoadScenery';
 import { QualityGovernor } from './QualityGovernor';
 import { Landmarks } from './world/Landmarks';
@@ -222,7 +222,7 @@ export default function GameCanvas() {
           />
 
           <CombatVFXRenderer />
-          <TyreSmoke />
+          <TyreSpray />
           <QualityGovernor />
         </Physics>
 

@@ -134,12 +134,14 @@ export function stepAiRacers(
 
     const desiredHeading = Math.atan2(aimX - r.x, aimZ - r.z) + avoidSteer;
     const angleDiff = normalizeAngle(desiredHeading - r.heading);
-    r.heading += clamp(angleDiff, -2.8 * safeDt, 2.8 * safeDt);
+    const traction = track.weatherPreset === 'rain' ? 0.8 : 1;
+    const turnLimit = 2.8 * safeDt * Math.sqrt(traction);
+    r.heading += clamp(angleDiff, -turnLimit, turnLimit);
 
     // Slow down gently for tight turns, accelerate with slipstream on straights
-    const turnPenalty = Math.abs(angleDiff) > 0.45 ? 0.64 : 1.0;
+    const turnPenalty = Math.abs(angleDiff) > 0.45 ? 0.64 * Math.sqrt(traction) : 1.0;
     const targetSpeed = r.topSpeedMs * turnPenalty * slipstreamBoost;
-    const accel = targetSpeed > r.speed ? 16.5 * r.skill : 24;
+    const accel = targetSpeed > r.speed ? 16.5 * r.skill * Math.sqrt(traction) : 24 * traction;
     r.speed += clamp(targetSpeed - r.speed, -accel * safeDt, accel * safeDt);
 
     r.x += Math.sin(r.heading) * r.speed * safeDt;

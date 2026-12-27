@@ -193,6 +193,7 @@ interface GameStoreState {
   // Environment
   timeOfDay: number;
   autoDayNight: boolean;
+  reducedMotion: boolean;
   weather: WeatherMode;
   autoWeather: boolean;
 
@@ -297,6 +298,7 @@ interface GameStoreState {
 
   setTimeOfDay: (h: number) => void;
   setAutoDayNight: (v: boolean) => void;
+  setReducedMotion: (v: boolean) => void;
   setWeather: (w: WeatherMode) => void;
   setAutoWeather: (v: boolean) => void;
 
@@ -409,6 +411,7 @@ export const useGameStore = create<GameStoreState>()(
 
   timeOfDay: 14.5,
   autoDayNight: true,
+  reducedMotion: false,
   weather: 'clear',
   autoWeather: false,
 
@@ -589,6 +592,7 @@ export const useGameStore = create<GameStoreState>()(
 
   setTimeOfDay: (timeOfDay) => set({ timeOfDay: ((timeOfDay % 24) + 24) % 24 }),
   setAutoDayNight: (autoDayNight) => set({ autoDayNight }),
+  setReducedMotion: (reducedMotion) => set({ reducedMotion }),
   setWeather: (weather) => set({ weather }),
   setAutoWeather: (autoWeather) => set({ autoWeather }),
 
@@ -701,6 +705,7 @@ export const useGameStore = create<GameStoreState>()(
         graphicsQuality: s.preferredQuality ?? s.graphicsQuality,
         steeringSensitivity: s.steeringSensitivity,
         autoDayNight: s.autoDayNight,
+        reducedMotion: s.reducedMotion,
         masterVolume: s.masterVolume,
         engineVolume: s.engineVolume,
         sfxVolume: s.sfxVolume,

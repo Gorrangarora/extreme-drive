@@ -20,7 +20,11 @@ export function getFlakeMap() {
 export function getAsphaltMaps() {
   if (cache) return cache;
   const n = 256;
-  const h = new Float32Array(n * n).map(() => Math.random());
+  let seed = 873;
+  const h = new Float32Array(n * n).map(() => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  });
   const at = (x: number, y: number) => h[((y + n) % n) * n + ((x + n) % n)];
   const normal = new Uint8Array(n * n * 4);
   const rough = new Uint8Array(n * n * 4);

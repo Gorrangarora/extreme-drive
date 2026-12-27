@@ -29,6 +29,7 @@ import {
 } from '../../engine/textures';
 import { useGameStore } from '../../engine/store';
 import { liveTelemetry } from '../../engine/telemetry';
+import { StreetLighting, SuspensionCables, suspensionDeckY } from './BridgeDetails';
 import { InstancedBuildings } from './InstancedBuildings';
 import { getAsphaltMaps } from '../../engine/asphaltMaps';
 import {
@@ -273,7 +274,7 @@ function AnimatedServiceGarage({
       {/* Interior Diagnostic Tool Cabinets */}
       <mesh position={[-4.6, 1.2, -3.5]}>
         <boxGeometry args={[1.0, 2.2, 4.2]} />
-        <meshStandardMaterial color="#dc2626" roughness={0.42} metalness={0.5} />
+        <meshStandardMaterial color="#9e4032" roughness={0.48} metalness={0.36} />
       </mesh>
       <mesh position={[4.6, 1.2, -3.5]}>
         <boxGeometry args={[1.0, 2.2, 4.2]} />
@@ -655,6 +656,7 @@ export function WorldArchitecture({
     return rocks;
   }, []);
 
+  const lightRoads = useGameStore((s) => s.graphicsQuality === 'HIGH' || s.graphicsQuality === 'ULTRA');
   const streetLampPositions = useMemo(() => {
     const candidates: Array<{ x: number; y: number; z: number; rotY: number }> = [];
     for (let d = -340; d <= 340; d += 52) {
@@ -666,11 +668,24 @@ export function WorldArchitecture({
       candidates.push({ x: d, y: 2, z: -14.2, rotY: 0 });
       candidates.push({ x: d, y: 2, z: 14.2, rotY: Math.PI });
     }
-    return candidates.filter(
+    const lamps = candidates.filter(
       (l) =>
         isClearOfRoad(l.x, l.z, 2.2) &&
         !WORLD_LANDMARKS.some((lm) => lm.kind === 'garage' && Math.hypot(l.x - lm.x, l.z - lm.z) < 16)
     );
+    for (const br of BRIDGES) {
+      if (br.style !== 'suspension') continue;
+      const centerZ = (br.start.z + br.end.z) / 2;
+      for (let d = -126; d <= 126; d += 28) {
+        for (const side of [-1, 1]) {
+          lamps.push({
+            x: br.start.x + side * (br.width / 2 + 1.02), y: suspensionDeckY(br, d),
+            z: centerZ + d, rotY: -side * Math.PI / 2,
+          });
+        }
+      }
+    }
+    return lamps;
   }, []);
 
   const activeStreetLampColliders = useMemo(
@@ -1039,12 +1054,12 @@ export function WorldArchitecture({
             <meshStandardMaterial
               map={isDirt ? null : asphaltTex}
               normalMap={isDirt ? null : getAsphaltMaps().normalMap}
-              normalScale={[0.45, 0.45]}
+              normalScale={isRaining ? [0.21, 0.21] : [0.45, 0.45]}
               roughnessMap={isDirt ? null : getAsphaltMaps().roughnessMap}
               color={isDirt ? '#5c4331' : isSnow ? '#cbd5e1' : isRaining ? '#94a3b8' : '#ffffff'}
-              roughness={isRaining && !isDirt ? 0.16 : isSnow ? 0.36 : 0.88}
-              metalness={isRaining && !isDirt ? 0.36 : 0.05}
-              envMapIntensity={isRaining && !isDirt ? 1.8 : 0.75}
+              roughness={isRaining && !isDirt ? 0.31 : isSnow ? 0.36 : 0.88}
+              metalness={0.03}
+              envMapIntensity={isRaining && !isDirt ? 1.25 : 0.75}
               polygonOffset
               polygonOffsetFactor={-1}
               polygonOffsetUnits={-(tier + 2) * 2}
@@ -1113,23 +1128,24 @@ export function WorldArchitecture({
         if (br.style === 'suspension') {
           return (
             <group key={br.id} position={[cx, 0, cz]}>
+              <SuspensionCables bridge={br} />
               {[-68, 68].map((tz, i) => (
                 <group key={i} position={[0, 0, tz]}>
                   <RigidBody type="fixed" position={[-(br.width * 0.5 + 1.9), 24, 0]}>
                     <mesh castShadow>
                       <boxGeometry args={[2.2, 54, 2.2]} />
-                      <meshStandardMaterial color="#dc2626" roughness={0.42} metalness={0.5} />
+                      <meshStandardMaterial color="#9e4032" roughness={0.48} metalness={0.36} />
                     </mesh>
                   </RigidBody>
                   <RigidBody type="fixed" position={[br.width * 0.5 + 1.9, 24, 0]}>
                     <mesh castShadow>
                       <boxGeometry args={[2.2, 54, 2.2]} />
-                      <meshStandardMaterial color="#dc2626" roughness={0.42} metalness={0.5} />
+                      <meshStandardMaterial color="#9e4032" roughness={0.48} metalness={0.36} />
                     </mesh>
                   </RigidBody>
                   <mesh position={[0, 48, 0]} castShadow>
                     <boxGeometry args={[br.width + 5.6, 2.4, 2.2]} />
-                    <meshStandardMaterial color="#dc2626" roughness={0.42} metalness={0.5} />
+                    <meshStandardMaterial color="#9e4032" roughness={0.48} metalness={0.36} />
                   </mesh>
                 </group>
               ))}
@@ -1355,6 +1371,7 @@ export function WorldArchitecture({
         <boxGeometry args={[0.12, 0.14, 1.9]} />
         <meshStandardMaterial color="#272c35" metalness={0.78} roughness={0.32} />
       </instancedMesh>
+      {lightRoads && <StreetLighting lamps={streetLampPositions} />}
       <instancedMesh ref={streetLampBulbRef} args={[undefined, undefined, streetLampPositions.length]}>
         <boxGeometry args={[0.36, 0.14, 0.6]} />
         <meshBasicMaterial color="#fde68a" />

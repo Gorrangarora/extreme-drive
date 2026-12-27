@@ -35,6 +35,7 @@ class SpeedHazeEffect extends Effect {
  * useFrame priority, which disables R3F's automatic render, so this must stay mounted.
  */
 export function PostFX() {
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
   const quality = useGameStore((s) => s.graphicsQuality);
   const weather = useGameStore((s) => s.weather);
   const mode = useGameStore((s) => s.mode);
@@ -60,7 +61,7 @@ export function PostFX() {
     const dist = preset.farClip * 0.75;
     sun.visible = Math.sin(a) > 0;
     sun.position.set(Math.cos(a), Math.max(0.08, Math.sin(a)), 0.45).normalize().multiplyScalar(dist).add(camera.position);
-    sun.scale.setScalar(dist * 0.035);
+    sun.scale.setScalar(dist * 0.012);
   });
 
   const shafts = high && mode !== 'combat' && weather === 'clear';
@@ -70,12 +71,12 @@ export function PostFX() {
       {shafts ? <primitive object={sun} /> : null}
       <EffectComposer multisampling={0} autoClear={!shafts}>
         {quality === 'ULTRA' ? <N8AO halfRes aoRadius={1.6} intensity={1.15} distanceFalloff={0.8} /> : <></>}
-        {high ? <primitive object={speedHaze} /> : <></>}
+        {high && !reducedMotion ? <primitive object={speedHaze} /> : <></>}
         {shafts ? (
           <GodRays sun={sun} samples={quality === 'ULTRA' ? 60 : 36} density={0.94} decay={0.92} weight={0.25} exposure={0.3} resolutionScale={0.5} blur />
         ) : <></>}
         {/* Threshold 1: only HDR (brighter than white) pixels glow */}
-        {quality !== 'LOW' ? <Bloom intensity={preset.bloom ? 0.7 : 0.4} luminanceThreshold={1} luminanceSmoothing={0.15} mipmapBlur /> : <></>}
+        {quality !== 'LOW' ? <Bloom intensity={preset.bloom ? 0.44 : 0.25} luminanceThreshold={1} luminanceSmoothing={0.15} mipmapBlur /> : <></>}
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         <HueSaturation saturation={-0.04} />
         <BrightnessContrast contrast={0.07} />

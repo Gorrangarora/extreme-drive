@@ -448,7 +448,7 @@ export function VehicleModel({
           ior: 1.52,
           envMapIntensity: 1.9,
           transparent: true,
-          opacity: shattered ? 0.72 : 0.42,
+          opacity: shattered ? 0.72 : 0.58,
           side: THREE.DoubleSide,
         });
         prevMat?.dispose();
@@ -548,11 +548,11 @@ export function VehicleModel({
     const steer = steerAngleRef?.current ?? 0;
     const isNitro = nitroActiveRef?.current ?? false;
     const isBraking = brakingRef?.current ?? false;
-    const lightsActive = headlightsOn ?? liveTelemetry.isNight;
+    const lightsActive = headlightsOn ?? (liveTelemetry.isNight || weather === 'rain' || weather === 'fog');
     const travel = wheelTravelRef?.current;
 
     for (const tMat of taillightMatRefs.current) {
-      tMat.emissiveIntensity = isBraking ? 14 : lightsActive ? 6 : 0.8;
+      tMat.emissiveIntensity = isBraking ? 5.5 : lightsActive ? 1.4 : 0.25;
     }
 
     const targetHeat = isBraking && liveTelemetry.speedKmh > 35 ? 1 : 0;
