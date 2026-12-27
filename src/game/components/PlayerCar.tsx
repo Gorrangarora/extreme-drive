@@ -228,9 +228,17 @@ export function PlayerCar({
     }
   }, []);
 
+  const initializedBody = useRef<typeof bodyRef.current>(null);
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return;
+    // Updating parts at a roadside garage must keep the current pose.
+    liveTelemetry.playerWidth = def.dimensions.width;
+    liveTelemetry.playerLength = def.dimensions.length;
+    liveTelemetry.playerMass = stats.mass;
+    simStateRef.current.nitroAmount = stats.nitroCapacity;
+    if (initializedBody.current === body) return;
+    initializedBody.current = body;
     body.setTranslation({ x: spawnPosition[0], y: spawnPosition[1], z: spawnPosition[2] }, true);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spawnHeading);
     body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
@@ -239,7 +247,6 @@ export function PlayerCar({
 
     simStateRef.current.prevCompressions = [0, 0, 0, 0];
     simStateRef.current.wasGrounded = [false, false, false, false];
-    simStateRef.current.nitroAmount = stats.nitroCapacity;
     simStateRef.current.forwardSpeed = 0;
 
     camPosRef.current.set(
@@ -254,9 +261,6 @@ export function PlayerCar({
     liveTelemetry.z = spawnPosition[2];
     liveTelemetry.heading = spawnHeading;
     liveTelemetry.playerBody = body;
-    liveTelemetry.playerWidth = def.dimensions.width;
-    liveTelemetry.playerLength = def.dimensions.length;
-    liveTelemetry.playerMass = stats.mass;
   }, [spawnPosition, spawnHeading, stats.nitroCapacity, stats.mass, def.dimensions.width, def.dimensions.length]);
 
   useEffect(() => {
@@ -273,8 +277,8 @@ export function PlayerCar({
 
     const onKeyDown = (e: KeyboardEvent) => {
       const state = useGameStore.getState();
-      if (e.defaultPrevented || state.controllerModalOpen || e.repeat) return;
-      if (state.paused && e.code !== 'Escape' && e.code !== 'KeyP') return;
+      if (state.screen !== 'playing' || e.defaultPrevented || state.controllerModalOpen || e.repeat) return;
+      if (state.paused && e.code !== 'Escape' && !(state.photoMode && e.code === 'KeyP')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -303,19 +307,19 @@ export function PlayerCar({
       } else if (code === 'KeyN') {
         audioEngine.playUiClick();
         store.cycleRadioStation();
-      } else if (code === kb.camera || code === 'KeyC') {
+      } else if (code === kb.camera) {
         store.cycleCameraStyle();
-      } else if (code === kb.headlights || code === 'KeyH' || code === 'KeyL') {
+      } else if (code === kb.headlights || code === 'KeyL') {
         audioEngine.playUiClick();
         store.toggleHeadlights();
-      } else if (code === kb.weapons || code === 'KeyV') {
+      } else if (code === kb.weapons) {
         audioEngine.playUiClick();
         store.toggleWeapons();
       } else if (code === 'KeyG' && liveTelemetry.nearbyGarageName && store.mode === 'open_world') {
         audioEngine.playUiClick();
         audioEngine.silenceGameplay();
         store.openInWorldGarage();
-      } else if (code === kb.horn || code === 'KeyB' || code === 'KeyE') {
+      } else if (code === kb.horn || code === 'KeyE') {
         liveTelemetry.hornActive = true;
         audioEngine.setHorn(true);
       } else if (code === 'Digit1') {
@@ -349,7 +353,7 @@ export function PlayerCar({
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current[e.code] = false;
       const kb = useGameStore.getState().keybinds;
-      if (e.code === kb.horn || e.code === 'KeyB' || e.code === 'KeyE') {
+      if (e.code === kb.horn || e.code === 'KeyE') {
         liveTelemetry.hornActive = false;
         audioEngine.setHorn(false);
       }
@@ -497,8 +501,8 @@ export function PlayerCar({
             ? gpThrottle
             : remoteActive && Math.abs(remote.throttle) > 0.01
               ? remote.throttle
-              : (keys[kb.accelerate] || keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
-                (keys[kb.brake] || keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+              : (keys[kb.accelerate] || keys['ArrowUp'] ? 1 : 0) -
+                (keys[kb.brake] || keys['ArrowDown'] ? 1 : 0);
 
     const rawSteer =
       controlsLocked || isDead
@@ -509,8 +513,8 @@ export function PlayerCar({
             ? gpSteer
             : remoteActive && Math.abs(remote.steer) > 0.01
               ? remote.steer
-              : (keys[kb.steerLeft] || keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
-                (keys[kb.steerRight] || keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+              : (keys[kb.steerLeft] || keys['ArrowLeft'] ? 1 : 0) -
+                (keys[kb.steerRight] || keys['ArrowRight'] ? 1 : 0);
 
     const steerLerp = remoteActive || touch.steer !== 0 ? 0.38 : 0.26;
     steerAngleRef.current = THREE.MathUtils.lerp(steerAngleRef.current, rawSteer, steerLerp);
@@ -519,14 +523,14 @@ export function PlayerCar({
       throttle: rawThrottle,
       steer: steerAngleRef.current,
       handbrake:
-        (Boolean(keys[kb.handbrake] || keys['Space']) ||
+        (Boolean(keys[kb.handbrake]) ||
           gpHandbrake ||
           touch.handbrake ||
           (remoteActive && remote.handbrake)) &&
         !controlsLocked &&
         !isDead,
       nitro:
-        (Boolean(keys[kb.nitro] || keys['ShiftLeft'] || keys['ShiftRight']) ||
+        (Boolean(keys[kb.nitro] || keys['ShiftRight']) ||
           gpNitro ||
           touch.nitro ||
           (remoteActive && remote.nitro)) &&
@@ -760,7 +764,7 @@ export function PlayerCar({
         liveTelemetry.remoteController.horn &&
         Date.now() - liveTelemetry.remoteController.lastPacketAt < 800;
       audioEngine.setHorn(
-        Boolean(keys['KeyB'] || keys['KeyE'] || liveTelemetry.hornActive || remoteHornActive)
+        Boolean(keys[store.keybinds.horn] || keys['KeyE'] || liveTelemetry.hornActive || remoteHornActive)
       );
     }
 
@@ -1052,7 +1056,7 @@ export function PlayerCar({
       Date.now() - liveTelemetry.remoteController.lastPacketAt < 800;
     const wantsFire =
       weaponsActive &&
-      (keys['KeyF'] ||
+      (keys[store.keybinds.fire] ||
         keys['MouseLeft'] ||
         liveTelemetry.touchInput.firing ||
         remoteFiringActive) &&

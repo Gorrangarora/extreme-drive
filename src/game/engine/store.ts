@@ -8,6 +8,7 @@ import {
   VEHICLES,
   type VehicleCustomization,
   createDefaultCustomization,
+  computeEffectiveStats,
 } from '../vehicles/catalog';
 import type { CombatVariant } from '../combat/arenas';
 
@@ -484,9 +485,7 @@ export const useGameStore = create<GameStoreState>()(
     const state = get();
     const def = VEHICLES.find((v) => v.id === state.selectedVehicleId) ?? VEHICLES[0];
     const custom = state.customizations[def.id];
-    const armorBonus = (custom?.upgrades.armor ?? 0) * 18;
-    const maxHealth = Math.round(def.stats.maxHealth * (1 + (custom?.upgrades.armor ?? 0) * 0.08));
-    const maxArmor = Math.round(def.stats.maxArmor + armorBonus);
+    const {maxHealth,maxArmor} = computeEffectiveStats(def, custom);
 
     const track = mode === 'racing' ? getTrackById(options?.trackId ?? state.selectedTrackId) : null;
     const freeWeather = state.mode === 'open_world' ? state.weather : state.freeWeather;
@@ -556,11 +555,15 @@ export const useGameStore = create<GameStoreState>()(
     })),
   openInWorldGarage: () => set({ screen: 'garage', paused: true, garageReturnToPlaying: true }),
   exitGarage: () =>
-    set((s) => ({
-      screen: s.garageReturnToPlaying ? 'playing' : 'menu',
-      paused: false,
-      garageReturnToPlaying: false,
-    })),
+    set((s) => {
+      if (!s.garageReturnToPlaying) return {screen: 'menu'};
+      const car = VEHICLES.find(v => v.id === s.selectedVehicleId) ?? VEHICLES[0];
+      const {maxHealth,maxArmor} = computeEffectiveStats(car,s.customizations[car.id]);
+      return {
+        screen: 'playing', paused: false, garageReturnToPlaying: false,
+        maxHealth, maxArmor, health: maxHealth, armor: maxArmor,
+      };
+    }),
   setAudioSettings: (patch) => set((s) => ({ ...s, ...patch })),
   cycleRadioStation: () =>
     set((s) => {
@@ -697,6 +700,7 @@ export const useGameStore = create<GameStoreState>()(
         customizations: s.customizations,
         graphicsQuality: s.preferredQuality ?? s.graphicsQuality,
         steeringSensitivity: s.steeringSensitivity,
+        autoDayNight: s.autoDayNight,
         masterVolume: s.masterVolume,
         engineVolume: s.engineVolume,
         sfxVolume: s.sfxVolume,

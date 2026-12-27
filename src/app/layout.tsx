@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import './motorsport.css';
+import './workshop.css';
 
 export const metadata: Metadata = {
   title: 'EXTREME DRIVE — 3D Open World Racing & Car Combat',

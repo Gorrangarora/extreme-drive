@@ -123,7 +123,11 @@ export function MainMenu() {
     audioEngine.playUiClick();
     if (race) setTrack((i) => (i + dir + RACE_TRACKS.length) % RACE_TRACKS.length);
     else if (event) setArena((i) => (i + dir + COMBAT_ARENAS.length) % COMBAT_ARENAS.length);
-    else selectCar(VEHICLES[(carIndex + dir + VEHICLES.length) % VEHICLES.length].id);
+    else {
+      const owned = VEHICLES.filter((v) => getState().unlockedVehicles.includes(v.id));
+      const current = owned.findIndex((v) => v.id === carId);
+      if (owned.length) selectCar(owned[(current + dir + owned.length) % owned.length].id);
+    }
   }
   function start() {
     audioEngine.resume();
@@ -226,6 +230,7 @@ export function MainMenu() {
               onClick={() => {
                 audioEngine.resume();
                 getState().setAudioSettings({ muted: !muted });
+                audioEngine.syncVolumes();
               }}
             >
               {muted ? <VolumeX /> : <Volume2 />}
@@ -262,7 +267,18 @@ export function MainMenu() {
             )}
           </section>
           <div className="ed-event-foot">
-            <button onClick={() => screen('garage')}>{VEHICLES[carIndex].name}</button>
+            <button
+              onClick={() => {
+                useGameStore.setState({
+                  selectedTrackId: track.id,
+                  selectedArenaId: arena.id,
+                  combatVariant: rule,
+                });
+                screen('garage');
+              }}
+            >
+              {VEHICLES[carIndex].name}
+            </button>
             {chooser}
           </div>
           <footer>

@@ -20,16 +20,19 @@ const GameCanvas = dynamic(() => import('@/game/components/GameCanvas'), {
 export default function HomePage() {
   const screen = useGameStore((s) => s.screen);
 
+  const roadside = useGameStore((s) => s.garageReturnToPlaying && s.screen === 'garage');
   const runId = useGameStore((s) => s.runId);
   const ready = useGameStore((s) => s.loadingProgress === 100);
   const loadingLabel = useGameStore((s) => s.loadingLabel);
 
   const renderScreen = () => {
-    if (screen === 'playing') {
+    if (screen === 'playing' || roadside) {
       return (
         <main className="relative h-screen w-screen overflow-hidden bg-slate-950">
           <GameCanvas key={runId} />
-          {ready ? (
+          {roadside ? (
+            <GaragePanel />
+          ) : ready ? (
             <>
               <GameplayHUD />
               <DriftScore />

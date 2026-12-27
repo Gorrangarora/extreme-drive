@@ -169,9 +169,8 @@ export function GameplayHUD() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modal || e.repeat) return;
-      if (e.code === 'Escape' && (options || worldMapOpen)) {
+      if (e.code === 'Escape' && worldMapOpen) {
         e.stopPropagation();
-        setOptions(false);
         setWorldMapOpen(false);
       } else if (!paused && status !== 'finished' && e.code === 'KeyM' && mode !== 'combat') {
         audioEngine.playUiClick();
@@ -180,7 +179,7 @@ export function GameplayHUD() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [mode, options, worldMapOpen, paused, modal, status]);
+  }, [mode, worldMapOpen, paused, modal, status]);
 
   const rpmPct = Math.max(0, Math.min(1, hudData.rpm / 8000));
 

@@ -47,6 +47,21 @@ describe('Starting a driving session', () => {
     expect(state().graphicsQuality).toBe('HIGH');
   });
 
+  it('keeps the free drive session and applies the new armor after a roadside stop', () => {
+    state().startMode('open_world');
+    const { runId, selectedVehicleId, maxArmor, credits } = state();
+    liveTelemetry.x = 740;
+    liveTelemetry.z = -392;
+    state().openInWorldGarage();
+    expect(state()).toMatchObject({ screen: 'garage', paused: true });
+    expect(state().upgradeVehicleStat(selectedVehicleId, 'armor', 1440)).toBe(true);
+    state().exitGarage();
+    expect(state()).toMatchObject({ screen: 'playing', paused: false, runId, credits: credits - 1440 });
+    expect(state().maxArmor).toBeGreaterThan(maxArmor);
+    expect(state().armor).toBe(state().maxArmor);
+    expect(liveTelemetry).toMatchObject({ x: 740, z: -392 });
+  });
+
   it('keeps free drive weather separate from the event conditions', () => {
     state().startMode('open_world');
     state().setWeather('snow');

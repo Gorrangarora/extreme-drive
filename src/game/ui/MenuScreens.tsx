@@ -1,12 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { ArrowLeft, LogOut, Settings, Volume2 } from 'lucide-react';
-import { useGameStore, type GraphicsQuality, type KeybindMap, type TouchControlMode } from '../engine/store';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, LogOut } from 'lucide-react';
+import {
+  useGameStore,
+  type GraphicsQuality,
+  type KeybindMap,
+  type TouchControlMode,
+} from '../engine/store';
 import { RACE_TRACKS } from '../racing/tracks';
 import { VEHICLES } from '../vehicles/catalog';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
 import { syncProfileFromCloud } from '../engine/cloudSync';
+import { GameLogo } from './GameLogo';
 import { audioEngine } from '../engine/audio';
 
 export function LeaderboardsPanel() {
@@ -116,7 +122,7 @@ export function LeaderboardsPanel() {
                     <td className="px-4 py-3 font-mono font-black text-amber-400">#{idx + 1}</td>
                     <td className="px-4 py-3 font-bold">
                       {String(
-                        row.username || (row.profiles as { username?: string })?.username || 'Driver'
+                        row.username || (row.profiles as { username?: string })?.username || 'Driver',
                       )}
                     </td>
                     <td className="px-4 py-3 text-zinc-300">{String(row.vehicle_id || '')}</td>
@@ -264,8 +270,8 @@ export function ProfilePanel() {
           {!configured ? (
             <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 p-3">
               Supabase environment variables are not configured. Set{' '}
-              <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{' '}
-              in <code>.env.local</code> to enable cloud login and global rank persistence.
+              <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in{' '}
+              <code>.env.local</code> to enable cloud login and global rank persistence.
             </div>
           ) : !user.isGuest ? (
             <div className="flex items-center justify-between">
@@ -349,209 +355,232 @@ export function SettingsPanel({ onBack }: { onBack?: () => void }) {
   const setTouchControlMode = useGameStore((s) => s.setTouchControlMode);
   const [capturingKey, setCapturingKey] = useState<keyof KeybindMap | null>(null);
 
+  const [tab, setTab] = useState('Display');
+  const [error, setError] = useState('');
+  const modal = useGameStore((s) => s.controllerModalOpen);
+  const pair = useGameStore((s) => s.setControllerModalOpen);
+  const back = useCallback(() => {
+    if (onBack) onBack();
+    else setScreen('menu');
+  }, [onBack, setScreen]);
+  const volumes = { masterVolume, engineVolume, sfxVolume, radioVolume };
+  const names = {
+    masterVolume: 'Master',
+    engineVolume: 'Engine',
+    sfxVolume: 'Effects',
+    radioVolume: 'Radio',
+  };
   useEffect(() => {
-    if (!capturingKey) return;
-    const onKey = (e: KeyboardEvent) => {
+    if (modal) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (!capturingKey && e.code !== 'Escape') return;
       e.preventDefault();
+      e.stopImmediatePropagation();
+      setError('');
+      if (e.code === 'Escape') {
+        if (capturingKey) setCapturingKey(null);
+        else back();
+        return;
+      }
+      if (!capturingKey) return;
+      const used = Object.entries(keybinds).find(
+        ([action, key]) => key === e.code && action !== capturingKey,
+      );
+      if (used) {
+        setError('Already assigned to ' + used[0]);
+        return;
+      }
+      if (
+        [
+          'KeyM',
+          'KeyP',
+          'KeyN',
+          'KeyG',
+          'KeyR',
+          'KeyL',
+          'KeyE',
+          'Tab',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'Digit1',
+          'Digit2',
+          'Digit3',
+          'ShiftRight',
+        ].includes(e.code) ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey
+      ) {
+        setError('Reserved shortcut. Choose another key.');
+        return;
+      }
       setKeybind(capturingKey, e.code);
       setCapturingKey(null);
     };
-    window.addEventListener('keydown', onKey, { once: true });
-    return () => window.removeEventListener('keydown', onKey);
-  }, [capturingKey, setKeybind]);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [back, capturingKey, keybinds, modal, setKeybind]);
 
+  function mix(patch: Parameters<typeof setAudioSettings>[0]) {
+    setAudioSettings(patch);
+    audioEngine.syncVolumes();
+  }
   return (
-    <div className="fixed inset-0 z-30 overflow-y-auto bg-[#161715] text-white p-5 sm:p-8">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-          <button
-            onClick={onBack ?? (() => setScreen('menu'))}
-            className="flex items-center gap-2 bg-zinc-900 border border-zinc-700 px-4 py-2 text-sm font-bold"
-          >
-            <ArrowLeft className="h-4 w-4 text-red-500" /> Back
-          </button>
-          <h1 className="text-2xl font-black italic uppercase flex items-center gap-2">
-            <Settings className="h-5 w-5 text-red-500" /> Options
-          </h1>
-          <div />
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 p-5 space-y-3">
-          <h2 className="font-black uppercase text-sm text-red-500">Graphics Quality Preset</h2>
-          <div className="grid grid-cols-4 gap-2">
-            {(['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as GraphicsQuality[]).map((q) => (
-              <button
-                key={q}
-                onClick={() => setGraphicsQuality(q)}
-                className={`py-2.5 text-xs font-black ${
-                  graphicsQuality === q
-                    ? 'bg-red-600 text-white'
-                    : 'bg-zinc-950 border border-zinc-800 text-zinc-300'
-                }`}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-          <label className="flex items-center gap-2 text-xs text-zinc-300 pt-2">
-            <input
-              type="checkbox"
-              checked={autoDayNight}
-              onChange={(e) => setAutoDayNight(e.target.checked)}
-            />
-            Dynamic 24-Hour Day &amp; Night Cycle
-          </label>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-black uppercase text-sm text-red-500 flex items-center gap-2">
-              <Volume2 className="h-4 w-4" /> Audio Mix
-            </h2>
+    <section className="workshop settings-page">
+      <header>
+        <GameLogo />
+        <span className="ed-label">Settings</span>
+      </header>
+      <div className="settings-body">
+        <nav aria-label="Settings">
+          {['Display', 'Sound', 'Controls', 'Keyboard'].map((t) => (
             <button
+              key={t}
+              aria-pressed={tab === t}
               onClick={() => {
-                audioEngine.resume();
-                setAudioSettings({ muted: !muted });
+                setTab(t);
+                setError('');
+                setCapturingKey(null);
               }}
-              className={`px-3 py-1 text-xs font-bold ${
-                muted ? 'bg-red-600 text-white' : 'bg-zinc-800 text-zinc-200'
-              }`}
             >
-              {muted ? 'MUTED' : 'SOUND ON'}
+              {t}
             </button>
-          </div>
-          <div className="space-y-3 text-xs">
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Master Volume</span>
-                <span>{Math.round(masterVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={masterVolume}
-                onChange={(e) => setAudioSettings({ masterVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Engine, Turbo &amp; Exhaust</span>
-                <span>{Math.round(engineVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={engineVolume}
-                onChange={(e) => setAudioSettings({ engineVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Crashes, Traffic, Sirens &amp; Weapons</span>
-                <span>{Math.round(sfxVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={sfxVolume}
-                onChange={(e) => setAudioSettings({ sfxVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Car Radio Music [N]</span>
-                <span>{Math.round(radioVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={radioVolume}
-                onChange={(e) => setAudioSettings({ radioVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-          </div>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 p-5 space-y-3 text-xs">
-          <div className="flex items-center justify-between">
-            <h2 className="font-black uppercase text-sm text-red-500">Controls, Gamepad &amp; Keybinds</h2>
-            <button
-              onClick={resetKeybinds}
-              className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold"
-            >
-              Reset Defaults
-            </button>
-          </div>
-          <label className="block">
-            <span className="flex justify-between mb-1">
-              <span>Steering Sensitivity</span>
-              <span>{steeringSensitivity.toFixed(2)}x</span>
-            </span>
-            <input
-              type="range"
-              min={0.5}
-              max={1.6}
-              step={0.05}
-              value={steeringSensitivity}
-              onChange={(e) => setSteeringSensitivity(Number(e.target.value))}
-              className="w-full accent-red-500"
-            />
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 text-zinc-300">
-            {(Object.keys(keybinds) as Array<keyof KeybindMap>).map((action) => (
+          ))}
+        </nav>
+        <div key={tab} className="settings-content">
+          {tab === 'Display' && (
+            <>
+              <h2>Graphics quality</h2>
+              <div className="choice-row">
+                {(['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as GraphicsQuality[]).map((q) => (
+                  <button
+                    key={q}
+                    aria-pressed={graphicsQuality === q}
+                    onClick={() => setGraphicsQuality(q)}
+                  >
+                    {q.toLowerCase()}
+                  </button>
+                ))}
+              </div>
+              <p>
+                The game can reduce detail during a drive to keep the frame rate steady. Your preset
+                returns on the next drive.
+              </p>
+              <label className="tool-line">
+                Day and night cycle in Free Drive
+                <input
+                  type="checkbox"
+                  checked={autoDayNight}
+                  onChange={(e) => setAutoDayNight(e.target.checked)}
+                />
+              </label>
+            </>
+          )}
+          {tab === 'Sound' && (
+            <>
               <button
-                key={action}
-                onClick={() => setCapturingKey(action)}
-                className={`flex items-center justify-between px-2.5 py-1.5 border text-left ${
-                  capturingKey === action
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-zinc-800 bg-zinc-950 hover:border-zinc-600'
-                }`}
+                className="tool-line"
+                onClick={() => {
+                  audioEngine.resume();
+                  mix({ muted: !muted });
+                }}
               >
-                <span className="capitalize text-[11px] text-zinc-400">{action}</span>
-                <kbd className="font-mono text-[11px] font-bold text-white">
-                  {capturingKey === action ? 'PRESS...' : keybinds[action]}
-                </kbd>
+                Sound <b>{muted ? 'Off' : 'On'}</b>
               </button>
-            ))}
-          </div>
-          <div className="pt-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
-              Mobile Touch Steering
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(['buttons', 'wheel', 'tilt'] as TouchControlMode[]).map((tm) => (
-                <button
-                  key={tm}
-                  onClick={() => setTouchControlMode(tm)}
-                  className={`py-2 text-[11px] font-black uppercase ${
-                    touchControlMode === tm
-                      ? 'bg-red-600 text-white'
-                      : 'bg-zinc-950 border border-zinc-800 text-zinc-300'
-                  }`}
-                >
-                  {tm === 'buttons' ? 'Touch Buttons' : tm === 'wheel' ? 'Steering Wheel' : 'Tilt Gyro'}
-                </button>
+              {(Object.keys(volumes) as (keyof typeof volumes)[]).map((k) => (
+                <label className="tool-line" key={k}>
+                  {names[k]}
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={volumes[k]}
+                    onChange={(e) => mix({ [k]: Number(e.target.value) })}
+                  />
+                  <output>{Math.round(volumes[k] * 100)}%</output>
+                </label>
               ))}
-            </div>
-          </div>
-          <div className="text-[11px] text-zinc-400 pt-1">
-            Gamepad supported automatically (Left Stick: Steer • RT/LT: Gas/Brake • A: Drift • B: Nitro).
-          </div>
+            </>
+          )}
+          {tab === 'Controls' && (
+            <>
+              <label className="tool-line">
+                Steering sensitivity
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1.6}
+                  step={0.05}
+                  value={steeringSensitivity}
+                  onChange={(e) => setSteeringSensitivity(Number(e.target.value))}
+                />
+                <output>{steeringSensitivity.toFixed(2)}</output>
+              </label>
+              <h2>Touch steering</h2>
+              <div className="choice-row">
+                {(['buttons', 'wheel', 'tilt'] as TouchControlMode[]).map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={touchControlMode === t}
+                    onClick={() => setTouchControlMode(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <button className="tool-line" onClick={() => pair(true)}>
+                Pair phone <span>→</span>
+              </button>
+              <p>Use the left stick to steer, RT and LT for the pedals, A to drift and B for boost.</p>
+            </>
+          )}
+          {tab === 'Keyboard' && (
+            <>
+              <div className="tool-line">
+                <h2>Key bindings</h2>
+                <button
+                  onClick={() => {
+                    resetKeybinds();
+                    setCapturingKey(null);
+                    setError('');
+                  }}
+                >
+                  Reset keys
+                </button>
+              </div>
+              <p role="status">
+                {error ||
+                  (capturingKey
+                    ? 'Press a key or Escape to cancel.'
+                    : 'Choose an action to change its key.')}
+              </p>
+              <div className="key-list">
+                {(Object.keys(keybinds) as (keyof KeybindMap)[]).map((k) => (
+                  <button
+                    key={k}
+                    className="tool-line"
+                    aria-pressed={capturingKey === k}
+                    onClick={() => {
+                      setCapturingKey(k === capturingKey ? null : k);
+                      setError('');
+                    }}
+                  >
+                    {k.replace(/([A-Z])/g, ' $1').toLowerCase()}{' '}
+                    <kbd>{capturingKey === k ? '…' : keybinds[k].replace(/^Key/, '')}</kbd>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
-    </div>
+      <footer>
+        <button onClick={back}>← Back</button>
+      </footer>
+    </section>
   );
 }
