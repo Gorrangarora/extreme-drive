@@ -373,7 +373,8 @@ export const useGameStore = create<GameStoreState>()(
   loadingProgress: 100,
   loadingLabel: 'Ready',
 
-  graphicsQuality: 'HIGH',
+  graphicsQuality:
+    typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'MEDIUM' : 'HIGH',
   cameraStyle: 'chase',
   showMirrors: false,
   showWeapons: true,

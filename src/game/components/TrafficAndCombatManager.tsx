@@ -1064,6 +1064,7 @@ export function TrafficAndCombatManager({
                       }
                       showWeapons={false}
                       castShadow={false}
+                      neon={false}
                     />
                     {spec.kind === 'police' && (
                       <group

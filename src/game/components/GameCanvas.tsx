@@ -4,7 +4,11 @@ import { Suspense, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
-import { EffectComposer, Bloom, Vignette, N8AO } from '@react-three/postprocessing';
+import { WetRoadReflection } from './world/WetRoadReflection';
+import { TyreSmoke } from './world/TyreSmoke';
+import { RoadScenery } from './world/RoadScenery';
+import { QualityGovernor } from './QualityGovernor';
+import { PostFX } from './rendering/PostFX';
 import {
   useGameStore,
   GRAPHICS_PRESETS,
@@ -167,6 +171,8 @@ export default function GameCanvas() {
                 playerChunkZ={playerChunk.cz}
                 viewRadius={preset.chunkViewRadius}
               />
+              <WetRoadReflection />
+              <RoadScenery />
               <WorldArchitecture
                 playerChunkX={playerChunk.cx}
                 playerChunkZ={playerChunk.cz}
@@ -204,19 +210,11 @@ export default function GameCanvas() {
           />
 
           <CombatVFXRenderer />
+          <TyreSmoke />
+          <QualityGovernor />
         </Physics>
 
-        {preset.postProcessing && preset.bloom && (
-          <EffectComposer multisampling={0}>
-            {graphicsQuality === 'ULTRA' ? (
-              <N8AO halfRes aoRadius={1.6} intensity={1.15} distanceFalloff={0.8} />
-            ) : (
-              <></>
-            )}
-            <Bloom intensity={0.48} luminanceThreshold={0.88} mipmapBlur />
-            <Vignette eskil={false} offset={0.2} darkness={0.38} />
-          </EffectComposer>
-        )}
+        <PostFX />
 
         <LiveMirrorsRenderer />
       </Suspense>

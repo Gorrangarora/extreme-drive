@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useGameStore } from '@/game/engine/store';
 import { GameplayHUD } from '@/game/ui/GameplayHUD';
+import { DriftScore } from '@/game/ui/DriftScore';
 import { GameLogo } from '@/game/ui/GameLogo';
 import { GaragePanel } from '@/game/ui/GaragePanel';
 import { MultiplayerLobby } from '@/game/ui/MultiplayerLobby';
@@ -39,6 +40,7 @@ export default function HomePage() {
         <main className="relative h-screen w-screen overflow-hidden bg-slate-950">
           <GameCanvas />
           <GameplayHUD />
+          <DriftScore />
         </main>
       );
     }

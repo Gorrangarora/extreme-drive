@@ -21,7 +21,6 @@ import {
   type RoadSegmentDef,
 } from '../../world/worldMap';
 import {
-  getAsphaltBumpTexture,
   getAsphaltTexture,
   getBrickFacadeTexture,
   getContainerTexture,
@@ -30,6 +29,8 @@ import {
 } from '../../engine/textures';
 import { useGameStore } from '../../engine/store';
 import { liveTelemetry } from '../../engine/telemetry';
+import { InstancedBuildings } from './InstancedBuildings';
+import { getAsphaltMaps } from '../../engine/asphaltMaps';
 import {
   getGarageProximity,
 } from '../../combat/combatSystem';
@@ -97,7 +98,7 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.
 
   const n = densePts.length;
   const halfW = seg.width * 0.5;
-  const yLift = 0.12 + layerTier * 0.003;
+  const yLift = 0.04 + layerTier * 0.001; // keep road surface at tyre contact height
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -161,6 +162,15 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+// Sunlight bleeding through foliage when you look toward the sun
+function addLeafBacklight(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    #if NUM_DIR_LIGHTS > 0
+      float back = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 4.0);
+      reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * back * 0.3;
+    #endif`);
 }
 
 function AnimatedServiceGarage({
@@ -330,7 +340,6 @@ export function WorldArchitecture({
   const isRaining = weather === 'rain';
 
   const asphaltTex = useMemo(() => getAsphaltTexture(), []);
-  const asphaltBump = useMemo(() => getAsphaltBumpTexture(), []);
   const sidewalkTex = useMemo(() => getSidewalkTexture(), []);
   const windowTex0 = useMemo(() => getSkyscraperWindowTexture(isNight, 0), [isNight]);
   const windowTex1 = useMemo(() => getSkyscraperWindowTexture(isNight, 1), [isNight]);
@@ -343,6 +352,7 @@ export function WorldArchitecture({
     () => ({
       uniforms: {
         uTime: { value: 0 },
+        uRain: { value: 0 },
         uDeepColor: { value: new THREE.Color('#0369a1') },
         uShallowColor: { value: new THREE.Color('#22d3ee') },
         uSkyColor: { value: new THREE.Color('#bae6fd') },
@@ -360,6 +370,7 @@ export function WorldArchitecture({
       `,
       fragmentShader: `
         uniform float uTime;
+        uniform float uRain;
         uniform vec3 uDeepColor;
         uniform vec3 uShallowColor;
         uniform vec3 uSkyColor;
@@ -374,6 +385,13 @@ export function WorldArchitecture({
           float w4 = sin(vWorldPos.z * 1.35 - uTime * 3.1 - vWorldPos.x * 0.4) * 0.25;
           float nxComp = (w1 * 0.55 + w2 * 0.32 + w3 * 0.22 + w4 * 0.16) * 0.11;
           float nzComp = (w2 * 0.48 - w1 * 0.35 + w4 * 0.32 - w3 * 0.18) * 0.11;
+          // Expanding raindrop rings
+          vec2 cell = fract(vWorldPos.xz * 0.6) - 0.5;
+          float seed = fract(sin(dot(floor(vWorldPos.xz * 0.6), vec2(12.9, 78.2))) * 43758.5);
+          float ph = fract(uTime * 1.4 + seed);
+          float ring = (1.0 - smoothstep(0.0, 0.04, abs(length(cell) - ph * 0.5))) * (1.0 - ph) * uRain;
+          nxComp += ring * cell.x * 1.6;
+          nzComp += ring * cell.y * 1.6;
           vec3 n = normalize(vec3(nxComp, 1.0, nzComp));
 
           vec3 viewDir = normalize(cameraPosition - vWorldPos);
@@ -797,6 +815,7 @@ export function WorldArchitecture({
   useFrame((state, delta) => {
     if (waterMatRef.current) {
       waterMatRef.current.uniforms.uTime.value = state.clock.elapsedTime;
+      waterMatRef.current.uniforms.uRain.value = weather === 'rain' ? 1 : 0;
       const skyHex = liveTelemetry.isNight ? '#1e3a5f' : '#bae6fd';
       waterMatRef.current.uniforms.uSkyColor.value.set(skyHex);
     }
@@ -826,7 +845,7 @@ export function WorldArchitecture({
 
     if (streetLampBulbRef.current) {
       const mat = streetLampBulbRef.current.material as THREE.MeshBasicMaterial;
-      mat.color.set(liveTelemetry.isNight ? '#fde68a' : '#64748b');
+      mat.color.set(liveTelemetry.isNight ? '#fde68a' : '#64748b').multiplyScalar(liveTelemetry.isNight ? 4 : 1);
     }
 
     if (gpsBeaconRef.current) {
@@ -1018,14 +1037,15 @@ export function WorldArchitecture({
           <mesh key={seg.id} geometry={geo} renderOrder={tier + 1} receiveShadow>
             <meshStandardMaterial
               map={isDirt ? null : asphaltTex}
-              bumpMap={isDirt ? null : asphaltBump}
-              bumpScale={0.08}
+              normalMap={isDirt ? null : getAsphaltMaps().normalMap}
+              normalScale={[0.45, 0.45]}
+              roughnessMap={isDirt ? null : getAsphaltMaps().roughnessMap}
               color={isDirt ? '#5c4331' : isSnow ? '#cbd5e1' : isRaining ? '#94a3b8' : '#ffffff'}
               roughness={isRaining && !isDirt ? 0.16 : isSnow ? 0.36 : 0.88}
               metalness={isRaining && !isDirt ? 0.36 : 0.05}
               envMapIntensity={isRaining && !isDirt ? 1.8 : 0.75}
               polygonOffset
-              polygonOffsetFactor={-(tier + 2)}
+              polygonOffsetFactor={-1}
               polygonOffsetUnits={-(tier + 2) * 2}
             />
           </mesh>
@@ -1245,7 +1265,7 @@ export function WorldArchitecture({
               [-5, -2.5, 0, 2.5, 5].map((stripeX, si) => (
                 <mesh
                   key={`ns-${ci}-${si}`}
-                  position={[stripeX, 0.25, off]}
+                  position={[stripeX, 0.1, off]}
                   rotation={[-Math.PI / 2, 0, 0]}
                   renderOrder={30}
                 >
@@ -1254,8 +1274,8 @@ export function WorldArchitecture({
                     color="#e2e8f0"
                     roughness={0.85}
                     polygonOffset
-                    polygonOffsetFactor={-30}
-                    polygonOffsetUnits={-12}
+                    polygonOffsetFactor={-1}
+                    polygonOffsetUnits={-100}
                   />
                 </mesh>
               ))
@@ -1407,66 +1427,7 @@ export function WorldArchitecture({
         ))}
       </group>
 
-      {/* REALISTIC MULTI-TIER URBAN BUILDINGS (No Cartoon Neon Slabs) */}
-      {buildings.map((b, idx) => {
-        const facadeMap = b.style === 2 ? brickTex : b.style === 1 ? windowTex1 : windowTex0;
-        return (
-          <RigidBody key={idx} type="fixed" position={[b.x, 2, b.z]}>
-            {/* Crisp Bright Sidewalk Pad & Curb */}
-            <mesh position={[0, 0.14, 0]} receiveShadow>
-              <boxGeometry args={[b.w + 9.5, 0.28, b.d + 9.5]} />
-              <meshStandardMaterial map={sidewalkTex} color="#e2e8f0" roughness={0.86} />
-            </mesh>
-            {/* Lush Green Curb Hedge Strip */}
-            <mesh position={[0, 0.34, b.d * 0.5 + 3.2]}>
-              <boxGeometry args={[b.w * 0.72, 0.45, 0.9]} />
-              <meshStandardMaterial color="#22c55e" roughness={0.9} />
-            </mesh>
-            {/* Ground Storefront / Lobby Base with Glazed Windows (No Plain Beige Blocks!) */}
-            <mesh position={[0, 3.9, 0]} castShadow receiveShadow>
-              <boxGeometry args={[b.w + 2.4, 7.2, b.d + 2.4]} />
-              <meshStandardMaterial
-                color={b.podiumTint}
-                map={b.style === 2 ? brickTex : windowTex1}
-                emissiveMap={isNight ? windowTex1 : null}
-                emissive={isNight ? '#fde68a' : '#000000'}
-                emissiveIntensity={isNight ? 0.45 : 0}
-                roughness={0.42}
-                metalness={0.28}
-              />
-            </mesh>
-            {/* Colorful Stylized Architectural Tower */}
-            <mesh position={[0, b.h * 0.5 + 3.5, 0]} castShadow receiveShadow>
-              <boxGeometry args={[b.w, b.h - 7, b.d]} />
-              <meshStandardMaterial
-                color={b.towerTint}
-                map={facadeMap}
-                emissiveMap={isNight && b.style !== 2 ? facadeMap : null}
-                emissive={isNight && b.style !== 2 ? '#fde68a' : '#000000'}
-                emissiveIntensity={isNight ? 0.65 : 0}
-                roughness={b.style === 2 ? 0.75 : 0.28}
-                metalness={b.style === 2 ? 0.08 : 0.45}
-                envMapIntensity={b.style === 2 ? 0.45 : 1.15}
-              />
-            </mesh>
-            {/* Stepped Mechanical Penthouse + Rooftop HVAC Units */}
-            <mesh position={[0, b.h + 2.2, 0]} castShadow>
-              <boxGeometry args={[b.w * 0.62, 5.2, b.d * 0.62]} />
-              <meshStandardMaterial color="#64748b" roughness={0.68} metalness={0.35} />
-            </mesh>
-            <mesh position={[b.w * 0.18, b.h + 5.2, 0]} castShadow>
-              <boxGeometry args={[2.8, 1.4, 2.8]} />
-              <meshStandardMaterial color="#94a3b8" roughness={0.55} metalness={0.45} />
-            </mesh>
-            {b.hasSpire && (
-              <mesh position={[0, b.h + 11, 0]}>
-                <cylinderGeometry args={[0.12, 0.38, 14, 8]} />
-                <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.3} />
-              </mesh>
-            )}
-          </RigidBody>
-        );
-      })}
+      <InstancedBuildings buildings={buildings} isNight={isNight} brick={brickTex} win0={windowTex0} win1={windowTex1} sidewalk={sidewalkTex} />
 
       {/* 6B. VIBRANT ORIGINAL CITY DISTRICTS: CIVIC DOME & HOSPITAL, MALL, MARKET, COLONIES, PUBLIC PARK & AMUSEMENT PARK */}
 
@@ -1955,14 +1916,31 @@ export function WorldArchitecture({
       ))}
 
       {/* Concrete Jersey Highway Barriers */}
-      {jerseyBarriers.map((b, idx) => (
-        <RigidBody key={`jb-${idx}`} type="fixed" position={[b.x, b.y + 0.55, b.z]} rotation={[0, b.rotY, 0]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[0.75, 1.1, 7.6]} />
-            <meshStandardMaterial color="#9ca3af" roughness={0.9} metalness={0.04} />
-          </mesh>
-        </RigidBody>
-      ))}
+      <RigidBody type="fixed" colliders={false}>
+        {jerseyBarriers.map((b, i) => (
+          <CuboidCollider key={i} position={[b.x, b.y + 0.55, b.z]} rotation={[0, b.rotY, 0]} args={[0.375, 0.55, 3.8]} />
+        ))}
+      </RigidBody>
+      <instancedMesh
+        args={[undefined, undefined, jerseyBarriers.length]}
+        castShadow
+        receiveShadow
+        ref={(mesh) => {
+          if (!mesh) return;
+          const o = new THREE.Object3D();
+          jerseyBarriers.forEach((b, i) => {
+            o.position.set(b.x, b.y + 0.55, b.z);
+            o.rotation.set(0, b.rotY, 0);
+            o.updateMatrix();
+            mesh.setMatrixAt(i, o.matrix);
+          });
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.computeBoundingSphere();
+        }}
+      >
+        <boxGeometry args={[0.75, 1.1, 7.6]} />
+        <meshStandardMaterial color="#9ca3af" roughness={0.9} metalness={0.04} />
+      </instancedMesh>
 
       {/* Commercial Retail Shops & Strip Plazas */}
       {retailShops.map((shop, idx) => {
@@ -2157,7 +2135,7 @@ export function WorldArchitecture({
         receiveShadow
       >
         <dodecahedronGeometry args={[3.1, 1]} />
-        <meshStandardMaterial color="#16a34a" roughness={0.86} />
+        <meshStandardMaterial onBeforeCompile={addLeafBacklight} color="#16a34a" roughness={0.86} />
       </instancedMesh>
       <instancedMesh
         ref={pineUpperRef}
@@ -2166,7 +2144,7 @@ export function WorldArchitecture({
         receiveShadow
       >
         <dodecahedronGeometry args={[2.4, 1]} />
-        <meshStandardMaterial color="#4ade80" roughness={0.86} />
+        <meshStandardMaterial onBeforeCompile={addLeafBacklight} color="#4ade80" roughness={0.86} />
       </instancedMesh>
       <instancedMesh
         ref={trunkMeshRef}

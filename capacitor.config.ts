@@ -8,9 +8,11 @@
 const capacitorConfig = {
   appId: 'com.extremedrive.app',
   appName: 'EXTREME DRIVE',
-  webDir: '.next',
+  webDir: 'mobile-shell',
   server: {
     androidScheme: 'https',
+    // This app has API routes, so the native shell loads your deployed site
+    url: process.env.CAP_SERVER_URL,
     cleartext: false,
   },
   ios: {

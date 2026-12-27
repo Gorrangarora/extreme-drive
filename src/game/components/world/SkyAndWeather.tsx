@@ -106,6 +106,8 @@ export function SkyAndWeather() {
 
     liveTelemetry.timeOfDay = t;
     liveTelemetry.isNight = isNight;
+    // Dim reflections with the sun so paint and glass match the sky
+    state.scene.environmentIntensity = THREE.MathUtils.lerp(0.3, 1, daylight);
 
     // Sync Zustand timeOfDay once every 1.2s without spamming React every frame
     if (state.clock.elapsedTime - lastSyncRef.current > 1.2) {
@@ -280,40 +282,34 @@ export function SkyAndWeather() {
 
       {/* Moving Multi-Puff Stylized Clouds */}
       <group ref={cloudsGroupRef}>
-        {cloudClusters.map((c, idx) => (
-          <group key={idx} position={[c.x, c.y, c.z]}>
-            <mesh scale={[c.sx * 0.52, 16, c.sz * 0.65]}>
-              <dodecahedronGeometry args={[1, 1]} />
-              <meshStandardMaterial
-                color={weather === 'rain' ? '#94a3b8' : '#ffffff'}
-                roughness={0.92}
-                transparent
-                opacity={weather === 'rain' ? 0.8 : 0.72}
-                depthWrite={false}
-              />
-            </mesh>
-            <mesh position={[c.sx * 0.34, -3, c.sz * 0.14]} scale={[c.sx * 0.38, 13, c.sz * 0.5]}>
-              <dodecahedronGeometry args={[1, 1]} />
-              <meshStandardMaterial
-                color={weather === 'rain' ? '#94a3b8' : '#ffffff'}
-                roughness={0.92}
-                transparent
-                opacity={weather === 'rain' ? 0.75 : 0.65}
-                depthWrite={false}
-              />
-            </mesh>
-            <mesh position={[-c.sx * 0.32, -2, -c.sz * 0.1]} scale={[c.sx * 0.34, 12, c.sz * 0.48]}>
-              <dodecahedronGeometry args={[1, 1]} />
-              <meshStandardMaterial
-                color={weather === 'rain' ? '#94a3b8' : '#f8fafc'}
-                roughness={0.92}
-                transparent
-                opacity={weather === 'rain' ? 0.75 : 0.65}
-                depthWrite={false}
-              />
-            </mesh>
-          </group>
-        ))}
+        {/* All cloud puffs in one draw call */}
+        <instancedMesh
+          args={[undefined, undefined, cloudClusters.length * 3]}
+          frustumCulled={false}
+          ref={(mesh) => {
+            if (!mesh) return;
+            const o = new THREE.Object3D();
+            cloudClusters.forEach((c, i) => {
+              [[0, 0, 0, 0.52, 16, 0.65], [0.34, -3, 0.14, 0.38, 13, 0.5], [-0.32, -2, -0.1, 0.34, 12, 0.48]]
+                .forEach(([ox, oy, oz, sx, sy, sz], k) => {
+                  o.position.set(c.x + c.sx * ox, c.y + oy, c.z + c.sz * oz);
+                  o.scale.set(c.sx * sx, sy, c.sz * sz);
+                  o.updateMatrix();
+                  mesh.setMatrixAt(i * 3 + k, o.matrix);
+                });
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+          }}
+        >
+          <dodecahedronGeometry args={[1, 1]} />
+          <meshStandardMaterial
+            color={weather === 'rain' ? '#94a3b8' : '#ffffff'}
+            roughness={0.92}
+            transparent
+            opacity={weather === 'rain' ? 0.78 : 0.68}
+            depthWrite={false}
+          />
+        </instancedMesh>
       </group>
 
       <hemisphereLight ref={hemiLightRef} args={['#bae6fd', '#334155', 0.85]} />
@@ -327,10 +323,10 @@ export function SkyAndWeather() {
         shadow-mapSize-height={preset.shadowMapSize}
         shadow-camera-near={10}
         shadow-camera-far={480}
-        shadow-camera-left={-135}
-        shadow-camera-right={135}
-        shadow-camera-top={135}
-        shadow-camera-bottom={-135}
+        shadow-camera-left={-70}
+        shadow-camera-right={70}
+        shadow-camera-top={70}
+        shadow-camera-bottom={-70}
         shadow-bias={-0.0005}
       />
 

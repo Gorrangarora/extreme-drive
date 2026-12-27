@@ -250,7 +250,7 @@ export function solveVehicleDynamics(params: {
     : surface === 'ice'
       ? 0.42
       : 1.0;
-  const baseLateralGrip = 8.4 * stats.handling * gripMult * driftSlip * slipFalloff;
+  const baseLateralGrip = 9.2 * stats.handling * gripMult * driftSlip * slipFalloff;
   const lateralForce = grounded ? -lateralSpeed * baseLateralGrip : 0;
 
   const lowSpeedCurve = clamp(absFwd / 5.5, 0, 1);
@@ -387,7 +387,7 @@ export function stepRapierVehicleBody(params: {
   const targetSag = restLength * 0.5;
   const stiffnessScale = clamp(stats.suspensionStiffness / 42, 0.78, 1.32);
   const stiffness = ((cornerMass * gravity) / targetSag) * stiffnessScale;
-  const bumpDamping = 0.58 * 2 * Math.sqrt(stiffness * cornerMass);
+  const bumpDamping = 0.66 * 2 * Math.sqrt(stiffness * cornerMass);
   const reboundDamping = 0.96 * 2 * Math.sqrt(stiffness * cornerMass);
   const arbStiffness = stiffness * 0.38;
 

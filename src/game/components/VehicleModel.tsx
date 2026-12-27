@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   VEHICLES,
   getVehicleById,
@@ -18,6 +19,7 @@ import {
   getCarbonFiberTexture,
   getNeonUnderglowTexture,
 } from '../engine/textures';
+import { getFlakeMap } from '../engine/asphaltMaps';
 
 // Preload only the default starter vehicle; remaining GLBs load lazily on demand
 if (VEHICLES.length > 0) {
@@ -45,6 +47,7 @@ interface VehicleModelProps {
   damagePct?: number;
   teamBadgeColor?: string;
   castShadow?: boolean;
+  neon?: boolean;
 }
 
 function getFinishParams(finish: VehicleCustomization['finish'] = 'metallic') {
@@ -207,6 +210,21 @@ function buildCustomRimOverlay(
     }
   }
 
+  // One mesh per material (rotor stays separate for brake glow) to cut draw calls
+  const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  for (const part of [...group.children] as THREE.Mesh[]) {
+    if (part.name === 'BrakeRotor') continue;
+    part.updateMatrix();
+    const mat = part.material as THREE.Material;
+    batches.set(mat, [...(batches.get(mat) ?? []), part.geometry.clone().applyMatrix4(part.matrix)]);
+    part.geometry.dispose();
+    group.remove(part);
+  }
+  batches.forEach((geos, mat) => {
+    group.add(new THREE.Mesh(mergeGeometries(geos), mat));
+    geos.forEach((g) => g.dispose());
+  });
+
   return group;
 }
 
@@ -227,6 +245,7 @@ export function VehicleModel({
   damagePct = 0,
   teamBadgeColor,
   castShadow = true,
+  neon = true,
 }: VehicleModelProps) {
   const def = useMemo(() => getVehicleById(vehicleId), [vehicleId]);
   const modelPath = customization?.factoryGlbPath ?? def.glbPath;
@@ -288,7 +307,6 @@ export function VehicleModel({
       clonedScene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
-          m.geometry?.dispose();
           if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose());
           else m.material?.dispose();
         }
@@ -366,7 +384,11 @@ export function VehicleModel({
       const mat = mesh.material as THREE.MeshStandardMaterial;
       if (!mat) return;
 
-      if (mesh.name === 'Body_paint') {
+      if (mesh.name.includes('_tyre')) {
+        mat.roughness = 0.92;
+        mat.metalness = 0;
+        mat.envMapIntensity = 0.4;
+      } else if (mesh.name === 'Body_paint') {
         const prevMat = mesh.material as THREE.Material;
         const scratchRough = damagePct > 0.25 ? (damagePct - 0.2) * 0.55 : 0;
         const isCarbon = finish === 'carbon';
@@ -383,6 +405,13 @@ export function VehicleModel({
           envMapIntensity: finish === 'matte' ? 1.05 : 1.78,
           side: THREE.DoubleSide,
         });
+        // Metallic flake sparkle (only where the model has UVs)
+        if (finish === 'metallic' && mesh.geometry.attributes.uv) {
+          const paint = mesh.material as THREE.MeshPhysicalMaterial;
+          paint.normalMap = getFlakeMap();
+          paint.normalScale.set(0.09, 0.09);
+          paint.clearcoatNormalScale.set(0, 0);
+        }
         prevMat?.dispose();
       } else if (mesh.name === 'Body_paint2') {
         const prevMat = mesh.material as THREE.Material;
@@ -523,7 +552,7 @@ export function VehicleModel({
     const travel = wheelTravelRef?.current;
 
     for (const tMat of taillightMatRefs.current) {
-      tMat.emissiveIntensity = isBraking ? 4.2 : lightsActive ? 1.9 : 0.55;
+      tMat.emissiveIntensity = isBraking ? 14 : lightsActive ? 6 : 0.8;
     }
 
     const targetHeat = isBraking && liveTelemetry.speedKmh > 35 ? 1 : 0;
@@ -881,7 +910,7 @@ export function VehicleModel({
         </group>
 
         {/* Radial Ground Underglow Pool & Side Neon Rocker LED Strips */}
-        <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh visible={neon} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[def.dimensions.width * 1.35, def.dimensions.length * 1.08]} />
           <meshBasicMaterial
             color={neonColor}
@@ -892,7 +921,7 @@ export function VehicleModel({
             depthWrite={false}
           />
         </mesh>
-        {!isAtvOrBike && (
+        {neon && !isAtvOrBike && (
           <>
             <mesh position={[def.dimensions.width * 0.46, 0.11, 0]}>
               <boxGeometry args={[0.025, 0.025, def.dimensions.length * 0.56]} />

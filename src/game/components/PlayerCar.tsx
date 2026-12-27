@@ -46,6 +46,35 @@ interface PlayerCarProps {
 const FIXED_DT = 1 / 60;
 const PHYSICS_GRAVITY = 20;
 
+// Soft volumetric headlight shaft: fades with distance and toward the silhouette
+const beamMaterial = new THREE.ShaderMaterial({
+  uniforms: { uStrength: { value: 0.2 } },
+  vertexShader: `
+    varying float vAlong;
+    varying vec3 vN;
+    varying vec3 vView;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vAlong = uv.y;
+      vN = normalMatrix * normal;
+      vView = -mv.xyz;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform float uStrength;
+    varying float vAlong;
+    varying vec3 vN;
+    varying vec3 vView;
+    void main() {
+      float edge = pow(abs(dot(normalize(vN), normalize(vView))), 2.0);
+      gl_FragColor = vec4(1.0, 0.95, 0.8, uStrength * edge * vAlong * vAlong);
+    }`,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+});
+
 export function PlayerCar({
   spawnPosition,
   spawnHeading,
@@ -1330,26 +1359,15 @@ export function PlayerCar({
                 (def.category === 'bike' ? 0.92 : def.id.startsWith('suv-bronco') ? 0.9 : 0.64);
               return (
                 <group key={bi}>
-                  <mesh position={[bx, bulbY, def.dimensions.length * 0.5 + 0.1]}>
-                    <sphereGeometry args={[0.24, 12, 12]} />
-                    <meshBasicMaterial color="#fef9c3" transparent opacity={0.55} depthWrite={false} />
-                  </mesh>
-                  <mesh position={[bx, bulbY, def.dimensions.length * 0.5 + 0.16]}>
-                    <sphereGeometry args={[0.48, 12, 12]} />
-                    <meshBasicMaterial color="#fde68a" transparent opacity={0.22} depthWrite={false} />
-                  </mesh>
                   <mesh
                     position={[bx, bulbY - 0.12, def.dimensions.length * 0.5 + 6.5]}
                     rotation={[-Math.PI / 2 - 0.06, 0, 0]}
+                    material={beamMaterial}
+                    onBeforeRender={() => {
+                      beamMaterial.uniforms.uStrength.value = liveTelemetry.isNight ? 0.22 : 0.04;
+                    }}
                   >
-                    <coneGeometry args={[1.65, 13, 14, 1, true]} />
-                    <meshBasicMaterial
-                      color="#fef9c3"
-                      transparent
-                      opacity={liveTelemetry.isNight ? 0.24 : 0.08}
-                      depthWrite={false}
-                      side={THREE.DoubleSide}
-                    />
+                    <coneGeometry args={[1.65, 13, 24, 1, true]} />
                   </mesh>
                 </group>
               );
