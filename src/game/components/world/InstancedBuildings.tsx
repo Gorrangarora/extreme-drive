@@ -10,6 +10,23 @@ export interface Building {
 }
 interface Box { p: [number, number, number]; s: [number, number, number]; color: string }
 
+// Single-step parallax: darker texels (mortar, windows) read as recessed
+function parallax(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+    #ifdef USE_MAP
+      vec3 pN = normalize(vNormal);
+      vec3 dp1 = dFdx(-vViewPosition), dp2 = dFdy(-vViewPosition);
+      vec2 du1 = dFdx(vMapUv), du2 = dFdy(vMapUv);
+      vec3 a = cross(dp2, pN), b = cross(pN, dp1);
+      vec3 T = a * du1.x + b * du2.x, B = a * du1.y + b * du2.y;
+      float inv = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-10));
+      vec3 V = normalize(vViewPosition);
+      vec3 vt = vec3(dot(V, T * inv), dot(V, B * inv), dot(V, pN));
+      float depth = 1.0 - dot(texture2D(map, vMapUv).rgb, vec3(0.333));
+      diffuseColor *= texture2D(map, vMapUv - vt.xy / max(vt.z, 0.35) * depth * 0.02);
+    #endif`);
+}
+
 function Batch({ items, shadow = true, ...mat }: { items: Box[]; shadow?: boolean } & Record<string, unknown>) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -69,9 +86,9 @@ export function InstancedBuildings({ buildings, isNight, brick, win0, win1, side
       </RigidBody>
       <Batch items={pads} shadow={false} map={sidewalk} roughness={0.86} />
       <Batch items={hedges} shadow={false} roughness={0.9} />
-      <Batch key={`pb${t}`} items={podiums.filter(brickIdx(true))} map={brick} {...glow(win1, 0.45)} roughness={0.8} />
+      <Batch key={`pb${t}`} items={podiums.filter(brickIdx(true))} map={brick} onBeforeCompile={parallax} {...glow(win1, 0.45)} roughness={0.8} />
       <Batch key={`pg${t}`} items={podiums.filter(brickIdx(false))} map={win1} {...glow(win1, 0.45)} roughness={0.3} metalness={0.3} />
-      <Batch items={towers.filter(brickIdx(true))} map={brick} roughness={0.8} />
+      <Batch items={towers.filter(brickIdx(true))} map={brick} onBeforeCompile={parallax} roughness={0.8} />
       {[0, 1].map((s) => (
         <Batch key={`t${s}${t}`} items={towers.filter((_, i) => buildings[i].style === s)} map={s ? win1 : win0}
           {...glow(s ? win1 : win0, 0.65)} roughness={0.16} metalness={0.55} envMapIntensity={1.3} />

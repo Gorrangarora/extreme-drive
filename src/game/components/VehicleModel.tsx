@@ -401,7 +401,7 @@ export function VehicleModel({
           clearcoatRoughness,
           iridescence: iridescence * (1 - damagePct * 0.8),
           iridescenceIOR: 1.48,
-          iridescenceThicknessRange: [140, 520],
+          ...({ iridescenceThicknessMinimum: 140, iridescenceThicknessMaximum: 520 } as object),
           envMapIntensity: finish === 'matte' ? 1.05 : 1.78,
           side: THREE.DoubleSide,
         });

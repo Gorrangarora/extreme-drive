@@ -8,6 +8,8 @@ import { WetRoadReflection } from './world/WetRoadReflection';
 import { TyreSmoke } from './world/TyreSmoke';
 import { RoadScenery } from './world/RoadScenery';
 import { QualityGovernor } from './QualityGovernor';
+import { Landmarks } from './world/Landmarks';
+import { SurfaceDetail } from './rendering/SurfaceDetail';
 import { PostFX } from './rendering/PostFX';
 import {
   useGameStore,
@@ -137,7 +139,7 @@ export default function GameCanvas() {
 
   return (
     <Canvas
-      shadows={preset.shadows}
+      shadows={preset.shadows ? 'percentage' : false}
       dpr={preset.dpr}
       gl={{
         antialias: graphicsQuality !== 'LOW',
@@ -173,6 +175,7 @@ export default function GameCanvas() {
               />
               <WetRoadReflection />
               <RoadScenery />
+              <Landmarks />
               <WorldArchitecture
                 playerChunkX={playerChunk.cx}
                 playerChunkZ={playerChunk.cz}
@@ -215,6 +218,7 @@ export default function GameCanvas() {
         </Physics>
 
         <PostFX />
+        <SurfaceDetail />
 
         <LiveMirrorsRenderer />
       </Suspense>

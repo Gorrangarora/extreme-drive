@@ -444,7 +444,7 @@ export default function ShowcaseCanvas({
 
   return (
     <Canvas
-      shadows
+      shadows='percentage'
       dpr={[1, 1.75]}
       camera={{ position: [4.6, 1.75, 5.1], fov: 40 }}
       gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}

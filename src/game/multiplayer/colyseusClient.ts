@@ -279,6 +279,7 @@ class MultiplayerController {
       syncEntities();
     });
 
+    room.onMessage('peer_status', () => {}); // controller presence, not used here
     room.onMessage('weapon_fx', (fx: Record<string, unknown>) => {
       const weapon = fx.weapon;
       const x = Number(fx.x ?? 0);
