@@ -242,6 +242,7 @@ class MultiplayerController {
           lap: Number(p.lap ?? 1),
           checkpointIndex: Number(p.checkpointIndex ?? 0),
           finished: Boolean(p.finished),
+          finishTimeMs: Number(p.finishTimeMs ?? 0),
           vehicleId: String(p.vehicleId ?? 'car-sierra-red'),
           paintColor: String(p.paintColor ?? '#2563eb'),
           alive: p.alive !== false,

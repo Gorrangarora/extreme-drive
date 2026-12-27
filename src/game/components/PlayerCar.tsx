@@ -272,6 +272,9 @@ export function PlayerCar({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const state = useGameStore.getState();
+      if (e.defaultPrevented || state.controllerModalOpen || e.repeat) return;
+      if (state.paused && e.code !== 'Escape' && e.code !== 'KeyP') return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1333,6 +1336,7 @@ export function PlayerCar({
           nitroActiveRef={smoothNitroActiveRef}
           brakingRef={smoothBrakingRef}
           headlightsOn={headlightsMode === 'auto' ? undefined : headlightsMode === 'on'}
+          neon={mode !== 'racing'}
           showWeapons={showWeapons && mode !== 'racing'}
           isInteriorView={cameraStyle === 'cockpit'}
           damagePct={damagePct}

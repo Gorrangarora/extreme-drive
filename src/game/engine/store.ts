@@ -11,6 +11,11 @@ import {
 } from '../vehicles/catalog';
 import type { CombatVariant } from '../combat/arenas';
 
+import { resetTelemetry } from './telemetry';
+import { getTrackById } from '../racing/tracks';
+
+type MenuPage = 'home' | 'driver' | 'drive' | 'racing' | 'arena';
+
 export type GameScreen =
   | 'menu'
   | 'loading'
@@ -155,6 +160,10 @@ export interface AuthUserSummary {
 interface GameStoreState {
   // Navigation
   screen: GameScreen;
+  menuPage: MenuPage;
+  setMenuPage: (page: MenuPage) => void;
+  runId: number;
+  freeWeather: WeatherMode;
   mode: GameMode;
   paused: boolean;
   garageReturnToPlaying: boolean;
@@ -163,6 +172,7 @@ interface GameStoreState {
 
   // Settings & Vehicle Controls
   graphicsQuality: GraphicsQuality;
+  preferredQuality: GraphicsQuality | null;
   cameraStyle: CameraStyle;
   showMirrors: boolean;
   showWeapons: boolean;
@@ -367,17 +377,22 @@ export const useGameStore = create<GameStoreState>()(
   persist(
     (set, get) => ({
   screen: 'menu',
+  menuPage: 'home',
+  setMenuPage: (menuPage) => set({menuPage}),
+  runId: 0,
+  freeWeather: 'clear',
   mode: 'open_world',
   paused: false,
   garageReturnToPlaying: false,
   loadingProgress: 100,
   loadingLabel: 'Ready',
 
+  preferredQuality: null,
   graphicsQuality:
     typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'MEDIUM' : 'HIGH',
   cameraStyle: 'chase',
   showMirrors: false,
-  showWeapons: true,
+  showWeapons: false,
   headlightsMode: 'auto',
   steeringSensitivity: 1.0,
   masterVolume: 0.78,
@@ -459,7 +474,9 @@ export const useGameStore = create<GameStoreState>()(
   controllerTransport: 'none',
   controllerPingMs: 0,
 
-  setScreen: (screen) => set({ screen }),
+  setScreen: (screen) => set((s) => screen === 'menu'
+    ? { screen, graphicsQuality: s.preferredQuality ?? s.graphicsQuality, preferredQuality: null }
+    : { screen }),
   setPaused: (paused) => set({ paused }),
   setLoading: (loadingProgress, loadingLabel) => set({ loadingProgress, loadingLabel }),
 
@@ -471,16 +488,29 @@ export const useGameStore = create<GameStoreState>()(
     const maxHealth = Math.round(def.stats.maxHealth * (1 + (custom?.upgrades.armor ?? 0) * 0.08));
     const maxArmor = Math.round(def.stats.maxArmor + armorBonus);
 
+    const track = mode === 'racing' ? getTrackById(options?.trackId ?? state.selectedTrackId) : null;
+    const freeWeather = state.mode === 'open_world' ? state.weather : state.freeWeather;
+    resetTelemetry(Boolean(options?.multiplayer));
     set({
       mode,
+      menuPage: 'home',
+      runId: state.runId + 1,
+      loadingProgress: 0,
+      loadingLabel: track?.name ?? (mode === 'combat' ? 'Arena' : 'Free Drive'),
+      photoMode: false,
+      killFeed: [],
+      raceDistanceRemainingM: 0,
+      raceLastSplitDeltaMs: null,
+      showWeapons: mode === 'combat',
+      freeWeather,
+      weather: track?.weatherPreset ?? freeWeather,
       screen: 'playing',
       paused: false,
       health: maxHealth,
       maxHealth,
       armor: maxArmor,
       maxArmor,
-      timeOfDay: mode === 'open_world' ? 7.5 : state.timeOfDay,
-      autoDayNight: mode === 'open_world' ? true : state.autoDayNight,
+      timeOfDay: track?.timeOfDay ?? 7.5,
       mgAmmo: 9999,
       missileAmmo: 9999,
       mineAmmo: 9999,
@@ -510,7 +540,7 @@ export const useGameStore = create<GameStoreState>()(
     });
   },
 
-  setGraphicsQuality: (graphicsQuality) => set({ graphicsQuality }),
+  setGraphicsQuality: (graphicsQuality) => set({ graphicsQuality, preferredQuality: null }),
   cycleCameraStyle: () =>
     set((s) => {
       const order: CameraStyle[] = ['chase', 'far', 'hood', 'bumper', 'cockpit', 'side'];
@@ -639,22 +669,33 @@ export const useGameStore = create<GameStoreState>()(
     }),
     {
       name: 'extreme-drive-save-v1',
-      storage: createJSONStorage(() =>
-        typeof window !== 'undefined'
-          ? window.localStorage
-          : {
-              getItem: () => null,
-              setItem: () => {},
-              removeItem: () => {},
-            }
-      ),
+      storage: createJSONStorage(() => {
+        // Telemetry and the race clock update much more often than the save data.
+        const storage = typeof window !== 'undefined' ? window.localStorage : null;
+        let lastSaved: string | null = null;
+        return {
+          getItem(key) {
+            lastSaved = storage?.getItem(key) ?? null;
+            return lastSaved;
+          },
+          setItem(key, value) {
+            if (value === lastSaved) return;
+            storage?.setItem(key, value);
+            lastSaved = value;
+          },
+          removeItem(key) {
+            storage?.removeItem(key);
+            lastSaved = null;
+          },
+        };
+      }),
       partialize: (s) => ({
         credits: s.credits,
         xp: s.xp,
         selectedVehicleId: s.selectedVehicleId,
         unlockedVehicles: s.unlockedVehicles,
         customizations: s.customizations,
-        graphicsQuality: s.graphicsQuality,
+        graphicsQuality: s.preferredQuality ?? s.graphicsQuality,
         steeringSensitivity: s.steeringSensitivity,
         masterVolume: s.masterVolume,
         engineVolume: s.engineVolume,

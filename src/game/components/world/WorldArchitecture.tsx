@@ -334,6 +334,7 @@ export function WorldArchitecture({
 }) {
   const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
   const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
+  const freeDrive = useGameStore(s => s.mode === 'open_world');
   const timeOfDay = useGameStore((s) => s.timeOfDay);
   const weather = useGameStore((s) => s.weather);
   const isNight = timeOfDay < 6.2 || timeOfDay > 18.5;
@@ -1717,7 +1718,7 @@ export function WorldArchitecture({
       ))}
 
       {/* 7) Dedicated Stunt Parks, Paved Launch Runways & Glowing Sky Stunt Rings */}
-      {STUNT_RAMPS.map((rmp) => {
+      {freeDrive && STUNT_RAMPS.map((rmp) => {
         const pitch = Math.atan2(rmp.height, rmp.length);
         const hyp = Math.hypot(rmp.length, rmp.height);
         const baseTerrainY = getTerrainHeight(rmp.x, rmp.z);

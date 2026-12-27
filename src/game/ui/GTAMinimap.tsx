@@ -382,48 +382,15 @@ export function GTAMinimap({ onOpenWorldMap }: GTAMinimapProps) {
   const armorPct = Math.max(0, Math.min(100, (armor / Math.max(1, maxArmor)) * 100));
 
   return (
-    <div className="pointer-events-none select-none flex flex-col items-start gap-1.5">
-      <div className="flex items-center gap-1.5">
-        <div className="rounded-full bg-slate-950/80 px-2.5 py-0.5 text-[10px] font-semibold tracking-wider text-cyan-300 uppercase border border-cyan-500/30 shadow">
-          {mode === 'combat' ? 'Battle Arena' : biomeLabel}
-        </div>
-        {onOpenWorldMap && mode !== 'combat' && (
-          <button
-            onClick={onOpenWorldMap}
-            title="Click to open interactive GPS map [M]"
-            className="pointer-events-auto rounded-full bg-amber-500/20 hover:bg-amber-500/35 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-300 uppercase border border-amber-400/40 shadow cursor-pointer transition"
-          >
-            MAP [M]
-          </button>
-        )}
-      </div>
-      <div className="relative flex flex-col items-center">
-        <button
-          type="button"
-          onClick={mode !== 'combat' ? onOpenWorldMap : undefined}
-          title={mode !== 'combat' ? 'Click radar to open World Map & lock GPS waypoint' : undefined}
-          className={`pointer-events-auto relative rounded-full p-1 bg-slate-950/85 border-2 border-slate-600/80 shadow-[0_0_25px_rgba(0,0,0,0.75)] ${
-            mode !== 'combat' ? 'cursor-pointer hover:border-cyan-400/80 transition' : ''
-          }`}
-        >
-          <canvas ref={canvasRef} width={186} height={186} className="block rounded-full" />
-        </button>
-        {/* GTA 5 Style Health & Armor Bars right beneath Minimap */}
-        <div className="mt-1.5 grid grid-cols-2 gap-1.5 w-[188px] px-1">
-          <div className="h-2 rounded-sm bg-slate-900/90 border border-slate-700 overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 transition-all duration-150"
-              style={{ width: `${healthPct}%` }}
-            />
-          </div>
-          <div className="h-2 rounded-sm bg-slate-900/90 border border-slate-700 overflow-hidden">
-            <div
-              className="h-full bg-sky-400 transition-all duration-150"
-              style={{ width: `${armorPct}%` }}
-            />
-          </div>
-        </div>
-      </div>
+    <div className="ed-radar">
+      <button disabled={mode==='combat'} onClick={onOpenWorldMap}
+        title={mode==='combat' ? 'Arena' : biomeLabel+' · Open map (M)'}>
+        <canvas ref={canvasRef} width={186} height={186} />
+      </button>
+      {mode!=='racing' && <div>
+        <meter aria-label="Health" min={0} max={100} value={healthPct} />
+        <meter aria-label="Armor" min={0} max={100} value={armorPct} />
+      </div>}
     </div>
   );
 }

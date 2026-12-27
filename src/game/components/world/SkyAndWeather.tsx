@@ -9,7 +9,7 @@ import { liveTelemetry } from '../../engine/telemetry';
 
 export function SkyAndWeather() {
   const timeOfDayStore = useGameStore((s) => s.timeOfDay);
-  const autoDayNight = useGameStore((s) => s.autoDayNight);
+  const autoDayNight = useGameStore((s) => s.autoDayNight && s.mode === 'open_world');
   const setTimeOfDay = useGameStore((s) => s.setTimeOfDay);
   const weather = useGameStore((s) => s.weather);
   const graphicsQuality = useGameStore((s) => s.graphicsQuality);
@@ -91,7 +91,7 @@ export function SkyAndWeather() {
   const sunColTmp = useRef(new THREE.Color());
 
   useFrame((state, delta) => {
-    const dt = Math.min(delta, 0.05);
+    const dt = useGameStore.getState().paused ? 0 : Math.min(delta, 0.05);
     if (autoDayNight) {
       // Exact 60-second full 24-hour cycle (24 hours / 60s = 0.4 hours/sec)
       localTimeRef.current = (localTimeRef.current + dt * 0.4) % 24;

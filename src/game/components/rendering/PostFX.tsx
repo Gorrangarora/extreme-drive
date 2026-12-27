@@ -68,7 +68,7 @@ export function PostFX() {
   return (
     <>
       {shafts ? <primitive object={sun} /> : null}
-      <EffectComposer multisampling={0}>
+      <EffectComposer multisampling={0} autoClear={!shafts}>
         {quality === 'ULTRA' ? <N8AO halfRes aoRadius={1.6} intensity={1.15} distanceFalloff={0.8} /> : <></>}
         {high ? <primitive object={speedHaze} /> : <></>}
         {shafts ? (

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import './motorsport.css';
 
 export const metadata: Metadata = {
   title: 'EXTREME DRIVE — 3D Open World Racing & Car Combat',
@@ -18,7 +19,7 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: 'cover',
-  themeColor: '#020617',
+  themeColor: '#ecece8',
 };
 
 export default function RootLayout({
