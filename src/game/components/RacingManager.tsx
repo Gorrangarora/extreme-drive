@@ -428,14 +428,26 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
         .map((bi) => {
           const bcp = track.checkpoints[bi];
           return (
-            <group key={`race-boost-${bi}`} position={[bcp.x, bcp.y + 0.14, bcp.z]} rotation={[0, bcp.heading, 0]}>
-              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <group key={`race-boost-${bi}`} position={[bcp.x, bcp.y + 0.26, bcp.z]} rotation={[0, bcp.heading, 0]}>
+              <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={30}>
                 <planeGeometry args={[6.5, 9]} />
-                <meshBasicMaterial color="#0284c7" transparent opacity={0.45} />
+                <meshBasicMaterial
+                  color="#0284c7"
+                  transparent
+                  opacity={0.45}
+                  polygonOffset
+                  polygonOffsetFactor={-30}
+                  polygonOffsetUnits={-12}
+                />
               </mesh>
-              <mesh position={[0, 0.03, 1.5]} rotation={[-Math.PI / 2, 0, 0]}>
+              <mesh position={[0, 0.03, 1.5]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={31}>
                 <planeGeometry args={[4.8, 1.4]} />
-                <meshBasicMaterial color="#fef08a" />
+                <meshBasicMaterial
+                  color="#fef08a"
+                  polygonOffset
+                  polygonOffsetFactor={-32}
+                  polygonOffsetUnits={-14}
+                />
               </mesh>
             </group>
           );

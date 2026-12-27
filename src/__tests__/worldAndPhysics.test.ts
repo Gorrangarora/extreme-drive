@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BIOME_DISPLAY_NAMES,
   CHUNK_GRID_COUNT,
+  ROAD_NETWORK,
   STUNT_RAMPS,
   WORLD_HALF_SIZE,
   WORLD_LANDMARKS,
@@ -79,6 +80,30 @@ describe('World Map & 9 Biomes', () => {
     expect(getSurfaceGripMultiplier('sand', 1.0)).toBeLessThan(
       getSurfaceGripMultiplier('asphalt', 1.0)
     );
+  });
+
+  it('keeps road segments non-overlapping along coastal highway junction', () => {
+    const grandSouth = ROAD_NETWORK.find((r) => r.id === 'grand-highway-south');
+    const coastal = ROAD_NETWORK.find((r) => r.id === 'coastal-highway');
+    expect(grandSouth).toBeDefined();
+    expect(coastal).toBeDefined();
+    const lastGrand = grandSouth!.points[grandSouth!.points.length - 1];
+    expect(lastGrand.x).toBe(1280);
+    expect(lastGrand.z).toBe(320);
+
+    const seenSubsegments = new Set<string>();
+    for (const seg of ROAD_NETWORK) {
+      if (seg.elevated) continue;
+      for (let i = 0; i < seg.points.length - 1; i++) {
+        const a = seg.points[i];
+        const b = seg.points[i + 1];
+        const k1 = `${a.x},${a.z}->${b.x},${b.z}`;
+        const k2 = `${b.x},${b.z}->${a.x},${a.z}`;
+        const canonical = k1 < k2 ? k1 : k2;
+        expect(seenSubsegments.has(canonical)).toBe(false);
+        seenSubsegments.add(canonical);
+      }
+    }
   });
 });
 

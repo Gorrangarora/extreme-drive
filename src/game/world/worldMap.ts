@@ -770,7 +770,6 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
         { x: 480, y: 6, z: 880 },
         { x: 960, y: 4, z: 640 },
         { x: 1280, y: 2.5, z: 320 },
-        { x: 1280, y: 2, z: 0 },
       ],
       4
     ),

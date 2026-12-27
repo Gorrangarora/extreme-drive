@@ -44,48 +44,60 @@ function isClearOfRoad(x: number, z: number, extraMargin: number): boolean {
   return road.distance >= road.width * 0.5 + extraMargin;
 }
 
-const ROAD_KIND_PRIORITY: Record<RoadSegmentDef['kind'], number> = {
-  dirt: 0.06,
-  snow: 0.075,
-  mountain: 0.085,
-  city: 0.095,
-  highway: 0.11,
-  drag: 0.115,
-  bridge: 0.125,
-  tunnel: 0.12,
-};
+function getRoadBaseScore(seg: RoadSegmentDef): number {
+  if (seg.elevated || seg.kind === 'bridge') return 500;
+  if (seg.id === 'ew-boulevard') return 420;
+  if (seg.id === 'ns-spine-south') return 410;
+  if (seg.kind === 'highway' || seg.kind === 'drag') return 380;
+  if (seg.id === 'city-ring-road') return 350;
+  if (seg.kind === 'city') return 250;
+  if (seg.kind === 'snow' || seg.kind === 'mountain') return 150;
+  return 50;
+}
 
-function resampleRoadPoints(seg: RoadSegmentDef, maxStepM = 18): RoadSegmentDef['points'] {
-  const pts = seg.points;
-  if (pts.length < 2) return pts;
-  const out: RoadSegmentDef['points'] = [];
-  const count = seg.closed ? pts.length : pts.length - 1;
+const ROAD_SORTED_RANKS: Map<string, number> = (() => {
+  const ordered = ROAD_NETWORK.map((seg, idx) => ({
+    id: seg.id,
+    score: getRoadBaseScore(seg) * 100 + idx,
+  })).sort((a, b) => a.score - b.score);
+  const map = new Map<string, number>();
+  ordered.forEach((item, rank) => map.set(item.id, rank));
+  return map;
+})();
 
-  for (let i = 0; i < count; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    const dist = Math.hypot(b.x - a.x, b.z - a.z);
-    const steps = seg.elevated ? 1 : Math.max(1, Math.ceil(dist / maxStepM));
-    for (let s = 0; s < steps; s++) {
-      const t = s / steps;
-      out.push({
+function getRoadLayerTier(seg: RoadSegmentDef, segIdx: number): number {
+  // Strictly unique rank 0..N-1 per road segment so no crossing or adjacent roads share Y or depth bias.
+  return ROAD_SORTED_RANKS.get(seg.id) ?? segIdx;
+}
+
+function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.BufferGeometry {
+  const srcPts = seg.points;
+  const srcCount = srcPts.length;
+  const densePts: Array<{ x: number; y: number; z: number }> = [];
+  const edgeLimit = seg.closed ? srcCount : srcCount - 1;
+  const stepDist = seg.elevated ? 20 : 12;
+
+  for (let i = 0; i < edgeLimit; i++) {
+    const a = srcPts[i];
+    const b = srcPts[(i + 1) % srcCount];
+    const edgeLen = Math.hypot(b.x - a.x, b.z - a.z);
+    const subSteps = Math.max(1, Math.ceil(edgeLen / stepDist));
+    for (let s = 0; s < subSteps; s++) {
+      const t = s / subSteps;
+      densePts.push({
         x: a.x + (b.x - a.x) * t,
         y: a.y + (b.y - a.y) * t,
         z: a.z + (b.z - a.z) * t,
       });
     }
   }
-  if (!seg.closed) {
-    out.push(pts[pts.length - 1]);
+  if (!seg.closed && srcCount > 0) {
+    densePts.push(srcPts[srcCount - 1]);
   }
-  return out;
-}
 
-function buildRoadRibbonGeometry(seg: RoadSegmentDef): THREE.BufferGeometry {
-  const pts = resampleRoadPoints(seg, 18);
-  const n = pts.length;
+  const n = densePts.length;
   const halfW = seg.width * 0.5;
-  const yOffset = ROAD_KIND_PRIORITY[seg.kind] ?? 0.09;
+  const yLift = 0.12 + layerTier * 0.003;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -97,9 +109,9 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef): THREE.BufferGeometry {
 
   const limit = seg.closed ? n + 1 : n;
   for (let i = 0; i < limit; i++) {
-    const p = pts[i % n];
-    const prev = seg.closed ? pts[(i - 1 + n) % n] : pts[Math.max(0, i - 1)];
-    const next = seg.closed ? pts[(i + 1) % n] : pts[Math.min(n - 1, i + 1)];
+    const p = densePts[i % n];
+    const prev = seg.closed ? densePts[(i - 1 + n) % n] : densePts[Math.max(0, i - 1)];
+    const next = seg.closed ? densePts[(i + 1) % n] : densePts[Math.min(n - 1, i + 1)];
 
     let dx = next.x - prev.x;
     let dz = next.z - prev.z;
@@ -109,13 +121,25 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef): THREE.BufferGeometry {
 
     const nx = -dz;
     const nz = dx;
-    const y = (seg.elevated ? p.y : getTerrainHeight(p.x, p.z)) + yOffset;
+    const lx = p.x + nx * halfW;
+    const lz = p.z + nz * halfW;
+    const rx = p.x - nx * halfW;
+    const rz = p.z - nz * halfW;
 
-    leftPts.push([p.x + nx * halfW, y, p.z + nz * halfW]);
-    rightPts.push([p.x - nx * halfW, y, p.z - nz * halfW]);
+    const groundY = seg.elevated
+      ? p.y
+      : Math.max(
+          getTerrainHeight(p.x, p.z),
+          getTerrainHeight(lx, lz),
+          getTerrainHeight(rx, rz)
+        );
+    const y = groundY + yLift;
+
+    leftPts.push([lx, y, lz]);
+    rightPts.push([rx, y, rz]);
 
     if (i > 0) {
-      const pPrev = pts[(i - 1) % n];
+      const pPrev = densePts[(i - 1) % n];
       accumV += Math.hypot(p.x - pPrev.x, p.z - pPrev.z) / 18;
     }
     vCoords.push(accumV);
@@ -175,23 +199,32 @@ function AnimatedServiceGarage({
   return (
     <group position={[landmark.x, gy, landmark.z]} rotation={[0, rotY, 0]}>
       {/* Smooth Flush Roadside Drive-In Apron Pad leading off Highway */}
-      <mesh position={[0, 0.05, 5.5]} receiveShadow>
+      <mesh position={[0, 0.02, 5.5]} receiveShadow>
         <boxGeometry args={[12.5, 0.08, 18]} />
         <meshStandardMaterial color="#334155" roughness={0.82} />
       </mesh>
       {/* Yellow/Black Garage Bay Safety Border Stripes */}
-      <mesh position={[-5.4, 0.1, 3.8]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[-5.4, 0.24, 3.8]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={28}>
         <planeGeometry args={[0.45, 13]} />
-        <meshBasicMaterial color="#facc15" />
+        <meshBasicMaterial color="#facc15" polygonOffset polygonOffsetFactor={-28} polygonOffsetUnits={-10} />
       </mesh>
-      <mesh position={[5.4, 0.1, 3.8]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[5.4, 0.24, 3.8]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={28}>
         <planeGeometry args={[0.45, 13]} />
-        <meshBasicMaterial color="#facc15" />
+        <meshBasicMaterial color="#facc15" polygonOffset polygonOffsetFactor={-28} polygonOffsetUnits={-10} />
       </mesh>
       {/* Glowing Entry Pad Ring right at Street Threshold */}
-      <mesh position={[0, 0.11, 8.2]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 0.25, 8.2]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={29}>
         <ringGeometry args={[3.4, 4.4, 28]} />
-        <meshBasicMaterial ref={beaconMatRef} color="#10b981" transparent opacity={0.85} side={THREE.DoubleSide} />
+        <meshBasicMaterial
+          ref={beaconMatRef}
+          color="#10b981"
+          transparent
+          opacity={0.85}
+          side={THREE.DoubleSide}
+          polygonOffset
+          polygonOffsetFactor={-29}
+          polygonOffsetUnits={-10}
+        />
       </mesh>
 
       {/* Open-Bay Garage Structure: Left, Right & Rear Solid Walls (Front Bay is Open Behind Shutter!) */}
@@ -380,7 +413,11 @@ export function WorldArchitecture({
 
   const riverGeo = useMemo(() => buildRiverWaterGeometry(), []);
   const roadGeometries = useMemo(
-    () => ROAD_NETWORK.map((seg) => ({ seg, geo: buildRoadRibbonGeometry(seg) })),
+    () =>
+      ROAD_NETWORK.map((seg, idx) => {
+        const tier = getRoadLayerTier(seg, idx);
+        return { seg, tier, geo: buildRoadRibbonGeometry(seg, tier) };
+      }),
     []
   );
 
@@ -973,12 +1010,12 @@ export function WorldArchitecture({
 
   return (
     <group>
-      {/* 1. REALISTIC TEXTURED ASPHALT ROADS WITH BUMP MAP & WET RAIN RESPONSE */}
-      {roadGeometries.map(({ seg, geo }) => {
+      {/* 1. REALISTIC TEXTURED ASPHALT ROADS WITH HIERARCHICAL DEPTH LAYERING (ZERO Z-FIGHTING) */}
+      {roadGeometries.map(({ seg, tier, geo }) => {
         const isDirt = seg.kind === 'dirt';
         const isSnow = seg.kind === 'snow';
         return (
-          <mesh key={seg.id} geometry={geo} receiveShadow>
+          <mesh key={seg.id} geometry={geo} renderOrder={tier + 1} receiveShadow>
             <meshStandardMaterial
               map={isDirt ? null : asphaltTex}
               bumpMap={isDirt ? null : asphaltBump}
@@ -988,7 +1025,8 @@ export function WorldArchitecture({
               metalness={isRaining && !isDirt ? 0.36 : 0.05}
               envMapIntensity={isRaining && !isDirt ? 1.8 : 0.75}
               polygonOffset
-              polygonOffsetFactor={-1}
+              polygonOffsetFactor={-(tier + 2)}
+              polygonOffsetUnits={-(tier + 2) * 2}
             />
           </mesh>
         );
@@ -1017,7 +1055,8 @@ export function WorldArchitecture({
             friction={0.02}
             restitution={0.1}
           />
-          <mesh position={[0, -0.35, 0]} receiveShadow castShadow>
+          {/* Concrete deck visual box lowered 0.11m beneath collider top so it never z-fights with road ribbons */}
+          <mesh position={[0, -0.46, 0]} receiveShadow castShadow>
             <boxGeometry args={[b.width + 0.6, 0.7, b.len]} />
             <meshStandardMaterial color="#475569" roughness={0.85} />
           </mesh>
@@ -1206,11 +1245,18 @@ export function WorldArchitecture({
               [-5, -2.5, 0, 2.5, 5].map((stripeX, si) => (
                 <mesh
                   key={`ns-${ci}-${si}`}
-                  position={[stripeX, 0.08, off]}
+                  position={[stripeX, 0.25, off]}
                   rotation={[-Math.PI / 2, 0, 0]}
+                  renderOrder={30}
                 >
                   <planeGeometry args={[1.1, 2.6]} />
-                  <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
+                  <meshStandardMaterial
+                    color="#e2e8f0"
+                    roughness={0.85}
+                    polygonOffset
+                    polygonOffsetFactor={-30}
+                    polygonOffsetUnits={-12}
+                  />
                 </mesh>
               ))
             )}
@@ -1218,11 +1264,18 @@ export function WorldArchitecture({
               [-5, -2.5, 0, 2.5, 5].map((stripeZ, si) => (
                 <mesh
                   key={`ew-${ci}-${si}`}
-                  position={[off, 0.08, stripeZ]}
+                  position={[off, 0.25, stripeZ]}
                   rotation={[-Math.PI / 2, 0, 0]}
+                  renderOrder={30}
                 >
                   <planeGeometry args={[2.6, 1.1]} />
-                  <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
+                  <meshStandardMaterial
+                    color="#e2e8f0"
+                    roughness={0.85}
+                    polygonOffset
+                    polygonOffsetFactor={-30}
+                    polygonOffsetUnits={-12}
+                  />
                 </mesh>
               ))
             )}
@@ -1317,15 +1370,22 @@ export function WorldArchitecture({
       ))}
 
       {/* Downtown Shopping Parking Plaza with Parked Cars */}
-      <group position={[210, 2.04, 70]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <group position={[210, 2.08, 70]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={18} receiveShadow>
           <planeGeometry args={[52, 52]} />
-          <meshStandardMaterial map={sidewalkTex} color="#374151" roughness={0.88} />
+          <meshStandardMaterial
+            map={sidewalkTex}
+            color="#374151"
+            roughness={0.88}
+            polygonOffset
+            polygonOffsetFactor={-18}
+            polygonOffsetUnits={-8}
+          />
         </mesh>
         {[-16, -6, 6, 16].map((px, i) => (
-          <mesh key={i} position={[px, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <mesh key={i} position={[px, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={28}>
             <planeGeometry args={[0.3, 22]} />
-            <meshBasicMaterial color="#ca8a04" />
+            <meshBasicMaterial color="#ca8a04" polygonOffset polygonOffsetFactor={-28} polygonOffsetUnits={-10} />
           </mesh>
         ))}
         {/* Parked Static Cars in Shopping Lot */}
@@ -1703,29 +1763,31 @@ export function WorldArchitecture({
         return (
           <group key={rmp.id} position={[rmp.x, baseTerrainY, rmp.z]} rotation={[0, rmp.rotY, 0]}>
             {/* Flat Paved Approach Runway leading cleanly up to Ramp Entry */}
-            <mesh position={[0, 0.08, -rmp.runwayLength * 0.5 - rmp.length * 0.42]} receiveShadow>
-              <boxGeometry args={[rmp.width + 2.5, 0.12, rmp.runwayLength]} />
+            <mesh position={[0, 0.21, -rmp.runwayLength * 0.5 - rmp.length * 0.42]} receiveShadow>
+              <boxGeometry args={[rmp.width + 2.5, 0.16, rmp.runwayLength]} />
               <meshStandardMaterial color="#1e293b" roughness={0.82} />
             </mesh>
             {/* Runway Yellow Edge Markings + Illuminated Center Launch Boost Chevrons */}
             {[-1, 1].map((sx) => (
               <mesh
                 key={sx}
-                position={[sx * (rmp.width * 0.5 + 0.6), 0.16, -rmp.runwayLength * 0.5 - rmp.length * 0.42]}
+                position={[sx * (rmp.width * 0.5 + 0.6), 0.31, -rmp.runwayLength * 0.5 - rmp.length * 0.42]}
                 rotation={[-Math.PI / 2, 0, 0]}
+                renderOrder={30}
               >
                 <planeGeometry args={[0.45, rmp.runwayLength - 2]} />
-                <meshBasicMaterial color="#facc15" />
+                <meshBasicMaterial color="#facc15" polygonOffset polygonOffsetFactor={-30} polygonOffsetUnits={-12} />
               </mesh>
             ))}
             {[0.25, 0.5, 0.78].map((frac, fi) => (
               <mesh
                 key={fi}
-                position={[0, 0.17, -rmp.runwayLength * frac - rmp.length * 0.42]}
+                position={[0, 0.32, -rmp.runwayLength * frac - rmp.length * 0.42]}
                 rotation={[-Math.PI / 2, 0, 0]}
+                renderOrder={31}
               >
                 <planeGeometry args={[rmp.width * 0.42, 4.2]} />
-                <meshBasicMaterial color={rmp.color} />
+                <meshBasicMaterial color={rmp.color} polygonOffset polygonOffsetFactor={-32} polygonOffsetUnits={-12} />
               </mesh>
             ))}
 

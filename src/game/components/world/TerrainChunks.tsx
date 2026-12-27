@@ -144,6 +144,9 @@ function TerrainChunk({ cx, cz, withPhysics, segments, detailTex, bumpTex }: Chu
         bumpScale={0.45}
         roughness={0.94}
         metalness={0.02}
+        polygonOffset
+        polygonOffsetFactor={2}
+        polygonOffsetUnits={4}
       />
     </mesh>
   );

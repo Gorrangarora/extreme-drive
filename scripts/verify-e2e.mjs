@@ -158,6 +158,9 @@ async function main() {
     assert.equal(combatA.state.phase, 'active', 'CombatRoom should enter active phase');
 
     const initialHealthB = combatA.state.players.get(combatB.sessionId).health;
+    const fighterA = combatA.state.players.get(combatA.sessionId);
+    combatA.send('fire', { weapon: 'missile', x: fighterA.x, y: fighterA.y, z: fighterA.z });
+    await new Promise((r) => setTimeout(r, 80));
     combatA.send('hit', { targetSessionId: combatB.sessionId, damage: 60 });
     await new Promise((r) => setTimeout(r, 250));
     const afterHealthB = combatA.state.players.get(combatB.sessionId).health;
