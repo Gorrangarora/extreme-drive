@@ -30,6 +30,7 @@ export interface RemoteRacerBlip {
   lap: number;
   checkpointIndex: number;
   finished: boolean;
+  finishTimeMs?: number;
   vehicleId: string;
   paintColor: string;
   alive: boolean;
@@ -124,7 +125,7 @@ export interface LiveTelemetry {
   pendingControllerActions: ControllerAction[];
 }
 
-export const liveTelemetry: LiveTelemetry = {
+const initialTelemetry = (): LiveTelemetry => ({
   x: 0,
   y: 2.8,
   z: 40,
@@ -203,4 +204,15 @@ export const liveTelemetry: LiveTelemetry = {
     lastPacketAt: 0,
   },
   pendingControllerActions: [],
-};
+});
+
+export const liveTelemetry = initialTelemetry();
+
+export function resetTelemetry(online: boolean) {
+  // Keep the phone link and the active room across scene mounts.
+  const { remoteController, remoteEntities } = liveTelemetry;
+  Object.assign(liveTelemetry, initialTelemetry(), {
+    remoteController,
+    remoteEntities: online ? remoteEntities : [],
+  });
+}

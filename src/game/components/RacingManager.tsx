@@ -78,7 +78,8 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       raceCountdown: 3,
       raceLap: 1,
       raceTotalLaps: track.laps,
-      raceCheckpoint: 1,
+      raceCheckpoint: playerCpRef.current + 1,
+      raceDistanceRemainingM: Math.round(Math.hypot(cp.x-track.checkpoints[0].x, cp.z-track.checkpoints[0].z)),
       raceTotalCheckpoints: track.checkpoints.length,
       racePosition: 1,
       raceTotalRacers: isMultiplayerRace ? Math.max(1, liveTelemetry.remoteEntities.length + 1) : 6,
@@ -171,7 +172,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
 
     if (store.raceStatus !== 'racing') return;
 
-    elapsedMsRef.current += dt * 1000;
+    elapsedMsRef.current += delta * 1000;
     boostCooldownRef.current = Math.max(0, boostCooldownRef.current - dt);
 
     // Track Boost Pad near Checkpoint 1 & half-lap straight
@@ -210,14 +211,16 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       // Live split delta against personal best pace on this track
       const pbMs = store.bestLapMsByTrack[track.id];
       if (pbMs !== undefined && cps.length > 0) {
-        const totalGates = track.isCircuit ? cps.length * track.laps : cps.length;
+        const totalGates = track.isCircuit ? cps.length * track.laps : cps.length - 1;
         const expectedAtGate = (pbMs * playerClearedRef.current) / Math.max(1, totalGates);
         store.setRaceState({
           raceLastSplitDeltaMs: Math.round(elapsedMsRef.current - expectedAtGate),
         });
       }
 
-      if (nextIdx >= cps.length) {
+      // Circuits end when the start line is crossed again.
+      const endOfLap = track.isCircuit ? playerCpRef.current === 0 : nextIdx === cps.length;
+      if (endOfLap) {
         if (!track.isCircuit || playerLapRef.current >= track.laps) {
           playerFinishedRef.current = true;
           playerFinishTimeRef.current = Math.round(elapsedMsRef.current);
@@ -250,7 +253,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
                   name: rem.name,
                   vehicleId: rem.vehicleId,
                   finished: rem.finished,
-                  finishTimeMs: rem.finished ? playerFinishTimeRef.current + 1200 : playerFinishTimeRef.current + 5500,
+                  finishTimeMs: rem.finishTimeMs ?? 0,
                   checkpointsCleared: (rem.lap - 1) * cps.length + rem.checkpointIndex,
                   x: rem.x,
                   z: rem.z,
@@ -279,7 +282,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
               id: r.id,
               name: r.name,
               position: pos,
-              timeMs: r.finishTimeMs || Math.round(elapsedMsRef.current + pos * 1800),
+              timeMs: Math.round(r.finishTimeMs),
               isPlayer: r.isPlayer,
               vehicleId: r.vehicleId,
               rewardCredits: reward,
@@ -303,13 +306,14 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
 
           store.setRaceState({
             raceStatus: 'finished',
+            raceElapsedMs: playerFinishTimeRef.current,
             racePosition: playerResult?.position ?? 1,
             raceResults: results,
           });
           return;
         } else {
           playerLapRef.current += 1;
-          playerCpRef.current = 0;
+          playerCpRef.current = 1;
           store.pushKillFeed(
             playerLapRef.current >= track.laps
               ? `FINAL LAP (${playerLapRef.current}/${track.laps})!`
@@ -318,7 +322,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
           );
         }
       } else {
-        playerCpRef.current = nextIdx;
+        playerCpRef.current = nextIdx % cps.length;
       }
 
       const nextTarget = cps[playerCpRef.current];
@@ -341,7 +345,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
         ? liveTelemetry.remoteEntities.map((rem) => ({
             id: rem.id,
             finished: rem.finished,
-            finishTimeMs: 0,
+            finishTimeMs: rem.finishTimeMs ?? 0,
             checkpointsCleared: (rem.lap - 1) * cps.length + rem.checkpointIndex,
             x: rem.x,
             z: rem.z,
@@ -533,7 +537,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
             position={[0, -300, 0]}
           >
             <CuboidCollider sensor args={[0.98, 0.5, 2.25]} position={[0, 0.58, 0]} />
-            <VehicleModel vehicleId={c.id} paintColorOverride={c.color} showWeapons={false} />
+            <VehicleModel vehicleId={c.id} paintColorOverride={c.color} showWeapons={false} neon={false} />
           </RigidBody>
         ))}
     </group>

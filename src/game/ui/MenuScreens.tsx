@@ -1,490 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, LogOut } from 'lucide-react';
 import {
-  ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  LogOut,
-  Gamepad2,
-  Play,
-  QrCode,
-  Settings,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
-import { useGameStore, type GraphicsQuality, type KeybindMap, type TouchControlMode } from '../engine/store';
+  useGameStore,
+  type GraphicsQuality,
+  type KeybindMap,
+  type TouchControlMode,
+} from '../engine/store';
 import { RACE_TRACKS } from '../racing/tracks';
-import { COMBAT_ARENAS, type CombatVariant } from '../combat/arenas';
-import { VEHICLES, computeEffectiveStats } from '../vehicles/catalog';
+import { VEHICLES } from '../vehicles/catalog';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase';
 import { syncProfileFromCloud } from '../engine/cloudSync';
-import { audioEngine } from '../engine/audio';
 import { GameLogo } from './GameLogo';
-import ShowcaseCanvas from '../components/ShowcaseCanvas';
-
-type MenuTab = 'open_world' | 'racing' | 'combat';
-
-export function MainMenu() {
-  const setScreen = useGameStore((s) => s.setScreen);
-  const startMode = useGameStore((s) => s.startMode);
-  const selectedVehicleId = useGameStore((s) => s.selectedVehicleId);
-  const selectVehicle = useGameStore((s) => s.selectVehicle);
-  const customizations = useGameStore((s) => s.customizations);
-  const updateCustomization = useGameStore((s) => s.updateCustomization);
-  const credits = useGameStore((s) => s.credits);
-  const user = useGameStore((s) => s.user);
-  const muted = useGameStore((s) => s.muted);
-  const setAudioSettings = useGameStore((s) => s.setAudioSettings);
-  const controllerConnected = useGameStore((s) => s.controllerConnected);
-  const setControllerModalOpen = useGameStore((s) => s.setControllerModalOpen);
-
-  const [activeTab, setActiveTab] = useState<MenuTab>('open_world');
-  const [chosenTrackId, setChosenTrackId] = useState(RACE_TRACKS[0].id);
-  const [chosenArenaId, setChosenArenaId] = useState(COMBAT_ARENAS[0].id);
-  const [chosenVariant, setChosenVariant] = useState<CombatVariant>('ffa');
-
-  const activeIdx = Math.max(
-    0,
-    VEHICLES.findIndex((v) => v.id === selectedVehicleId)
-  );
-  const activeCar = VEHICLES[activeIdx];
-  const activeStats = computeEffectiveStats(activeCar, customizations[activeCar.id]);
-
-  const cycleCar = (dir: -1 | 1) => {
-    audioEngine.playUiClick();
-    const nextIdx = (activeIdx + dir + VEHICLES.length) % VEHICLES.length;
-    selectVehicle(VEHICLES[nextIdx].id);
-  };
-
-  const launchCurrentMode = () => {
-    audioEngine.playUiClick();
-    if (activeTab === 'open_world') {
-      startMode('open_world');
-    } else if (activeTab === 'racing') {
-      startMode('racing', { trackId: chosenTrackId, multiplayer: false });
-    } else {
-      startMode('combat', {
-        arenaId: chosenArenaId,
-        combatVariant: chosenVariant,
-        multiplayer: false,
-      });
-    }
-  };
-
-  return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#080a0f] text-zinc-100 select-none">
-      {/* Full-Screen Wet Tarmac 3D Car Showroom */}
-      <div className="absolute inset-0">
-        <ShowcaseCanvas />
-      </div>
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#080a0f]/95 via-[#080a0f]/45 to-[#080a0f]/60" />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#080a0f] via-transparent to-[#080a0f]/80" />
-
-      {/* TOP COMMERCIAL MOTORSPORT HEADER NAV */}
-      <header className="relative z-10 flex items-center justify-between border-b border-white/10 px-8 py-4 backdrop-blur-sm bg-black/35">
-        <div className="flex items-center gap-8">
-          <GameLogo size="md" showSubtitle />
-
-          <nav className="hidden lg:flex items-center gap-1 text-xs font-black tracking-widest uppercase">
-            {(
-              [
-                { id: 'open_world', label: 'Free Drive' },
-                { id: 'racing', label: 'Racing' },
-                { id: 'combat', label: 'Smash Arena' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  setActiveTab(tab.id);
-                }}
-                className={`px-4 py-2 transition border-b-2 ${
-                  activeTab === tab.id
-                    ? 'border-red-500 text-white bg-white/5'
-                    : 'border-transparent text-zinc-400 hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-
-            <span className="mx-2 h-4 w-px bg-white/15" />
-
-            {(
-              [
-                { id: 'multiplayer', label: 'Online' },
-                { id: 'garage', label: 'Garage' },
-                { id: 'leaderboards', label: 'Rankings' },
-                { id: 'profile', label: 'Profile' },
-                { id: 'settings', label: 'Options' },
-              ] as const
-            ).map((nav) => (
-              <button
-                key={nav.id}
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  setScreen(nav.id);
-                }}
-                className="px-3.5 py-2 text-zinc-400 hover:text-white transition"
-              >
-                {nav.label}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                audioEngine.playUiClick();
-                setControllerModalOpen(true);
-              }}
-              className={`ml-1 inline-flex items-center gap-1.5 rounded border px-3 py-1.5 transition ${
-                controllerConnected
-                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-                  : 'border-cyan-400/35 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
-              }`}
-              title="Pair Phone Gaming Emulator via QR Code"
-            >
-              <Gamepad2 className="h-3.5 w-3.5" />
-              Phone Pad
-              {controllerConnected && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />}
-            </button>
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => {
-              audioEngine.resume();
-              setAudioSettings({ muted: !muted });
-            }}
-            title={muted ? 'Unmute Audio' : 'Mute Audio'}
-            className="p-2 text-zinc-300 hover:text-white transition border border-white/10 bg-black/40"
-          >
-            {muted ? <VolumeX className="h-4 w-4 text-red-400" /> : <Volume2 className="h-4 w-4" />}
-          </button>
-
-          <div className="text-right border-l border-white/15 pl-4">
-            <div className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
-              {user.username}
-            </div>
-            <div className="font-mono text-sm font-black text-amber-400">
-              ${credits.toLocaleString()}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* MAIN SHOWROOM FOREGROUND */}
-      <div className="relative z-10 flex h-[calc(100vh-74px)] flex-col justify-between p-8">
-        {/* Mobile/Compact Nav Row */}
-        <div className="flex lg:hidden flex-wrap gap-2">
-          {(['open_world', 'racing', 'combat'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setActiveTab(t)}
-              className={`px-3 py-1.5 text-xs font-black uppercase tracking-wider ${
-                activeTab === t ? 'bg-red-600 text-white' : 'bg-black/60 text-zinc-300'
-              }`}
-            >
-              {t.replace('_', ' ')}
-            </button>
-          ))}
-          {(['multiplayer', 'garage', 'leaderboards', 'profile', 'settings'] as const).map((s) => (
-            <button
-              key={s}
-              onClick={() => setScreen(s)}
-              className="px-3 py-1.5 text-xs font-bold uppercase bg-black/60 text-zinc-300"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-
-        {/* Middle-Right Mode Configuration Panel (Track / Arena Selectors) */}
-        <div className="flex flex-1 items-center justify-end">
-          {activeTab === 'racing' && (
-            <div className="w-full max-w-md bg-black/75 backdrop-blur-md border-l-4 border-red-600 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase tracking-[0.2em] text-red-500">
-                  Event Selection
-                </span>
-                <button
-                  onClick={() => setScreen('multiplayer')}
-                  className="text-[11px] font-bold uppercase text-amber-400 hover:underline"
-                >
-                  Open Online Lobbies →
-                </button>
-              </div>
-              <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
-                {RACE_TRACKS.map((tr) => (
-                  <button
-                    key={tr.id}
-                    onClick={() => {
-                      audioEngine.playUiClick();
-                      setChosenTrackId(tr.id);
-                    }}
-                    className={`w-full px-3.5 py-2.5 text-left transition border-l-2 ${
-                      chosenTrackId === tr.id
-                        ? 'border-amber-400 bg-white/10 text-white'
-                        : 'border-transparent bg-white/5 text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
-                      <span className="text-amber-400">{tr.category}</span>
-                      <span>
-                        {tr.laps} {tr.laps > 1 ? 'Laps' : 'Sprint'} • {tr.difficulty}
-                      </span>
-                    </div>
-                    <div className="font-black text-sm mt-0.5">{tr.name}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'combat' && (
-            <div className="w-full max-w-md bg-black/75 backdrop-blur-md border-l-4 border-amber-500 p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase tracking-[0.2em] text-amber-500">
-                  Arena Rules
-                </span>
-                <button
-                  onClick={() => setScreen('multiplayer')}
-                  className="text-[11px] font-bold uppercase text-amber-400 hover:underline"
-                >
-                  Online Combat →
-                </button>
-              </div>
-              <div className="space-y-1.5">
-                {COMBAT_ARENAS.map((a) => (
-                  <button
-                    key={a.id}
-                    onClick={() => {
-                      audioEngine.playUiClick();
-                      setChosenArenaId(a.id);
-                    }}
-                    className={`w-full px-3.5 py-2.5 text-left border-l-2 ${
-                      chosenArenaId === a.id
-                        ? 'border-amber-400 bg-white/10 text-white'
-                        : 'border-transparent bg-white/5 text-zinc-400'
-                    }`}
-                  >
-                    <div className="font-black text-sm">{a.name}</div>
-                    <div className="text-[11px] text-zinc-400">{a.description}</div>
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: 'ffa', label: 'Free-For-All' },
-                    { id: 'team', label: 'Team Battle' },
-                    { id: 'last_car_standing', label: 'Last Car' },
-                  ] as const
-                ).map((v) => (
-                  <button
-                    key={v.id}
-                    onClick={() => {
-                      audioEngine.playUiClick();
-                      setChosenVariant(v.id);
-                    }}
-                    className={`py-2 text-[11px] font-black uppercase tracking-wider ${
-                      chosenVariant === v.id
-                        ? 'bg-amber-500 text-black'
-                        : 'bg-white/5 text-zinc-300'
-                    }`}
-                  >
-                    {v.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* BOTTOM MOTORSPORT LAUNCH DECK */}
-        <div className="flex flex-wrap items-end justify-between gap-6">
-          {/* Left: Mode Headline + Skewed Play CTA */}
-          <div className="space-y-4 max-w-xl">
-            <div>
-              <div className="text-xs font-black uppercase tracking-[0.28em] text-red-500">
-                {activeTab === 'open_world'
-                  ? 'Mode 01 // Free Roam'
-                  : activeTab === 'racing'
-                    ? 'Mode 02 // Championship'
-                    : 'Mode 03 // Smash & Crash'}
-              </div>
-              <h1 className="mt-1 text-4xl md:text-5xl font-black italic uppercase tracking-tight text-white">
-                {activeTab === 'open_world'
-                  ? 'Open World Free Drive'
-                  : activeTab === 'racing'
-                    ? RACE_TRACKS.find((t) => t.id === chosenTrackId)?.name
-                    : COMBAT_ARENAS.find((a) => a.id === chosenArenaId)?.name}
-              </h1>
-              <p className="mt-1 text-xs text-zinc-400">
-                {activeTab === 'open_world'
-                  ? 'Explore 9 connected biomes with live traffic, traffic signals, police pursuits, day/night & dynamic weather.'
-                  : activeTab === 'racing'
-                    ? 'Compete across 7 distinct racing tracks with lap checkpoints, AI rivals, or online Colyseus multiplayer.'
-                    : 'Battle with twin machine guns, homing missiles, proximity mines, and arena power-ups.'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                onClick={launchCurrentMode}
-                className="flex items-center gap-3 bg-red-600 hover:bg-red-500 px-9 py-3.5 text-base font-black italic uppercase tracking-wider text-white shadow-[0_0_25px_rgba(220,38,38,0.45)] transition transform -skew-x-12"
-              >
-                <span className="flex items-center gap-2 skew-x-12">
-                  <Play className="h-5 w-5 fill-white" />
-                  {activeTab === 'open_world'
-                    ? 'Enter World'
-                    : activeTab === 'racing'
-                      ? 'Start Race'
-                      : 'Enter Arena'}
-                </span>
-              </button>
-
-              <button
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  setScreen('garage');
-                }}
-                className="border border-white/25 bg-black/50 hover:bg-white/10 px-6 py-3.5 text-sm font-black uppercase tracking-wider text-zinc-200 transition -skew-x-12"
-              >
-                <span className="block skew-x-12">Customize Car</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  audioEngine.playUiClick();
-                  setControllerModalOpen(true);
-                }}
-                className={`border px-5 py-3.5 text-sm font-black uppercase tracking-wider transition -skew-x-12 ${
-                  controllerConnected
-                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                    : 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-                }`}
-              >
-                <span className="flex items-center gap-2 skew-x-12">
-                  <QrCode className="h-4 w-4" />
-                  {controllerConnected ? 'Phone Paired' : 'Phone Emulator'}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Right: Active Vehicle Switcher, Factory Swatches & Telemetry Bars */}
-          <div className="w-full sm:w-96 rounded-2xl border border-white/12 bg-slate-950/80 backdrop-blur-xl p-4 space-y-3 shadow-[0_12px_45px_rgba(0,0,0,0.65)]">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                onClick={() => cycleCar(-1)}
-                className="rounded-lg border border-white/10 bg-white/5 p-2 hover:bg-white/15 hover:border-cyan-400/50 text-zinc-200 transition"
-                title="Previous Vehicle"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <div className="text-center min-w-0 flex-1">
-                <div className="flex items-center justify-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-cyan-400">
-                  <span>{activeCar.category}</span>
-                  <span className="text-zinc-500">•</span>
-                  <span className="text-amber-400">
-                    {activeIdx + 1} / {VEHICLES.length}
-                  </span>
-                </div>
-                <div className="text-base font-black italic uppercase tracking-wide text-white truncate">
-                  {activeCar.name}
-                </div>
-              </div>
-              <button
-                onClick={() => cycleCar(1)}
-                className="rounded-lg border border-white/10 bg-white/5 p-2 hover:bg-white/15 hover:border-cyan-400/50 text-zinc-200 transition"
-                title="Next Vehicle"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Quick Showroom Factory Edition Dots */}
-            {activeCar.factoryVariants.length > 0 && (
-              <div className="flex items-center justify-between gap-2 border-y border-white/10 py-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  Edition
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {activeCar.factoryVariants.map((fv) => {
-                    const activeTrim =
-                      (customizations[activeCar.id]?.paintColor ?? activeCar.defaultColor).toLowerCase() ===
-                      fv.paintColor.toLowerCase();
-                    return (
-                      <button
-                        key={fv.id}
-                        title={fv.label}
-                        onClick={() => {
-                          audioEngine.playUiClick();
-                          updateCustomization(activeCar.id, {
-                            factoryGlbPath: fv.glbPath,
-                            paintColor: fv.paintColor,
-                            accentColor: fv.accentColor,
-                            ...(fv.wheelColor ? { wheelColor: fv.wheelColor } : {}),
-                          });
-                        }}
-                        className={`h-5 w-5 rounded-full border-2 transition ${
-                          activeTrim ? 'border-white scale-110 shadow-[0_0_8px_rgba(255,255,255,0.6)]' : 'border-white/25 opacity-80 hover:opacity-100'
-                        }`}
-                        style={{ backgroundColor: fv.paintColor }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2 text-[10px] font-bold uppercase tracking-wider">
-              {[
-                {
-                  label: 'Top Speed',
-                  text: `${activeStats.displayMaxKmh} km/h`,
-                  val: Math.min(100, (activeStats.displayMaxKmh / 150) * 100),
-                  bar: 'from-cyan-400 to-sky-300',
-                },
-                {
-                  label: 'Accel',
-                  text: `${activeStats.acceleration.toFixed(0)}`,
-                  val: Math.min(100, (activeStats.acceleration / 46) * 100),
-                  bar: 'from-emerald-400 to-teal-300',
-                },
-                {
-                  label: 'Handling',
-                  text: `${activeStats.handling.toFixed(2)}`,
-                  val: Math.min(100, (activeStats.handling / 1.42) * 100),
-                  bar: 'from-amber-400 to-yellow-300',
-                },
-                {
-                  label: 'Armor',
-                  text: `${activeStats.maxArmor}`,
-                  val: Math.min(100, (activeStats.maxArmor / 225) * 100),
-                  bar: 'from-rose-500 to-orange-400',
-                },
-              ].map((stat) => (
-                <div key={stat.label} className="flex items-center gap-2">
-                  <span className="w-20 text-zinc-400">{stat.label}</span>
-                  <div className="h-1.5 flex-1 rounded-full bg-zinc-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full bg-gradient-to-r ${stat.bar} transition-all duration-300`}
-                      style={{ width: `${stat.val}%` }}
-                    />
-                  </div>
-                  <span className="w-14 text-right font-mono text-zinc-200">{stat.text}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+import { audioEngine } from '../engine/audio';
 
 export function LeaderboardsPanel() {
   const setScreen = useGameStore((s) => s.setScreen);
@@ -517,7 +46,7 @@ export function LeaderboardsPanel() {
   }, [board, trackId]);
 
   return (
-    <div className="min-h-screen w-screen bg-[#080a0f] text-white p-6">
+    <div className="fixed inset-0 z-30 overflow-y-auto bg-[#161715] text-white p-5 sm:p-8">
       <div className="mx-auto max-w-4xl space-y-6">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
           <button
@@ -593,7 +122,7 @@ export function LeaderboardsPanel() {
                     <td className="px-4 py-3 font-mono font-black text-amber-400">#{idx + 1}</td>
                     <td className="px-4 py-3 font-bold">
                       {String(
-                        row.username || (row.profiles as { username?: string })?.username || 'Driver'
+                        row.username || (row.profiles as { username?: string })?.username || 'Driver',
                       )}
                     </td>
                     <td className="px-4 py-3 text-zinc-300">{String(row.vehicle_id || '')}</td>
@@ -680,7 +209,7 @@ export function ProfilePanel() {
   };
 
   return (
-    <div className="min-h-screen w-screen bg-[#080a0f] text-white p-6">
+    <div className="fixed inset-0 z-30 overflow-y-auto bg-[#161715] text-white p-5 sm:p-8">
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
           <button
@@ -741,8 +270,8 @@ export function ProfilePanel() {
           {!configured ? (
             <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 p-3">
               Supabase environment variables are not configured. Set{' '}
-              <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{' '}
-              in <code>.env.local</code> to enable cloud login and global rank persistence.
+              <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in{' '}
+              <code>.env.local</code> to enable cloud login and global rank persistence.
             </div>
           ) : !user.isGuest ? (
             <div className="flex items-center justify-between">
@@ -805,7 +334,7 @@ export function ProfilePanel() {
   );
 }
 
-export function SettingsPanel() {
+export function SettingsPanel({ onBack }: { onBack?: () => void }) {
   const setScreen = useGameStore((s) => s.setScreen);
   const graphicsQuality = useGameStore((s) => s.graphicsQuality);
   const setGraphicsQuality = useGameStore((s) => s.setGraphicsQuality);
@@ -826,209 +355,232 @@ export function SettingsPanel() {
   const setTouchControlMode = useGameStore((s) => s.setTouchControlMode);
   const [capturingKey, setCapturingKey] = useState<keyof KeybindMap | null>(null);
 
+  const [tab, setTab] = useState('Display');
+  const [error, setError] = useState('');
+  const modal = useGameStore((s) => s.controllerModalOpen);
+  const pair = useGameStore((s) => s.setControllerModalOpen);
+  const back = useCallback(() => {
+    if (onBack) onBack();
+    else setScreen('menu');
+  }, [onBack, setScreen]);
+  const volumes = { masterVolume, engineVolume, sfxVolume, radioVolume };
+  const names = {
+    masterVolume: 'Master',
+    engineVolume: 'Engine',
+    sfxVolume: 'Effects',
+    radioVolume: 'Radio',
+  };
   useEffect(() => {
-    if (!capturingKey) return;
-    const onKey = (e: KeyboardEvent) => {
+    if (modal) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (!capturingKey && e.code !== 'Escape') return;
       e.preventDefault();
+      e.stopImmediatePropagation();
+      setError('');
+      if (e.code === 'Escape') {
+        if (capturingKey) setCapturingKey(null);
+        else back();
+        return;
+      }
+      if (!capturingKey) return;
+      const used = Object.entries(keybinds).find(
+        ([action, key]) => key === e.code && action !== capturingKey,
+      );
+      if (used) {
+        setError('Already assigned to ' + used[0]);
+        return;
+      }
+      if (
+        [
+          'KeyM',
+          'KeyP',
+          'KeyN',
+          'KeyG',
+          'KeyR',
+          'KeyL',
+          'KeyE',
+          'Tab',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'Digit1',
+          'Digit2',
+          'Digit3',
+          'ShiftRight',
+        ].includes(e.code) ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey
+      ) {
+        setError('Reserved shortcut. Choose another key.');
+        return;
+      }
       setKeybind(capturingKey, e.code);
       setCapturingKey(null);
     };
-    window.addEventListener('keydown', onKey, { once: true });
-    return () => window.removeEventListener('keydown', onKey);
-  }, [capturingKey, setKeybind]);
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [back, capturingKey, keybinds, modal, setKeybind]);
 
+  function mix(patch: Parameters<typeof setAudioSettings>[0]) {
+    setAudioSettings(patch);
+    audioEngine.syncVolumes();
+  }
   return (
-    <div className="min-h-screen w-screen bg-[#080a0f] text-white p-6">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
-          <button
-            onClick={() => setScreen('menu')}
-            className="flex items-center gap-2 bg-zinc-900 border border-zinc-700 px-4 py-2 text-sm font-bold"
-          >
-            <ArrowLeft className="h-4 w-4 text-red-500" /> Back
-          </button>
-          <h1 className="text-2xl font-black italic uppercase flex items-center gap-2">
-            <Settings className="h-5 w-5 text-red-500" /> Options
-          </h1>
-          <div />
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 p-5 space-y-3">
-          <h2 className="font-black uppercase text-sm text-red-500">Graphics Quality Preset</h2>
-          <div className="grid grid-cols-4 gap-2">
-            {(['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as GraphicsQuality[]).map((q) => (
-              <button
-                key={q}
-                onClick={() => setGraphicsQuality(q)}
-                className={`py-2.5 text-xs font-black ${
-                  graphicsQuality === q
-                    ? 'bg-red-600 text-white'
-                    : 'bg-zinc-950 border border-zinc-800 text-zinc-300'
-                }`}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-          <label className="flex items-center gap-2 text-xs text-zinc-300 pt-2">
-            <input
-              type="checkbox"
-              checked={autoDayNight}
-              onChange={(e) => setAutoDayNight(e.target.checked)}
-            />
-            Dynamic 24-Hour Day &amp; Night Cycle
-          </label>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-black uppercase text-sm text-red-500 flex items-center gap-2">
-              <Volume2 className="h-4 w-4" /> Audio Mix
-            </h2>
+    <section className="workshop settings-page">
+      <header>
+        <GameLogo />
+        <span className="ed-label">Settings</span>
+      </header>
+      <div className="settings-body">
+        <nav aria-label="Settings">
+          {['Display', 'Sound', 'Controls', 'Keyboard'].map((t) => (
             <button
+              key={t}
+              aria-pressed={tab === t}
               onClick={() => {
-                audioEngine.resume();
-                setAudioSettings({ muted: !muted });
+                setTab(t);
+                setError('');
+                setCapturingKey(null);
               }}
-              className={`px-3 py-1 text-xs font-bold ${
-                muted ? 'bg-red-600 text-white' : 'bg-zinc-800 text-zinc-200'
-              }`}
             >
-              {muted ? 'MUTED' : 'SOUND ON'}
+              {t}
             </button>
-          </div>
-          <div className="space-y-3 text-xs">
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Master Volume</span>
-                <span>{Math.round(masterVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={masterVolume}
-                onChange={(e) => setAudioSettings({ masterVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Engine, Turbo &amp; Exhaust</span>
-                <span>{Math.round(engineVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={engineVolume}
-                onChange={(e) => setAudioSettings({ engineVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Crashes, Traffic, Sirens &amp; Weapons</span>
-                <span>{Math.round(sfxVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={sfxVolume}
-                onChange={(e) => setAudioSettings({ sfxVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-            <label className="block">
-              <span className="flex justify-between mb-1">
-                <span>Car Radio Music [N]</span>
-                <span>{Math.round(radioVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={radioVolume}
-                onChange={(e) => setAudioSettings({ radioVolume: Number(e.target.value) })}
-                className="w-full accent-red-500"
-              />
-            </label>
-          </div>
-        </div>
-
-        <div className="bg-zinc-900 border border-zinc-800 p-5 space-y-3 text-xs">
-          <div className="flex items-center justify-between">
-            <h2 className="font-black uppercase text-sm text-red-500">Controls, Gamepad &amp; Keybinds</h2>
-            <button
-              onClick={resetKeybinds}
-              className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold"
-            >
-              Reset Defaults
-            </button>
-          </div>
-          <label className="block">
-            <span className="flex justify-between mb-1">
-              <span>Steering Sensitivity</span>
-              <span>{steeringSensitivity.toFixed(2)}x</span>
-            </span>
-            <input
-              type="range"
-              min={0.5}
-              max={1.6}
-              step={0.05}
-              value={steeringSensitivity}
-              onChange={(e) => setSteeringSensitivity(Number(e.target.value))}
-              className="w-full accent-red-500"
-            />
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 text-zinc-300">
-            {(Object.keys(keybinds) as Array<keyof KeybindMap>).map((action) => (
+          ))}
+        </nav>
+        <div key={tab} className="settings-content">
+          {tab === 'Display' && (
+            <>
+              <h2>Graphics quality</h2>
+              <div className="choice-row">
+                {(['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as GraphicsQuality[]).map((q) => (
+                  <button
+                    key={q}
+                    aria-pressed={graphicsQuality === q}
+                    onClick={() => setGraphicsQuality(q)}
+                  >
+                    {q.toLowerCase()}
+                  </button>
+                ))}
+              </div>
+              <p>
+                The game can reduce detail during a drive to keep the frame rate steady. Your preset
+                returns on the next drive.
+              </p>
+              <label className="tool-line">
+                Day and night cycle in Free Drive
+                <input
+                  type="checkbox"
+                  checked={autoDayNight}
+                  onChange={(e) => setAutoDayNight(e.target.checked)}
+                />
+              </label>
+            </>
+          )}
+          {tab === 'Sound' && (
+            <>
               <button
-                key={action}
-                onClick={() => setCapturingKey(action)}
-                className={`flex items-center justify-between px-2.5 py-1.5 border text-left ${
-                  capturingKey === action
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-zinc-800 bg-zinc-950 hover:border-zinc-600'
-                }`}
+                className="tool-line"
+                onClick={() => {
+                  audioEngine.resume();
+                  mix({ muted: !muted });
+                }}
               >
-                <span className="capitalize text-[11px] text-zinc-400">{action}</span>
-                <kbd className="font-mono text-[11px] font-bold text-white">
-                  {capturingKey === action ? 'PRESS...' : keybinds[action]}
-                </kbd>
+                Sound <b>{muted ? 'Off' : 'On'}</b>
               </button>
-            ))}
-          </div>
-          <div className="pt-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
-              Mobile Touch Steering
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(['buttons', 'wheel', 'tilt'] as TouchControlMode[]).map((tm) => (
-                <button
-                  key={tm}
-                  onClick={() => setTouchControlMode(tm)}
-                  className={`py-2 text-[11px] font-black uppercase ${
-                    touchControlMode === tm
-                      ? 'bg-red-600 text-white'
-                      : 'bg-zinc-950 border border-zinc-800 text-zinc-300'
-                  }`}
-                >
-                  {tm === 'buttons' ? 'Touch Buttons' : tm === 'wheel' ? 'Steering Wheel' : 'Tilt Gyro'}
-                </button>
+              {(Object.keys(volumes) as (keyof typeof volumes)[]).map((k) => (
+                <label className="tool-line" key={k}>
+                  {names[k]}
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={volumes[k]}
+                    onChange={(e) => mix({ [k]: Number(e.target.value) })}
+                  />
+                  <output>{Math.round(volumes[k] * 100)}%</output>
+                </label>
               ))}
-            </div>
-          </div>
-          <div className="text-[11px] text-zinc-400 pt-1">
-            Gamepad supported automatically (Left Stick: Steer • RT/LT: Gas/Brake • A: Drift • B: Nitro).
-          </div>
+            </>
+          )}
+          {tab === 'Controls' && (
+            <>
+              <label className="tool-line">
+                Steering sensitivity
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1.6}
+                  step={0.05}
+                  value={steeringSensitivity}
+                  onChange={(e) => setSteeringSensitivity(Number(e.target.value))}
+                />
+                <output>{steeringSensitivity.toFixed(2)}</output>
+              </label>
+              <h2>Touch steering</h2>
+              <div className="choice-row">
+                {(['buttons', 'wheel', 'tilt'] as TouchControlMode[]).map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={touchControlMode === t}
+                    onClick={() => setTouchControlMode(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <button className="tool-line" onClick={() => pair(true)}>
+                Pair phone <span>→</span>
+              </button>
+              <p>Use the left stick to steer, RT and LT for the pedals, A to drift and B for boost.</p>
+            </>
+          )}
+          {tab === 'Keyboard' && (
+            <>
+              <div className="tool-line">
+                <h2>Key bindings</h2>
+                <button
+                  onClick={() => {
+                    resetKeybinds();
+                    setCapturingKey(null);
+                    setError('');
+                  }}
+                >
+                  Reset keys
+                </button>
+              </div>
+              <p role="status">
+                {error ||
+                  (capturingKey
+                    ? 'Press a key or Escape to cancel.'
+                    : 'Choose an action to change its key.')}
+              </p>
+              <div className="key-list">
+                {(Object.keys(keybinds) as (keyof KeybindMap)[]).map((k) => (
+                  <button
+                    key={k}
+                    className="tool-line"
+                    aria-pressed={capturingKey === k}
+                    onClick={() => {
+                      setCapturingKey(k === capturingKey ? null : k);
+                      setError('');
+                    }}
+                  >
+                    {k.replace(/([A-Z])/g, ' $1').toLowerCase()}{' '}
+                    <kbd>{capturingKey === k ? '…' : keybinds[k].replace(/^Key/, '')}</kbd>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
-    </div>
+      <footer>
+        <button onClick={back}>← Back</button>
+      </footer>
+    </section>
   );
 }

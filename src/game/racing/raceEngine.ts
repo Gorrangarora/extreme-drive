@@ -152,16 +152,17 @@ export function stepAiRacers(
     if (dist < targetCp.radius * 0.95) {
       r.checkpointsCleared += 1;
       const nextIndex = r.checkpointIndex + 1;
-      if (nextIndex >= cps.length) {
+      const endOfLap = track.isCircuit ? r.checkpointIndex === 0 : nextIndex === cps.length;
+      if (endOfLap) {
         if (!track.isCircuit || r.lap >= track.laps) {
           r.finished = true;
           r.finishTimeMs = elapsedMs;
         } else {
           r.lap += 1;
-          r.checkpointIndex = 0;
+          r.checkpointIndex = 1;
         }
       } else {
-        r.checkpointIndex = nextIndex;
+        r.checkpointIndex = nextIndex % cps.length;
       }
     }
   }

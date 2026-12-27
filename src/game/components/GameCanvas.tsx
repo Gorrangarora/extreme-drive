@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useMemo, useRef, useState } from 'react';
+import { Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
@@ -32,7 +32,7 @@ import { CombatArenaScene } from './CombatArenaScene';
 import { PlayerCar } from './PlayerCar';
 import { TrafficAndCombatManager } from './TrafficAndCombatManager';
 import { RacingManager } from './RacingManager';
-import { CombatVFXRenderer } from './CombatVFX';
+import { CombatVFXRenderer, combatVFXState } from './CombatVFX';
 import { LiveMirrorsRenderer } from './LiveMirrorsRenderer';
 import type { LockTargetCandidate } from '../combat/combatSystem';
 import { multiplayerClient } from '../multiplayer/colyseusClient';
@@ -47,12 +47,7 @@ function WorldChunkTracker({
   const lastChunkRef = useRef(initialChunk);
 
   useFrame(() => {
-    if (
-      Math.abs(liveTelemetry.x - (lastChunkRef.current.cx * CHUNK_SIZE - WORLD_HALF_SIZE)) >
-      CHUNK_SIZE * 2
-    ) {
-      // keep sync after respawn / mode change
-    }
+    if (!liveTelemetry.playerBody) return;
     const cx = clamp(
       Math.floor((liveTelemetry.x + WORLD_HALF_SIZE) / CHUNK_SIZE),
       0,
@@ -69,6 +64,19 @@ function WorldChunkTracker({
     }
   });
 
+  return null;
+}
+
+function SceneReady() {
+  const ready = useRef(false);
+  useLayoutEffect(() => {
+    for (const effects of Object.values(combatVFXState)) effects.length = 0;
+  }, []);
+  useFrame(() => {
+    if (ready.current) return;
+    ready.current = true;
+    useGameStore.getState().setLoading(100, 'Ready');
+  });
   return null;
 }
 
@@ -139,7 +147,11 @@ export default function GameCanvas() {
 
   return (
     <Canvas
+<<<<<<< HEAD
       shadows={preset.shadows ? 'percentage' : false}
+=======
+      shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
+>>>>>>> 98e306bc7c435163ee7af2a778a51caf5a686689
       dpr={preset.dpr}
       gl={{
         antialias: graphicsQuality !== 'LOW',
@@ -151,6 +163,7 @@ export default function GameCanvas() {
       className="h-full w-full select-none"
     >
       <Suspense fallback={null}>
+        <SceneReady />
         {mode !== 'combat' ? <SkyAndWeather /> : null}
 
         <Physics
