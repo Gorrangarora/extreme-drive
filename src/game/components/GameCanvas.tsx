@@ -147,11 +147,7 @@ export default function GameCanvas() {
 
   return (
     <Canvas
-<<<<<<< HEAD
       shadows={preset.shadows ? 'percentage' : false}
-=======
-      shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
->>>>>>> 98e306bc7c435163ee7af2a778a51caf5a686689
       dpr={preset.dpr}
       gl={{
         antialias: graphicsQuality !== 'LOW',
