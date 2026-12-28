@@ -620,6 +620,12 @@ export function stepRapierVehicleBody(params: {
     (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce) * actualMass * dt;
   body.applyImpulse({ x: driveImpX, y: 0, z: driveImpZ }, true);
 
+  // Aerodynamic downforce grows with speed squared (up to 4 m/s^2), only while wheels touch ground
+  if (groundedCount > 0) {
+    const downforce = Math.min((forwardSpeed / 70) ** 2, 1) * 4;
+    body.applyImpulse({ x: 0, y: -downforce * actualMass * dt, z: 0 }, true);
+  }
+
   const nextVel = body.linvel();
   const hSpeed = Math.hypot(nextVel.x, nextVel.z);
   const maxAllowedMs = (stats.topSpeedKmh / 3.6) * (simState.isNitroActive ? 1.12 : 1.0);
