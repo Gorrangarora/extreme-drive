@@ -3,14 +3,55 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useGameStore } from '../engine/store';
+import { liveTelemetry } from '../engine/telemetry';
 
-/** Steps graphics quality down after about 10 s below 35 FPS. Keep the saved preference for the next session. */
+declare global {
+  interface Window {
+    __EXTREME_PERF__?: {
+      fps: number;
+      frameMs: number;
+      calls: number;
+      triangles: number;
+      geometries: number;
+      textures: number;
+      quality: string;
+    };
+  }
+}
+
+/**
+ * Monitors live FPS and WebGL renderer stats (calls, triangles, GPU resources)
+ * and steps graphics quality down cleanly if sustained < 35 FPS occurs.
+ */
 export function QualityGovernor() {
-  const s = useRef({ time: 0, frames: 0, slow: 0 });
-  useFrame((_, delta) => {
+  const s = useRef({ time: 0, frames: 0, slow: 0, sampleTime: 0, sampleFrames: 0 });
+
+  useFrame(({ gl }, delta) => {
     const { paused, screen, graphicsQuality, preferredQuality } = useGameStore.getState();
-    if (paused || screen !== 'playing' || delta > 0.5) return; // ignore tab switches
+    if (paused || screen !== 'playing' || delta > 0.5) return;
     const c = s.current;
+
+    c.sampleTime += delta;
+    c.sampleFrames += 1;
+    if (c.sampleTime >= 0.5) {
+      const fps = Math.round(c.sampleFrames / c.sampleTime);
+      const frameMs = Math.round((c.sampleTime / c.sampleFrames) * 10000) / 10;
+      liveTelemetry.fps = fps;
+      if (typeof window !== 'undefined') {
+        window.__EXTREME_PERF__ = {
+          fps,
+          frameMs,
+          calls: gl.info.render.calls,
+          triangles: gl.info.render.triangles,
+          geometries: gl.info.memory.geometries,
+          textures: gl.info.memory.textures,
+          quality: graphicsQuality,
+        };
+      }
+      c.sampleTime = 0;
+      c.sampleFrames = 0;
+    }
+
     c.time += delta;
     c.frames += 1;
     if (c.time < 5) return;
@@ -20,10 +61,12 @@ export function QualityGovernor() {
     if (c.slow >= 2 && graphicsQuality !== 'LOW') {
       useGameStore.setState({
         preferredQuality: preferredQuality ?? graphicsQuality,
-        graphicsQuality: graphicsQuality === 'ULTRA' ? 'HIGH' : graphicsQuality === 'HIGH' ? 'MEDIUM' : 'LOW',
+        graphicsQuality:
+          graphicsQuality === 'ULTRA' ? 'HIGH' : graphicsQuality === 'HIGH' ? 'MEDIUM' : 'LOW',
       });
       c.slow = 0;
     }
   });
+
   return null;
 }

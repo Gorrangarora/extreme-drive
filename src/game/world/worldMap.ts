@@ -1,3 +1,12 @@
+import {
+  domainWarpedFbm2D,
+  erodedFbmPerlin2D,
+  fbmSimplex2D,
+  ridgedMultifractal2D,
+  simplex2D,
+} from './noise';
+import { buildCentripetalSplinePoints, sampleRoadFrames, type SampledRoadFrame } from './roadSplines';
+
 export type BiomeId =
   | 'city'
   | 'river'
@@ -363,12 +372,7 @@ export const STUNT_RAMPS: StuntRampDef[] = [
   },
 ];
 
-// Deterministic fast hash & 2D smooth value noise
-function hash2(ix: number, iz: number): number {
-  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
-  return n - Math.floor(n);
-}
-
+// Deterministic fast 2D noise delegates to Simplex / Perlin engine
 function smoothstep(t: number): number {
   return t * t * (3 - 2 * t);
 }
@@ -382,29 +386,11 @@ export function clamp(v: number, min: number, max: number): number {
 }
 
 export function valueNoise2D(x: number, z: number): number {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = smoothstep(x - ix);
-  const fz = smoothstep(z - iz);
-
-  const a = hash2(ix, iz);
-  const b = hash2(ix + 1, iz);
-  const c = hash2(ix, iz + 1);
-  const d = hash2(ix + 1, iz + 1);
-
-  return lerp(lerp(a, b, fx), lerp(c, d, fx), fz);
+  return simplex2D(x, z) * 0.5 + 0.5;
 }
 
 export function fbm2D(x: number, z: number, octaves = 4): number {
-  let value = 0;
-  let amp = 0.5;
-  let freq = 1;
-  for (let i = 0; i < octaves; i++) {
-    value += amp * (valueNoise2D(x * freq, z * freq) * 2 - 1);
-    freq *= 2.03;
-    amp *= 0.5;
-  }
-  return value;
+  return fbmSimplex2D(x, z, octaves);
 }
 
 export function getRiverCenterZ(x: number): number {
@@ -543,41 +529,7 @@ export const TUNNELS: TunnelSpec[] = [
 // =========================================================================
 
 function smoothCurvePoints(pts: RoadNode[], subPerSeg = 4, closed = false): RoadNode[] {
-  if (pts.length < 3) return pts;
-  const out: RoadNode[] = [];
-  const n = pts.length;
-  const segCount = closed ? n : n - 1;
-
-  for (let i = 0; i < segCount; i++) {
-    const p0 = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[(i + 1) % n];
-    const p3 = pts[closed ? (i + 2) % n : Math.min(n - 1, i + 2)];
-
-    for (let s = 0; s < subPerSeg; s++) {
-      const t = s / subPerSeg;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const x =
-        0.5 *
-        (2 * p1.x +
-          (-p0.x + p2.x) * t +
-          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
-          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
-      const y = lerp(p1.y, p2.y, t);
-      const z =
-        0.5 *
-        (2 * p1.z +
-          (-p0.z + p2.z) * t +
-          (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 +
-          (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3);
-      out.push({ x: Math.round(x * 10) / 10, y: Math.round(y * 100) / 100, z: Math.round(z * 10) / 10 });
-    }
-  }
-  if (!closed) {
-    out.push(pts[n - 1]);
-  }
-  return out;
+  return buildCentripetalSplinePoints(pts, subPerSeg, closed);
 }
 
 export const ROAD_NETWORK: RoadSegmentDef[] = [
@@ -740,21 +692,6 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
       3
     ),
   },
-  // Elevated City Bypass Overpass cleanly north of downtown ring road
-  {
-    id: 'city-flyover',
-    name: 'Skyline Elevated Flyover',
-    kind: 'bridge',
-    width: 15,
-    elevated: true,
-    points: [
-      { x: -360, y: 2, z: -365 },
-      { x: -150, y: 10.5, z: -365 },
-      { x: 150, y: 10.5, z: -365 },
-      { x: 360, y: 2, z: -365 },
-    ],
-  },
-
   // Smooth Curved Inter-Biome Southern Highway Loop
   {
     id: 'grand-highway-south',
@@ -1041,6 +978,96 @@ export interface ClosestRoadInfo {
   width: number;
   tangentX: number;
   tangentZ: number;
+  /** Signed lateral distance from road centerline (+ = right side) */
+  lateralOffset: number;
+  /** Superelevation bank angle in radians */
+  bankAngle: number;
+}
+
+interface CachedRoadSpline {
+  seg: RoadSegmentDef;
+  frames: SampledRoadFrame[];
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+let roadSplineCache: CachedRoadSpline[] | null = null;
+
+export function getRoadBankMaxAngle(kind: RoadKind, elevated?: boolean): number {
+  if (elevated || kind === 'city' || kind === 'bridge' || kind === 'tunnel' || kind === 'drag') {
+    return 0;
+  }
+  if (kind === 'mountain' || kind === 'snow') return 0.052; // ~3.0 deg switchback camber
+  if (kind === 'highway') return 0.04;
+  return 0.024;
+}
+
+export function getRoadSplineCache(): CachedRoadSpline[] {
+  if (roadSplineCache) return roadSplineCache;
+  roadSplineCache = ROAD_NETWORK.map((seg) => {
+    const stepDist = seg.elevated ? 20 : 12;
+    const frames = sampleRoadFrames(
+      seg.points,
+      Boolean(seg.closed),
+      stepDist,
+      getRoadBankMaxAngle(seg.kind, seg.elevated)
+    );
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const f of frames) {
+      if (f.x < minX) minX = f.x;
+      if (f.x > maxX) maxX = f.x;
+      if (f.z < minZ) minZ = f.z;
+      if (f.z > maxZ) maxZ = f.z;
+    }
+    return { seg, frames, minX: minX - 60, maxX: maxX + 60, minZ: minZ - 60, maxZ: maxZ + 60 };
+  });
+  return roadSplineCache;
+}
+
+function closestPointOnFrameSegment2D(
+  px: number,
+  pz: number,
+  a: SampledRoadFrame,
+  b: SampledRoadFrame
+): { distSq: number; y: number; tx: number; tz: number; lateral: number; bankAngle: number } {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-6) {
+    const ox = px - a.x;
+    const oz = pz - a.z;
+    return {
+      distSq: ox * ox + oz * oz,
+      y: a.y,
+      tx: a.tx,
+      tz: a.tz,
+      lateral: ox * a.rx + oz * a.rz,
+      bankAngle: a.bankAngle,
+    };
+  }
+  const t = clamp(((px - a.x) * dx + (pz - a.z) * dz) / lenSq, 0, 1);
+  const cx = a.x + dx * t;
+  const cz = a.z + dz * t;
+  const ox = px - cx;
+  const oz = pz - cz;
+  const invLen = 1 / Math.sqrt(lenSq);
+  const tx = dx * invLen;
+  const tz = dz * invLen;
+  const rx = -tz;
+  const rz = tx;
+  return {
+    distSq: ox * ox + oz * oz,
+    y: lerp(a.y, b.y, t),
+    tx,
+    tz,
+    lateral: ox * rx + oz * rz,
+    bankAngle: lerp(a.bankAngle, b.bankAngle, t),
+  };
 }
 
 function closestPointOnSegment2D(
@@ -1080,33 +1107,41 @@ export function getClosestRoad(
   z: number,
   includeElevated = true
 ): ClosestRoadInfo | null {
+  const splines = getRoadSplineCache();
   let bestDistSq = Infinity;
   let bestSegment: RoadSegmentDef | null = null;
   let bestY = 0;
   let bestTx = 0;
   let bestTz = 1;
+  let bestLateral = 0;
+  let bestBank = 0;
 
-  for (let s = 0; s < ROAD_NETWORK.length; s++) {
-    const seg = ROAD_NETWORK[s];
+  for (let s = 0; s < splines.length; s++) {
+    const entry = splines[s];
+    const seg = entry.seg;
     if (!includeElevated && seg.elevated) continue;
-    const pts = seg.points;
-    const count = seg.closed ? pts.length : pts.length - 1;
+    if (x < entry.minX || x > entry.maxX || z < entry.minZ || z > entry.maxZ) continue;
+
+    const frames = entry.frames;
+    const count = seg.closed ? frames.length : frames.length - 1;
     for (let i = 0; i < count; i++) {
-      const a = pts[i];
-      const b = pts[(i + 1) % pts.length];
-      const minX = Math.min(a.x, b.x) - 60;
-      const maxX = Math.max(a.x, b.x) + 60;
-      const minZ = Math.min(a.z, b.z) - 60;
-      const maxZ = Math.max(a.z, b.z) + 60;
+      const a = frames[i];
+      const b = frames[(i + 1) % frames.length];
+      const minX = Math.min(a.x, b.x) - 45;
+      const maxX = Math.max(a.x, b.x) + 45;
+      const minZ = Math.min(a.z, b.z) - 45;
+      const maxZ = Math.max(a.z, b.z) + 45;
       if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
 
-      const hit = closestPointOnSegment2D(x, z, a.x, a.y, a.z, b.x, b.y, b.z);
+      const hit = closestPointOnFrameSegment2D(x, z, a, b);
       if (hit.distSq < bestDistSq) {
         bestDistSq = hit.distSq;
         bestSegment = seg;
         bestY = hit.y;
         bestTx = hit.tx;
         bestTz = hit.tz;
+        bestLateral = hit.lateral;
+        bestBank = hit.bankAngle;
       }
     }
   }
@@ -1119,31 +1154,41 @@ export function getClosestRoad(
     width: bestSegment.width,
     tangentX: bestTx,
     tangentZ: bestTz,
+    lateralOffset: bestLateral,
+    bankAngle: bestBank,
   };
 }
 
 /**
- * Pure analytical terrain heightmap at (x, z) — flattens seamlessly onto ground roads,
- * carves the river, lakes, and ocean shoreline, and sculpts mountains/dunes/hills.
+ * Pure analytical terrain heightmap at (x, z) using multi-octave Perlin/Simplex FBM,
+ * domain warping, ridged multifractals, and slope erosion damping — while keeping urban
+ * hubs and ground roads smoothly contoured with banked shoulders.
  */
 export function getTerrainHeight(x: number, z: number): number {
-  const n1 = fbm2D(x * 0.0014, z * 0.0014, 4);
-  const n2 = fbm2D(x * 0.0042 + 17.3, z * 0.0042 - 9.1, 3);
+  const nWarp = domainWarpedFbm2D(x * 0.00125, z * 0.00125, 0.78, 4);
+  const nErode = erodedFbmPerlin2D(x * 0.0038 + 14.3, z * 0.0038 - 7.9, 4);
+  const nMicro = fbmSimplex2D(x * 0.011 - 5.1, z * 0.011 + 3.4, 2);
+
+  // Subtle organic coordinate warp outside urban hubs so biome foothills feel natural
+  const edgeWarpX = simplex2D(x * 0.0009, z * 0.0009) * 95;
+  const edgeWarpZ = simplex2D(x * 0.0009 + 31.2, z * 0.0009 - 19.4) * 95;
+  const wx = x + edgeWarpX * 0.65;
+  const wz = z + edgeWarpZ * 0.65;
 
   const snowMask =
-    clamp((-z - 1220) / 260, 0, 1) *
-    clamp((x + 1120) / 280, 0, 1) *
-    clamp((1160 - x) / 280, 0, 1);
+    clamp((-wz - 1220) / 280, 0, 1) *
+    clamp((wx + 1140) / 300, 0, 1) *
+    clamp((1180 - wx) / 300, 0, 1);
   const hillMask =
-    clamp((x + 520) / 200, 0, 1) *
-    clamp((640 - x) / 200, 0, 1) *
-    clamp((-z - 640) / 200, 0, 1) *
-    clamp((z + 1320) / 200, 0, 1);
-  const desertMask = clamp((z - 420) / 240, 0, 1) * clamp((1100 - x) / 260, 0, 1);
+    clamp((wx + 530) / 220, 0, 1) *
+    clamp((650 - wx) / 220, 0, 1) *
+    clamp((-wz - 640) / 220, 0, 1) *
+    clamp((wz + 1320) / 220, 0, 1);
+  const desertMask = clamp((wz - 420) / 260, 0, 1) * clamp((1120 - wx) / 280, 0, 1);
   const forestMask =
-    clamp((-x - 450) / 200, 0, 1) *
-    clamp((-z - 640) / 180, 0, 1) *
-    clamp((z + 1340) / 200, 0, 1);
+    clamp((-wx - 450) / 220, 0, 1) *
+    clamp((-wz - 640) / 200, 0, 1) *
+    clamp((wz + 1340) / 220, 0, 1);
   const cityFlatMask =
     clamp((460 - Math.abs(x)) / 140, 0, 1) * clamp((450 - Math.abs(z)) / 140, 0, 1);
   const indFlatMask =
@@ -1151,39 +1196,43 @@ export function getTerrainHeight(x: number, z: number): number {
     clamp((x + 1140) / 120, 0, 1) *
     clamp((450 - Math.abs(z)) / 140, 0, 1);
 
-  let h = 3.2 + n1 * 7.0 + n2 * 2.2;
+  let h = 3.2 + nWarp * 7.8 + nErode * 2.8 + nMicro * 0.55;
 
   const urbanWeight = Math.max(cityFlatMask, indFlatMask);
   h = lerp(h, 2.0, urbanWeight);
 
   if (desertMask > 0.001) {
-    const dunes = Math.sin(x * 0.018 + n1 * 2.4) * 5.2 + Math.abs(n1) * 18 + n2 * 3.5 + 4.5;
+    // Windward asymmetric sand dunes + eroded sandstone outcrops
+    const dunePhase = x * 0.0175 + z * 0.0055 + nWarp * 2.6;
+    const barchan = Math.pow(0.5 + 0.5 * Math.sin(dunePhase), 1.35) * 2 - 1;
+    const dunes = barchan * 6.2 + Math.abs(nWarp) * 19 + nErode * 4.5 + 4.8;
     h = lerp(h, dunes, desertMask);
   }
 
   if (forestMask > 0.001) {
-    const forestH = 7.0 + n1 * 14 + n2 * 4.5;
+    const forestH = 7.5 + nWarp * 15 + nErode * 5.8 + nMicro * 1.1;
     h = lerp(h, forestH, forestMask);
   }
 
   if (hillMask > 0.001) {
-    const hillH = 22 + Math.abs(n1) * 34 + n2 * 7.5;
+    const hillRidge = ridgedMultifractal2D(x * 0.0019 + 4.7, z * 0.0019 - 2.3, 3);
+    const hillH = 21 + hillRidge * 38 + nErode * 8.5 + nMicro * 1.2;
     h = lerp(h, hillH, hillMask);
   }
 
   if (snowMask > 0.001) {
-    const ridge = Math.abs(fbm2D(x * 0.0022 - 4.2, z * 0.0022 + 8.1, 4));
-    const snowH = 38 + ridge * 78 + n2 * 8;
+    const alpineRidge = ridgedMultifractal2D(x * 0.0021 - 4.2, z * 0.0021 + 8.1, 4);
+    const snowH = 38 + alpineRidge * 84 + nErode * 9.5 + nMicro * 1.4;
     h = lerp(h, snowH, snowMask);
   }
 
-  // Carve River Channel underneath bridges
+  // Carve River Channel underneath bridges with smooth eroded banks
   const riverZ = getRiverCenterZ(x);
   const riverHalfW = getRiverHalfWidth(x);
   const distRiver = Math.abs(z - riverZ);
-  if (distRiver < riverHalfW + 32) {
-    const bankT = clamp((distRiver - riverHalfW) / 32, 0, 1);
-    const riverbed = -6.2 + n2 * 0.8;
+  if (distRiver < riverHalfW + 34) {
+    const bankT = clamp((distRiver - riverHalfW) / 34, 0, 1);
+    const riverbed = -6.4 + nErode * 0.9;
     h = lerp(riverbed, h, smoothstep(bankT));
   }
 
@@ -1192,17 +1241,17 @@ export function getTerrainHeight(x: number, z: number): number {
     const dx = x - lake.x;
     const dz = z - lake.z;
     const dist = Math.sqrt(dx * dx + dz * dz);
-    if (dist < lake.radius + 28) {
-      const t = smoothstep(clamp((dist - lake.radius) / 28, 0, 1));
-      h = lerp(lake.waterY - 3.2, h, t);
+    if (dist < lake.radius + 30) {
+      const t = smoothstep(clamp((dist - lake.radius) / 30, 0, 1));
+      h = lerp(lake.waterY - 3.4, h, t);
     }
   }
 
-  // Carve Eastern Ocean Coastline
+  // Carve Eastern Ocean Coastline with coastal headland relief
   const coastX = getCoastlineX(z);
   if (x > coastX - 90) {
     const beachT = clamp((x - (coastX - 90)) / 145, 0, 1);
-    const seaBed = lerp(2.6, -9.5, smoothstep(beachT));
+    const seaBed = lerp(2.6, -9.8, smoothstep(beachT)) + nMicro * 0.35;
     if (x > coastX - 25) {
       h = seaBed;
     } else {
@@ -1211,14 +1260,16 @@ export function getTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // Flatten terrain smoothly along ground roads (excluding elevated bridges/flyovers!)
+  // Flatten terrain smoothly onto ground roads & banked shoulders (zero floating/clipping)
   const closestRoad = getClosestRoad(x, z, false);
   if (closestRoad) {
     const halfW = closestRoad.width * 0.5 + 3.5;
     const shoulder = halfW + 14;
     if (closestRoad.distance < shoulder) {
+      const clampedLat = clamp(closestRoad.lateralOffset, -halfW, halfW);
+      const bankLift = clampedLat * Math.sin(closestRoad.bankAngle);
       const roadBlend = 1 - smoothstep(clamp((closestRoad.distance - halfW) / 14, 0, 1));
-      h = lerp(h, closestRoad.projectedY, roadBlend);
+      h = lerp(h, closestRoad.projectedY + bankLift, roadBlend);
     }
   }
 
@@ -1349,7 +1400,6 @@ function buildRoadNavGraph(): NavNode[] {
 
   const segmentEdges: Array<{ a: number; b: number }> = [];
   for (const seg of ROAD_NETWORK) {
-    if (seg.id === 'city-flyover') continue;
     const pts = seg.points;
     const count = seg.closed ? pts.length : pts.length - 1;
     for (let i = 0; i < count; i++) {

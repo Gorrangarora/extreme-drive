@@ -127,6 +127,8 @@ export function PlayerCar({
     return new THREE.CanvasTexture(c);
   }, []);
 
+  useEffect(() => () => headlightPoolTex?.dispose(), [headlightPoolTex]);
+
   const keysRef = useRef<Record<string, boolean>>({});
   const wheelSpinRef = useRef(0);
   const steerAngleRef = useRef(0);
@@ -842,7 +844,6 @@ export function PlayerCar({
     liveTelemetry.steerAngle = steerAngleRef.current;
     liveTelemetry.biome = mode === 'combat' ? 'industrial' : getBiomeAt(pos.x, pos.z);
     liveTelemetry.surface = surfaceInfo.surface;
-    liveTelemetry.fps = Math.round(1 / Math.max(0.008, delta));
 
     const lightsActive =
       headlightsMode === 'on' || (headlightsMode === 'auto' &&

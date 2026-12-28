@@ -1,57 +1,173 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { HeightfieldCollider, RigidBody } from '@react-three/rapier';
 import {
   CHUNK_SIZE,
   CHUNK_GRID_COUNT,
+  FOREST_LAKES,
+  WATER_LEVEL,
   WORLD_HALF_SIZE,
+  clamp,
   getBiomeAt,
   getClosestRoad,
+  getCoastlineX,
+  getRiverCenterZ,
+  getRiverHalfWidth,
   getTerrainHeight,
   type BiomeId,
 } from '../../world/worldMap';
-import { getTerrainBumpTexture, getTerrainDetailTexture } from '../../engine/textures';
+import { domainWarpedFbm2D } from '../../world/noise';
+import { applyTerrainSplatMaterial, getTerrainSplatTextures } from '../../engine/terrainSplat';
 
-// Vibrant, crisp stylized-PBR terrain palette inspired by modern city driving games
-function biomeBaseColor(
+function biomeMacroTint(
   biome: BiomeId,
   height: number,
   slope: number
 ): [number, number, number] {
   if (biome === 'river' && height < 0.8) {
-    // Light sandy riverbed gravel so clear water reveals the bottom & submerged cars
     return height < -2.2 ? [0.46, 0.48, 0.43] : [0.76, 0.71, 0.56];
   }
-
   if (slope > 0.36 && biome !== 'city' && biome !== 'industrial') {
     if (biome === 'desert') return [0.72, 0.44, 0.28];
     if (biome === 'snow') return [0.64, 0.72, 0.82];
     return [0.44, 0.47, 0.45];
   }
-
   switch (biome) {
     case 'snow':
-      return height > 44 ? [0.95, 0.98, 1.0] : [0.88, 0.93, 0.98];
+      return height > 44 ? [0.94, 0.97, 1.0] : [0.84, 0.9, 0.96];
     case 'desert':
-      return height > 22 ? [0.8, 0.5, 0.28] : [0.91, 0.74, 0.45];
+      return height > 22 ? [0.74, 0.44, 0.24] : [0.86, 0.68, 0.4];
     case 'coastal':
-      return height < 2.6 ? [0.92, 0.84, 0.62] : [0.32, 0.68, 0.28];
+      return height < 2.6 ? [0.86, 0.78, 0.55] : [0.28, 0.54, 0.22];
     case 'forest':
-      return [0.22, 0.56, 0.22];
+      return [0.18, 0.44, 0.18];
     case 'hill':
-      return height > 38 ? [0.46, 0.56, 0.36] : [0.3, 0.64, 0.26];
+      return height > 38 ? [0.38, 0.48, 0.28] : [0.24, 0.5, 0.22];
     case 'countryside':
-      return [0.36, 0.72, 0.28];
+      return [0.3, 0.56, 0.24];
     case 'industrial':
-      return [0.48, 0.51, 0.56];
+      return [0.44, 0.47, 0.52];
     case 'city':
-      // Vibrant manicured urban park grass between roads & paved blocks (distinct from northern snow!)
-      return [0.4, 0.72, 0.34];
+      return [0.28, 0.52, 0.24];
     case 'river':
-      return [0.32, 0.64, 0.28];
+      return [0.25, 0.5, 0.22];
   }
+}
+
+/**
+ * Computes normalized PBR splat weights per terrain vertex:
+ * splat0 = [grass, rock, sand, snow]
+ * splat1 = [gravelShoulder, mudMoisture, macroTintStrength, roadBedDarken]
+ */
+function computeVertexSplatWeights(
+  wx: number,
+  wz: number,
+  y: number,
+  slope: number,
+  biome: BiomeId
+): [number, number, number, number, number, number, number, number] {
+  const macroNoise = domainWarpedFbm2D(wx * 0.0045, wz * 0.0045, 0.5, 2) * 0.5 + 0.5;
+
+  let wGrass = 0.02;
+  let wRock = 0.0;
+  let wSand = 0.0;
+  let wSnow = 0.0;
+  let wGravel = 0.0;
+  let wMud = 0.0;
+  let macroStrength = 0.55;
+  let wRoad = 0.0;
+
+  // Base biome dominance
+  if (biome === 'snow') {
+    const snowBlend = clamp((y - 24) / 14 + macroNoise * 0.25, 0, 1);
+    wSnow = snowBlend;
+    wRock = 1 - snowBlend;
+    macroStrength = 0.28;
+  } else if (biome === 'desert') {
+    wSand = 0.85;
+    wRock = 0.15 + macroNoise * 0.18;
+    macroStrength = 0.65;
+  } else if (biome === 'coastal') {
+    const coastDist = getCoastlineX(wz) - wx;
+    const beachBlend = clamp(1 - (coastDist - 15) / 135, 0, 1) * clamp((6.5 - y) / 4.5, 0, 1);
+    wSand = beachBlend;
+    wGrass = 1 - beachBlend;
+    if (y < WATER_LEVEL + 0.7) wMud = clamp((WATER_LEVEL + 0.9 - y) / 1.8, 0, 1) * 0.75;
+    macroStrength = 0.42;
+  } else if (biome === 'industrial') {
+    wGravel = 0.78;
+    wRock = 0.22;
+    macroStrength = 0.35;
+  } else if (biome === 'city') {
+    wGrass = 0.85;
+    wGravel = 0.15;
+    macroStrength = 0.45;
+  } else {
+    // forest, hill, countryside, river uplands
+    wGrass = 0.78 + macroNoise * 0.16;
+    wGravel = clamp((1 - macroNoise) * 0.24, 0, 0.28);
+    if (biome === 'hill' && y > 36) {
+      const highRock = clamp((y - 36) / 22, 0, 0.65);
+      wRock += highRock;
+      wGrass *= 1 - highRock * 0.7;
+    }
+    macroStrength = 0.52;
+  }
+
+  // Slope-driven triplanar rock/cliff blend everywhere outside urban flat zones
+  if (biome !== 'city' && biome !== 'industrial') {
+    const cliffFactor = clamp((slope - 0.18) / 0.28, 0, 1);
+    wRock = wRock * (1 - cliffFactor) + cliffFactor * 1.15;
+    wGrass *= 1 - cliffFactor * 0.9;
+    wSand *= 1 - cliffFactor * 0.65;
+    if (biome === 'snow') {
+      wSnow *= 1 - cliffFactor * 0.72;
+    }
+  }
+
+  // Altitude snowline transition across tall non-desert peaks
+  if (biome !== 'desert' && y > 48) {
+    const altSnow = clamp((y - 48) / 18 + (0.28 - slope) * 0.5, 0, 1);
+    wSnow = Math.max(wSnow, altSnow * 0.92);
+  }
+
+  // Moist mud & riverbed pebbles around river and lakes
+  const distRiver = Math.abs(wz - getRiverCenterZ(wx)) - getRiverHalfWidth(wx);
+  if (distRiver < 16) {
+    const damp = clamp(1 - (distRiver + 2) / 18, 0, 1);
+    wMud = Math.max(wMud, damp * 0.9);
+    wSand = Math.max(wSand, damp * 0.35);
+    wGrass *= 1 - damp * 0.75;
+  }
+  for (const lake of FOREST_LAKES) {
+    const dLake = Math.hypot(wx - lake.x, wz - lake.z) - lake.radius;
+    if (dLake < 14) {
+      const damp = clamp(1 - (dLake + 2) / 16, 0, 1);
+      wMud = Math.max(wMud, damp * 0.85);
+      wGrass *= 1 - damp * 0.7;
+    }
+  }
+
+  // Graded gravel shoulder + dark asphalt bed underneath roads
+  const road = getClosestRoad(wx, wz, false);
+  if (road) {
+    const halfW = road.width * 0.5;
+    if (road.distance < halfW + 1.2) {
+      wRoad = 1 - clamp((road.distance - halfW * 0.8) / (halfW * 0.2 + 1.2), 0, 1);
+      wGravel = Math.max(wGravel, 0.55);
+    } else if (road.distance < halfW + 8.5) {
+      const sh = 1 - clamp((road.distance - (halfW + 1.2)) / 7.3, 0, 1);
+      wGravel = Math.max(wGravel, sh * 0.92);
+    }
+    if (road.segment.kind === 'dirt') {
+      wMud = Math.max(wMud, wRoad * 0.55);
+      wRoad *= 0.35;
+    }
+  }
+
+  return [wGrass, wRock, wSand, wSnow, wGravel, wMud, macroStrength, wRoad];
 }
 
 interface ChunkProps {
@@ -59,11 +175,10 @@ interface ChunkProps {
   cz: number;
   withPhysics: boolean;
   segments: number;
-  detailTex: THREE.CanvasTexture;
-  bumpTex: THREE.CanvasTexture;
+  material: THREE.MeshStandardMaterial;
 }
 
-function TerrainChunk({ cx, cz, withPhysics, segments, detailTex, bumpTex }: ChunkProps) {
+function TerrainChunk({ cx, cz, withPhysics, segments, material }: ChunkProps) {
   const centerX = -WORLD_HALF_SIZE + (cx + 0.5) * CHUNK_SIZE;
   const centerZ = -WORLD_HALF_SIZE + (cz + 0.5) * CHUNK_SIZE;
 
@@ -72,7 +187,11 @@ function TerrainChunk({ cx, cz, withPhysics, segments, detailTex, bumpTex }: Chu
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
+    const count = pos.count;
+    const colors = new Float32Array(count * 3);
+    const splat0 = new Float32Array(count * 4);
+    const splat1 = new Float32Array(count * 4);
+
     const cols = segments + 1;
     const hMat: number[] | null = withPhysics ? new Array<number>(cols * cols) : null;
 
@@ -89,43 +208,42 @@ function TerrainChunk({ cx, cz, withPhysics, segments, detailTex, bumpTex }: Chu
       }
     }
 
-    for (let i = 0; i < pos.count; i++) {
-      const lx = pos.getX(i);
-      const lz = pos.getZ(i);
-      const wx = centerX + lx;
-      const wz = centerZ + lz;
-      const y = getTerrainHeight(wx, wz);
-      pos.setY(i, y);
+    for (let i = 0; i < count; i++) {
+      const wx = centerX + pos.getX(i);
+      const wz = centerZ + pos.getZ(i);
+      pos.setY(i, getTerrainHeight(wx, wz));
     }
 
     geo.computeVertexNormals();
     const norms = geo.attributes.normal;
 
-    for (let i = 0; i < pos.count; i++) {
+    for (let i = 0; i < count; i++) {
       const wx = centerX + pos.getX(i);
       const wz = centerZ + pos.getZ(i);
       const y = pos.getY(i);
       const slope = 1 - norms.getY(i);
-
       const biome = getBiomeAt(wx, wz);
-      let [r, g, b] = biomeBaseColor(biome, y, slope);
-
-      const road = getClosestRoad(wx, wz, false);
-      if (road && road.distance < road.width * 0.78) {
-        const t = 1 - road.distance / (road.width * 0.78);
-        const roadShade =
-          road.segment.kind === 'dirt' ? [0.34, 0.25, 0.18] : [0.15, 0.16, 0.18];
-        r = r + (roadShade[0] - r) * t * 0.85;
-        g = g + (roadShade[1] - g) * t * 0.85;
-        b = b + (roadShade[2] - b) * t * 0.85;
-      }
-
+      const [r, g, b] = biomeMacroTint(biome, y, slope);
       colors[i * 3] = r;
       colors[i * 3 + 1] = g;
       colors[i * 3 + 2] = b;
+
+      const s = computeVertexSplatWeights(wx, wz, y, slope, biome);
+      splat0[i * 4] = s[0];
+      splat0[i * 4 + 1] = s[1];
+      splat0[i * 4 + 2] = s[2];
+      splat0[i * 4 + 3] = s[3];
+      splat1[i * 4] = s[4];
+      splat1[i * 4 + 1] = s[5];
+      splat1[i * 4 + 2] = s[6];
+      splat1[i * 4 + 3] = s[7];
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('aSplat0', new THREE.BufferAttribute(splat0, 4));
+    geo.setAttribute('aSplat1', new THREE.BufferAttribute(splat1, 4));
+    geo.computeBoundingSphere();
+
     return { geometry: geo, heightMatrix: hMat };
   }, [centerX, centerZ, segments, withPhysics]);
 
@@ -135,21 +253,7 @@ function TerrainChunk({ cx, cz, withPhysics, segments, detailTex, bumpTex }: Chu
     };
   }, [geometry]);
 
-  const mesh = (
-    <mesh geometry={geometry} receiveShadow>
-      <meshStandardMaterial
-        vertexColors
-        map={detailTex}
-        bumpMap={bumpTex}
-        bumpScale={0.45}
-        roughness={0.94}
-        metalness={0.02}
-        polygonOffset
-        polygonOffsetFactor={2}
-        polygonOffsetUnits={4}
-      />
-    </mesh>
-  );
+  const mesh = <mesh geometry={geometry} material={material} receiveShadow />;
 
   if (withPhysics && heightMatrix) {
     return (
@@ -173,11 +277,36 @@ interface TerrainChunksProps {
 }
 
 export function TerrainChunks({ playerChunkX, playerChunkZ, viewRadius }: TerrainChunksProps) {
-  const detailTex = useMemo(() => getTerrainDetailTexture(), []);
-  const bumpTex = useMemo(() => getTerrainBumpTexture(), []);
+  const terrainMaterial = useMemo(() => {
+    const tex = getTerrainSplatTextures();
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 4,
+    });
+    applyTerrainSplatMaterial(mat, tex);
+    return mat;
+  }, []);
 
-  const chunks = useMemo(() => {
-    const list: Array<{ cx: number; cz: number; withPhysics: boolean; segments: number }> = [];
+  useEffect(() => {
+    return () => {
+      terrainMaterial.dispose();
+    };
+  }, [terrainMaterial]);
+
+  // Prioritize chunks inside viewRadius ordered closest-first for progressive zero-stutter streaming
+  const desiredChunks = useMemo(() => {
+    const list: Array<{
+      id: string;
+      cx: number;
+      cz: number;
+      dist: number;
+      withPhysics: boolean;
+      segments: number;
+    }> = [];
     for (let cz = 0; cz < CHUNK_GRID_COUNT; cz++) {
       for (let cx = 0; cx < CHUNK_GRID_COUNT; cx++) {
         const dx = Math.abs(cx - playerChunkX);
@@ -185,24 +314,56 @@ export function TerrainChunks({ playerChunkX, playerChunkZ, viewRadius }: Terrai
         const dist = Math.max(dx, dz);
         if (dist > viewRadius) continue;
         const withPhysics = dist <= 1;
-        const segments = dist <= 1 ? 44 : dist === 2 ? 16 : 8;
-        list.push({ cx, cz, withPhysics, segments });
+        const segments = dist <= 1 ? 36 : dist === 2 ? 14 : 8;
+        list.push({
+          id: `${cx}-${cz}-${withPhysics ? 'p' : 'v'}-${segments}`,
+          cx,
+          cz,
+          dist,
+          withPhysics,
+          segments,
+        });
       }
     }
+    list.sort((a, b) => a.dist - b.dist);
     return list;
   }, [playerChunkX, playerChunkZ, viewRadius]);
 
+  // Immediate mount for physics/near ring (dist <= 1); progressive async batching for outer LODs
+  const [streamedOuterCount, setStreamedOuterCount] = useState(16);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const pump = () => {
+      setStreamedOuterCount((curr) => {
+        if (curr >= desiredChunks.length) return curr;
+        rafRef.current = requestAnimationFrame(pump);
+        return Math.min(desiredChunks.length, curr + 4);
+      });
+    };
+
+    rafRef.current = requestAnimationFrame(pump);
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, [desiredChunks]);
+
+  const activeChunks = useMemo(() => {
+    const nearCount = desiredChunks.filter((c) => c.dist <= 1).length;
+    const effectiveCap = Math.max(streamedOuterCount, nearCount + 6);
+    return desiredChunks.filter((c, i) => c.dist <= 1 || i < effectiveCap);
+  }, [desiredChunks, streamedOuterCount]);
+
   return (
     <group>
-      {chunks.map((c) => (
+      {activeChunks.map((c) => (
         <TerrainChunk
-          key={`${c.cx}-${c.cz}-${c.withPhysics ? 'phys' : 'vis'}-${c.segments}`}
+          key={c.id}
           cx={c.cx}
           cz={c.cz}
           withPhysics={c.withPhysics}
           segments={c.segments}
-          detailTex={detailTex}
-          bumpTex={bumpTex}
+          material={terrainMaterial}
         />
       ))}
     </group>

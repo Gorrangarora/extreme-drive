@@ -20,6 +20,8 @@ import {
   getNeonUnderglowTexture,
 } from '../engine/textures';
 import { getFlakeMap } from '../engine/asphaltMaps';
+import { alignLinkBetween, solveTwoBoneIK } from '../physics/ikSolver';
+import { createCarShadowMaterial } from '../engine/carShadowShader';
 
 // Preload only the default starter vehicle; remaining GLBs load lazily on demand
 if (VEHICLES.length > 0) {
@@ -267,6 +269,66 @@ export function VehicleModel({
 
   const tmpSpinQuatRef = useRef(new THREE.Quaternion());
   const tmpSteerQuatRef = useRef(new THREE.Quaternion());
+  const shadowMeshRef = useRef<THREE.Mesh>(null);
+  const shadowMat = useMemo(
+    () =>
+      createCarShadowMaterial(
+        def.dimensions.width * 0.5,
+        def.dimensions.length * 0.5,
+        def.category === 'bike'
+      ),
+    [def.dimensions.width, def.dimensions.length, def.category]
+  );
+  const shadowWorldQuat = useMemo(() => new THREE.Quaternion(), []);
+  const shadowShiftVec = useMemo(() => new THREE.Vector3(), []);
+  useEffect(() => () => shadowMat.dispose(), [shadowMat]);
+
+  // Articulated 2-Bone & Strut Suspension IK linkage mesh refs (4 corners x 5 mechanical links)
+  const ikLinkRefs = useRef<
+    Array<{
+      lowerArm: THREE.Mesh | null;
+      upperArm: THREE.Mesh | null;
+      shockBody: THREE.Mesh | null;
+      pistonRod: THREE.Mesh | null;
+      tieRod: THREE.Mesh | null;
+    }>
+  >(
+    Array.from({ length: 4 }, () => ({
+      lowerArm: null,
+      upperArm: null,
+      shockBody: null,
+      pistonRod: null,
+      tieRod: null,
+    }))
+  );
+
+  const ikScratch = useMemo(
+    () => ({
+      hub: new THREE.Vector3(),
+      lowerInboard: new THREE.Vector3(),
+      lowerBall: new THREE.Vector3(),
+      shockTop: new THREE.Vector3(),
+      rockerJoint: new THREE.Vector3(),
+      rockerEnd: new THREE.Vector3(),
+      pole: new THREE.Vector3(),
+      midPt: new THREE.Vector3(),
+      rackAnchor: new THREE.Vector3(),
+      tieKnuckle: new THREE.Vector3(),
+      cylGeo: new THREE.CylinderGeometry(0.022, 0.022, 1, 7),
+      armMat: new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.78, roughness: 0.34 }),
+      strutMat: new THREE.MeshStandardMaterial({ color: '#dc2626', metalness: 0.45, roughness: 0.38 }),
+      pistonMat: new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.92, roughness: 0.14 }),
+    }),
+    []
+  );
+  useEffect(() => {
+    return () => {
+      ikScratch.cylGeo.dispose();
+      ikScratch.armMat.dispose();
+      ikScratch.strutMat.dispose();
+      ikScratch.pistonMat.dispose();
+    };
+  }, [ikScratch]);
 
   const taillightMatRefs = useRef<THREE.MeshStandardMaterial[]>([]);
   const headlightMatRefs = useRef<THREE.MeshStandardMaterial[]>([]);
@@ -626,6 +688,65 @@ export function VehicleModel({
     animateWheel(wheelRefs.rl, travel?.[2], 0, 1);
     animateWheel(wheelRefs.rr, travel?.[3], 0, -1);
 
+    // Solve 2-Bone & Telescoping Strut + Steering Tie-Rod IK for all 4 corners (visual-only)
+    if (def.category !== 'bike') {
+      const wheelList = [wheelRefs.fl, wheelRefs.fr, wheelRefs.rl, wheelRefs.rr];
+      for (let wi = 0; wi < 4; wi++) {
+        const w = wheelList[wi];
+        const links = ikLinkRefs.current[wi];
+        if (!w || !links) continue;
+        const basePos = w.userData.basePos as THREE.Vector3 | undefined;
+        if (!basePos) continue;
+
+        const side = Math.sign(w.position.x || basePos.x || (wi % 2 === 0 ? 1 : -1));
+        const isFront = wi < 2;
+        const hubX = w.position.x;
+        const hubY = w.position.y;
+        const hubZ = w.position.z;
+        const halfSpan = Math.abs(hubX) * 0.46;
+
+        ikScratch.hub.set(hubX - side * 0.08, hubY, hubZ);
+        ikScratch.lowerInboard.set(hubX - side * halfSpan, basePos.y - 0.04, hubZ);
+        ikScratch.lowerBall.set(hubX - side * 0.07, hubY - 0.05, hubZ);
+        ikScratch.shockTop.set(hubX - side * (halfSpan * 0.85), basePos.y + 0.36, hubZ);
+        ikScratch.pole.set(side * 0.2, 0.98, 0).normalize();
+
+        // Analytic 2-Bone pushrod/rocker linkage solving target on wheel carrier
+        const pushLen = Math.max(0.22, halfSpan * 0.72);
+        solveTwoBoneIK(
+          ikScratch.shockTop,
+          ikScratch.hub,
+          ikScratch.pole,
+          pushLen,
+          pushLen,
+          ikScratch.rockerJoint,
+          ikScratch.rockerEnd
+        );
+
+        if (links.lowerArm) {
+          alignLinkBetween(links.lowerArm, ikScratch.lowerInboard, ikScratch.lowerBall, 1.15);
+        }
+        if (links.upperArm) {
+          alignLinkBetween(links.upperArm, ikScratch.rockerJoint, ikScratch.rockerEnd, 0.85);
+        }
+        ikScratch.midPt.copy(ikScratch.shockTop).lerp(ikScratch.hub, 0.48);
+        if (links.shockBody) {
+          alignLinkBetween(links.shockBody, ikScratch.shockTop, ikScratch.midPt, 1.55);
+        }
+        if (links.pistonRod) {
+          alignLinkBetween(links.pistonRod, ikScratch.midPt, ikScratch.hub, 0.8);
+        }
+        if (links.tieRod && isFront) {
+          const rackShift = -frontSteer * 0.14;
+          const knuckleFwd = Math.cos(frontSteer) * -0.14;
+          const knuckleLat = Math.sin(frontSteer) * -0.14;
+          ikScratch.rackAnchor.set(hubX - side * halfSpan + rackShift, basePos.y + 0.01, hubZ - 0.14);
+          ikScratch.tieKnuckle.set(hubX - side * 0.06 + knuckleLat, hubY + 0.01, hubZ + knuckleFwd);
+          alignLinkBetween(links.tieRod, ikScratch.rackAnchor, ikScratch.tieKnuckle, 0.75);
+        }
+      }
+    }
+
     if (bodyTiltGroupRef.current) {
       let stuntPitch = 0;
       let stuntRoll = 0;
@@ -680,6 +801,25 @@ export function VehicleModel({
       flameLeftRef.current.visible = isNitro;
       flameRightRef.current.visible = isNitro;
     }
+
+    // Update procedural SDF Car Contact + Directional Sun Shadow Shader
+    if (shadowMeshRef.current && !isInteriorView) {
+      const sunAngle = ((liveTelemetry.timeOfDay - 6) / 24) * Math.PI * 2;
+      const sunElev = Math.max(0.28, Math.sin(sunAngle));
+      const daylight = THREE.MathUtils.clamp((Math.sin(sunAngle) + 0.2) / 0.85, 0, 1);
+      const stretch = clamp(0.45 / sunElev, 0.22, 0.95) * (0.35 + 0.65 * daylight);
+      shadowShiftVec.set(-Math.cos(sunAngle), 0, -0.45).normalize().multiplyScalar(stretch);
+      if (shadowMeshRef.current.parent) {
+        shadowMeshRef.current.parent.getWorldQuaternion(shadowWorldQuat);
+        shadowShiftVec.applyQuaternion(shadowWorldQuat.invert());
+      }
+      shadowMat.uniforms.uLocalSunShift.value.set(shadowShiftVec.x, -shadowShiftVec.z);
+      shadowMat.uniforms.uOpacity.value = 0.48 + daylight * 0.36;
+      const avgTravel = travel
+        ? (travel[0] + travel[1] + travel[2] + travel[3]) * 0.25
+        : 0;
+      shadowMat.uniforms.uAirSoftness.value = clamp(-avgTravel * 4.2, 0, 0.85);
+    }
   });
 
   const halfL = def.dimensions.length * 0.5;
@@ -701,6 +841,53 @@ export function VehicleModel({
     <group>
       <group ref={bodyTiltGroupRef}>
         <primitive object={clonedScene} />
+
+        {/* Articulated Mechanical Suspension & Steering Tie-Rod IK Rig (Visual Only) */}
+        {def.category !== 'bike' && !isInteriorView && (
+          <group name="suspension_ik_rig">
+            {[0, 1, 2, 3].map((wi) => (
+              <group key={`ik-${wi}`}>
+                <mesh
+                  ref={(m) => {
+                    ikLinkRefs.current[wi].lowerArm = m;
+                  }}
+                  geometry={ikScratch.cylGeo}
+                  material={ikScratch.armMat}
+                />
+                <mesh
+                  ref={(m) => {
+                    ikLinkRefs.current[wi].upperArm = m;
+                  }}
+                  geometry={ikScratch.cylGeo}
+                  material={ikScratch.armMat}
+                />
+                <mesh
+                  ref={(m) => {
+                    ikLinkRefs.current[wi].shockBody = m;
+                  }}
+                  geometry={ikScratch.cylGeo}
+                  material={ikScratch.strutMat}
+                />
+                <mesh
+                  ref={(m) => {
+                    ikLinkRefs.current[wi].pistonRod = m;
+                  }}
+                  geometry={ikScratch.cylGeo}
+                  material={ikScratch.pistonMat}
+                />
+                {wi < 2 && (
+                  <mesh
+                    ref={(m) => {
+                      ikLinkRefs.current[wi].tieRod = m;
+                    }}
+                    geometry={ikScratch.cylGeo}
+                    material={ikScratch.pistonMat}
+                  />
+                )}
+              </group>
+            ))}
+          </group>
+        )}
 
         {/* Toggleable Hood Twin 6-Barrel Rotary Miniguns & Roof Homing Missile Pod */}
         {showWeapons && (
@@ -1038,6 +1225,19 @@ export function VehicleModel({
           </mesh>
         )}
       </group>
+
+      {/* Level Ground-Projected Custom GLSL Car Contact & Cast Shadow Shader */}
+      {!isInteriorView && (
+        <mesh
+          ref={shadowMeshRef}
+          position={[0, 0.025, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          renderOrder={11}
+          material={shadowMat}
+        >
+          <planeGeometry args={[def.dimensions.width * 2.25, def.dimensions.length * 1.9]} />
+        </mesh>
+      )}
     </group>
   );
 }

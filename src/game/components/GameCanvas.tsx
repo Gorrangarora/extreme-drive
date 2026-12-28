@@ -28,6 +28,8 @@ import {
 import { getTrackById } from '../racing/tracks';
 import { getArenaById } from '../combat/arenas';
 import { TerrainChunks } from './world/TerrainChunks';
+import { VegetationSystem } from './world/VegetationSystem';
+import { ArticulatedIKProps } from './world/ArticulatedIKProps';
 import { WorldArchitecture } from './world/WorldArchitecture';
 import { SkyAndWeather } from './world/SkyAndWeather';
 import { CombatArenaScene } from './CombatArenaScene';
@@ -149,7 +151,7 @@ export default function GameCanvas() {
 
   return (
     <Canvas
-      shadows={preset.shadows ? 'percentage' : false}
+      shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
       dpr={preset.dpr}
       gl={{
         antialias: graphicsQuality !== 'LOW',
@@ -168,7 +170,7 @@ export default function GameCanvas() {
           gravity={[0, -20, 0]}
           timeStep={1 / 60}
           interpolate
-          numSolverIterations={8}
+          numSolverIterations={6}
           numInternalPgsIterations={2}
           paused={paused}
         >
@@ -184,11 +186,17 @@ export default function GameCanvas() {
                 playerChunkZ={playerChunk.cz}
                 viewRadius={preset.chunkViewRadius}
               />
+              <VegetationSystem
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+                viewRadius={preset.chunkViewRadius}
+              />
               <WetRoadReflection />
               <RoadScenery />
               <Landmarks />
               <StuntParks />
               <ZoneDressing />
+              <ArticulatedIKProps />
               <WorldArchitecture
                 playerChunkX={playerChunk.cx}
                 playerChunkZ={playerChunk.cz}

@@ -81,11 +81,11 @@ const shader = {
     }`,
 };
 
-/** Planar reflection for wet downtown streets and the eastern ocean (HIGH and ULTRA). */
+/** Planar scene reflection for wet streets and water bodies (reserved for ULTRA so HIGH stays 100+ FPS). */
 export function WetRoadReflection() {
   const quality = useGameStore((s) => s.graphicsQuality);
-  if (quality !== 'ULTRA' && quality !== 'HIGH') return null;
-  return <PlanarReflection size={quality === 'ULTRA' ? 1024 : 512} />;
+  if (quality !== 'ULTRA') return null;
+  return <PlanarReflection size={768} />;
 }
 
 function PlanarReflection({ size }: { size: number }) {

@@ -32,6 +32,7 @@ import {
 import { getArenaById } from '../combat/arenas';
 import { VEHICLES } from '../vehicles/catalog';
 import { VehicleModel } from './VehicleModel';
+import { createCarShadowMaterial } from '../engine/carShadowShader';
 import { clamp } from '../world/worldMap';
 
 interface TrafficAndCombatManagerProps {
@@ -65,6 +66,16 @@ interface ArenaBotState {
 }
 
 const FIXED_DT = 1 / 60;
+
+function CommercialShadowPlane({ w, l }: { w: number; l: number }) {
+  const mat = useMemo(() => createCarShadowMaterial(w * 0.5, l * 0.5, false), [w, l]);
+  useEffect(() => () => mat.dispose(), [mat]);
+  return (
+    <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={11} material={mat}>
+      <planeGeometry args={[w * 2.1, l * 1.75]} />
+    </mesh>
+  );
+}
 
 function getTrafficModelId(kind: string, idx: number): string | null {
   switch (kind) {
@@ -1093,7 +1104,7 @@ export function TrafficAndCombatManager({
                 ) : (
                   <>
                     {/* Commercial Transit Bus / Cargo Semi Truck / Delivery Van */}
-                    <mesh position={[0, spec.h * 0.44 + 0.14, 0]} castShadow>
+                    <mesh position={[0, spec.h * 0.44 + 0.14, 0]}>
                       <boxGeometry
                         args={[
                           spec.w,
@@ -1118,17 +1129,17 @@ export function TrafficAndCombatManager({
                     </mesh>
                     {spec.kind === 'truck' ? (
                       <>
-                        <mesh position={[0, spec.h * 0.72, -spec.l * 0.14]} castShadow>
+                        <mesh position={[0, spec.h * 0.72, -spec.l * 0.14]}>
                           <boxGeometry args={[spec.w * 0.96, spec.h * 0.72, spec.l * 0.66]} />
                           <meshStandardMaterial color="#cbd5e1" roughness={0.65} metalness={0.3} />
                         </mesh>
-                        <mesh position={[0, spec.h * 0.64, spec.l * 0.32]} castShadow>
+                        <mesh position={[0, spec.h * 0.64, spec.l * 0.32]}>
                           <boxGeometry args={[spec.w * 0.9, spec.h * 0.58, spec.l * 0.24]} />
                           <meshPhysicalMaterial color={spec.color} roughness={0.3} metalness={0.6} clearcoat={0.7} />
                         </mesh>
                       </>
                     ) : (
-                      <mesh position={[0, spec.h * 0.76, -0.15]} castShadow>
+                      <mesh position={[0, spec.h * 0.76, -0.15]}>
                         <boxGeometry
                           args={[
                             spec.w * 0.94,
@@ -1183,6 +1194,7 @@ export function TrafficAndCombatManager({
                       <boxGeometry args={[spec.w * 0.72, 0.14, 0.06]} />
                       <meshBasicMaterial color="#7f1d1d" />
                     </mesh>
+                    <CommercialShadowPlane w={spec.w} l={spec.l} />
                   </>
                 )}
               </group>

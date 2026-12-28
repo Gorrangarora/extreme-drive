@@ -41,7 +41,7 @@ export function ZoneBanner() {
 
   return (
     <div
-      className={`pointer-events-none absolute bottom-1/3 right-6 z-20 text-right transition-all duration-700 ${
+      className={`pointer-events-none absolute bottom-[44%] right-5 sm:right-8 z-20 text-right transition-all duration-700 ${
         playing && zone.show ? 'translate-x-0 opacity-100' : 'translate-x-8 opacity-0'
       }`}
     >

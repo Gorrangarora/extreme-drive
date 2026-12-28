@@ -7,7 +7,6 @@ import { RigidBody, CuboidCollider } from '@react-three/rapier';
 import {
   BRIDGES,
   CHUNK_SIZE,
-  FOREST_LAKES,
   ROAD_NETWORK,
   STUNT_RAMPS,
   TUNNELS,
@@ -15,11 +14,11 @@ import {
   WORLD_LANDMARKS,
   getClosestRoad,
   getCoastlineX,
-  getRiverCenterZ,
-  getRiverHalfWidth,
+  getRoadBankMaxAngle,
   getTerrainHeight,
   type RoadSegmentDef,
 } from '../../world/worldMap';
+import { sampleRoadFrames } from '../../world/roadSplines';
 import {
   getAsphaltTexture,
   getBrickFacadeTexture,
@@ -31,6 +30,8 @@ import { useGameStore } from '../../engine/store';
 import { liveTelemetry } from '../../engine/telemetry';
 import { StreetLighting, SuspensionCables, suspensionDeckY } from './BridgeDetails';
 import { InstancedBuildings } from './InstancedBuildings';
+import { InstancedHouses, isBoxClearOfAllRoads } from './InstancedHouses';
+import { WaterSystem } from './WaterSystem';
 import { getAsphaltMaps } from '../../engine/asphaltMaps';
 import {
   getGarageProximity,
@@ -73,88 +74,94 @@ function getRoadLayerTier(seg: RoadSegmentDef, segIdx: number): number {
 }
 
 function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.BufferGeometry {
-  const srcPts = seg.points;
-  const srcCount = srcPts.length;
-  const densePts: Array<{ x: number; y: number; z: number }> = [];
-  const edgeLimit = seg.closed ? srcCount : srcCount - 1;
   const stepDist = seg.elevated ? 20 : 12;
-
-  for (let i = 0; i < edgeLimit; i++) {
-    const a = srcPts[i];
-    const b = srcPts[(i + 1) % srcCount];
-    const edgeLen = Math.hypot(b.x - a.x, b.z - a.z);
-    const subSteps = Math.max(1, Math.ceil(edgeLen / stepDist));
-    for (let s = 0; s < subSteps; s++) {
-      const t = s / subSteps;
-      densePts.push({
-        x: a.x + (b.x - a.x) * t,
-        y: a.y + (b.y - a.y) * t,
-        z: a.z + (b.z - a.z) * t,
-      });
-    }
-  }
-  if (!seg.closed && srcCount > 0) {
-    densePts.push(srcPts[srcCount - 1]);
-  }
-
-  const n = densePts.length;
+  const maxBank = getRoadBankMaxAngle(seg.kind, seg.elevated);
+  const frames = sampleRoadFrames(seg.points, Boolean(seg.closed), stepDist, maxBank);
+  const n = frames.length;
   const halfW = seg.width * 0.5;
-  const yLift = 0.04 + layerTier * 0.001; // keep road surface at tyre contact height
+  const shoulderW = seg.elevated ? 0.35 : 1.8;
+  const yLift = 0.045 + layerTier * 0.001; // unique per-road clearance above terrain with zero Z-fighting
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  const leftPts: Array<[number, number, number]> = [];
-  const rightPts: Array<[number, number, number]> = [];
+  const rows: Array<Array<[number, number, number]>> = [];
   const vCoords: number[] = [];
   let accumV = 0;
 
   const limit = seg.closed ? n + 1 : n;
   for (let i = 0; i < limit; i++) {
-    const p = densePts[i % n];
-    const prev = seg.closed ? densePts[(i - 1 + n) % n] : densePts[Math.max(0, i - 1)];
-    const next = seg.closed ? densePts[(i + 1) % n] : densePts[Math.min(n - 1, i + 1)];
+    const f = frames[i % n];
+    const bankSin = Math.sin(f.bankAngle);
 
-    let dx = next.x - prev.x;
-    let dz = next.z - prev.z;
-    const len = Math.hypot(dx, dz) || 1;
-    dx /= len;
-    dz /= len;
+    // Keep left (+rx,+rz) -> right (-rx,-rz) order so (next - curr) x (right - left) points +Y upward
+    const lx = f.x + f.rx * halfW;
+    const lz = f.z + f.rz * halfW;
+    const rx = f.x - f.rx * halfW;
+    const rz = f.z - f.rz * halfW;
+    const slx = f.x + f.rx * (halfW + shoulderW);
+    const slz = f.z + f.rz * (halfW + shoulderW);
+    const srx = f.x - f.rx * (halfW + shoulderW);
+    const srz = f.z - f.rz * (halfW + shoulderW);
 
-    const nx = -dz;
-    const nz = dx;
-    const lx = p.x + nx * halfW;
-    const lz = p.z + nz * halfW;
-    const rx = p.x - nx * halfW;
-    const rz = p.z - nz * halfW;
+    let centerY: number;
+    let leftY: number;
+    let rightY: number;
+    let leftShoulderY: number;
+    let rightShoulderY: number;
 
-    const groundY = seg.elevated
-      ? p.y
-      : Math.max(
-          getTerrainHeight(p.x, p.z),
-          getTerrainHeight(lx, lz),
-          getTerrainHeight(rx, rz)
-        );
-    const y = groundY + yLift;
+    if (seg.elevated) {
+      centerY = f.y + yLift;
+      leftY = f.y + yLift;
+      rightY = f.y + yLift;
+      leftShoulderY = f.y + yLift - 0.14;
+      rightShoulderY = f.y + yLift - 0.14;
+    } else {
+      const bankOffset = halfW * bankSin;
+      const tC = getTerrainHeight(f.x, f.z);
+      const tL = getTerrainHeight(lx, lz);
+      const tR = getTerrainHeight(rx, rz);
+      const baseC = Math.max(tC, (tL + tR) * 0.5);
+      centerY = baseC + yLift + 0.025; // subtle asphalt crown
+      leftY = Math.max(tL + yLift, f.y - bankOffset + yLift);
+      rightY = Math.max(tR + yLift, f.y + bankOffset + yLift);
+      leftShoulderY = getTerrainHeight(slx, slz) - 0.16;
+      rightShoulderY = getTerrainHeight(srx, srz) - 0.16;
+    }
 
-    leftPts.push([lx, y, lz]);
-    rightPts.push([rx, y, rz]);
+    rows.push([
+      [slx, leftShoulderY, slz],
+      [lx, leftY, lz],
+      [f.x, centerY, f.z],
+      [rx, rightY, rz],
+      [srx, rightShoulderY, srz],
+    ]);
 
     if (i > 0) {
-      const pPrev = densePts[(i - 1) % n];
-      accumV += Math.hypot(p.x - pPrev.x, p.z - pPrev.z) / 18;
+      const fPrev = frames[(i - 1) % n];
+      accumV += Math.hypot(f.x - fPrev.x, f.z - fPrev.z) / 18;
     }
     vCoords.push(accumV);
   }
 
   for (let i = 0; i < limit; i++) {
-    positions.push(...leftPts[i], ...rightPts[i]);
-    uvs.push(0, vCoords[i], 1, vCoords[i]);
+    const row = rows[i];
+    positions.push(...row[0], ...row[1], ...row[2], ...row[3], ...row[4]);
+    const v = vCoords[i];
+    uvs.push(0.0, v, 0.03, v, 0.5, v, 0.97, v, 1.0, v);
   }
 
+  // 4 quad strips across 5 vertices per row (consistent upward winding)
   for (let i = 0; i < limit - 1; i++) {
-    const base = i * 2;
-    indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    const r0 = i * 5;
+    const r1 = (i + 1) * 5;
+    for (let col = 0; col < 4; col++) {
+      const a = r0 + col;
+      const b = r0 + col + 1;
+      const c = r1 + col;
+      const d = r1 + col + 1;
+      indices.push(a, c, b, b, c, d);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
@@ -163,15 +170,6 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
-}
-
-// Sunlight bleeding through foliage when you look toward the sun
-function addLeafBacklight(shader: { fragmentShader: string }) {
-  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-    #if NUM_DIR_LIGHTS > 0
-      float back = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 4.0);
-      reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * back * 0.3;
-    #endif`);
 }
 
 function AnimatedServiceGarage({
@@ -290,37 +288,6 @@ function AnimatedServiceGarage({
   );
 }
 
-function buildRiverWaterGeometry(): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const steps = 84;
-  const xMin = -2650;
-  const xMax = 1920;
-
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const x = xMin + (xMax - xMin) * t;
-    const cz = getRiverCenterZ(x);
-    const hw = getRiverHalfWidth(x) + 12;
-    positions.push(x, 0.02, cz - hw);
-    positions.push(x, 0.02, cz + hw);
-    uvs.push(t * 32, 0, t * 32, 1);
-
-    if (i < steps) {
-      const idx = i * 2;
-      indices.push(idx, idx + 2, idx + 1, idx + 1, idx + 2, idx + 3);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 function seededRand(seed: number): number {
   const x = Math.sin(seed * 91.3458) * 47453.5453;
   return x - Math.floor(x);
@@ -350,88 +317,6 @@ export function WorldArchitecture({
   const containerTexBlue = useMemo(() => getContainerTexture('#1e3a8a'), []);
   const containerTexAmber = useMemo(() => getContainerTexture('#92400e'), []);
 
-  const waterShaderArgs = useMemo(
-    () => ({
-      uniforms: {
-        uTime: { value: 0 },
-        uRain: { value: 0 },
-        uDeepColor: { value: new THREE.Color('#0369a1') },
-        uShallowColor: { value: new THREE.Color('#22d3ee') },
-        uSkyColor: { value: new THREE.Color('#bae6fd') },
-        uSunColor: { value: new THREE.Color('#fef9c3') },
-      },
-      vertexShader: `
-        varying vec3 vWorldPos;
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        uniform float uRain;
-        uniform vec3 uDeepColor;
-        uniform vec3 uShallowColor;
-        uniform vec3 uSkyColor;
-        uniform vec3 uSunColor;
-        varying vec3 vWorldPos;
-        varying vec2 vUv;
-        void main() {
-          // 4-octave layered Gerstner-inspired surface ripple normals
-          float w1 = sin(vWorldPos.x * 0.19 + uTime * 1.35) * cos(vWorldPos.z * 0.17 - uTime * 1.15);
-          float w2 = sin(vWorldPos.x * 0.43 - uTime * 1.9 + vWorldPos.z * 0.34);
-          float w3 = cos(vWorldPos.x * 0.85 + vWorldPos.z * 0.72 + uTime * 2.6) * 0.45;
-          float w4 = sin(vWorldPos.z * 1.35 - uTime * 3.1 - vWorldPos.x * 0.4) * 0.25;
-          float nxComp = (w1 * 0.55 + w2 * 0.32 + w3 * 0.22 + w4 * 0.16) * 0.11;
-          float nzComp = (w2 * 0.48 - w1 * 0.35 + w4 * 0.32 - w3 * 0.18) * 0.11;
-          // Expanding raindrop rings
-          vec2 cell = fract(vWorldPos.xz * 0.6) - 0.5;
-          float seed = fract(sin(dot(floor(vWorldPos.xz * 0.6), vec2(12.9, 78.2))) * 43758.5);
-          float ph = fract(uTime * 1.4 + seed);
-          float ring = (1.0 - smoothstep(0.0, 0.04, abs(length(cell) - ph * 0.5))) * (1.0 - ph) * uRain;
-          nxComp += ring * cell.x * 1.6;
-          nzComp += ring * cell.y * 1.6;
-          vec3 n = normalize(vec3(nxComp, 1.0, nzComp));
-
-          vec3 viewDir = normalize(cameraPosition - vWorldPos);
-          float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
-
-          // Underwater sunlit caustic mesh shimmer (clearly visible through shallow river/lake water)
-          float c1 = sin(vWorldPos.x * 0.55 + uTime * 1.7 + sin(vWorldPos.z * 0.45));
-          float c2 = cos(vWorldPos.z * 0.62 - uTime * 1.45 + cos(vWorldPos.x * 0.48));
-          float caustic = smoothstep(0.38, 0.96, abs(c1 * c2));
-
-          vec3 waterTint = mix(uShallowColor, uDeepColor, clamp(0.14 + fresnel * 0.62, 0.0, 1.0));
-          waterTint = mix(waterTint, uSkyColor, fresnel * 0.42);
-          waterTint += vec3(0.28, 0.44, 0.48) * caustic * 0.48;
-
-          // Edge shoreline white foam near banks (UV v near 0 or 1 on river ribbon)
-          float edgeDist = min(vUv.y, 1.0 - vUv.y);
-          float shoreWave = smoothstep(0.12, 0.0, edgeDist + sin(vWorldPos.x * 0.25 + uTime * 2.2) * 0.025);
-          waterTint = mix(waterTint, vec3(0.92, 0.98, 1.0), shoreWave * 0.42);
-
-          vec3 sunDir = normalize(vec3(0.45, 0.72, 0.35));
-          vec3 halfV = normalize(sunDir + viewDir);
-          float specSharp = pow(max(dot(n, halfV), 0.0), 140.0);
-          float specGlint = pow(max(dot(n, halfV), 0.0), 28.0) * 0.16;
-          vec3 finalCol = waterTint + uSunColor * (specSharp * 1.1 + specGlint);
-
-          // Crystal-clear water depth clarity: riverbed, rocks, and cars remain sharply visible underneath
-          float alpha = clamp(0.24 + fresnel * 0.38 + shoreWave * 0.18, 0.22, 0.62);
-          gl_FragColor = vec4(finalCol, alpha);
-        }
-      `,
-      transparent: true,
-      depthWrite: false,
-    }),
-    []
-  );
-  const waterMatRef = useRef<THREE.ShaderMaterial>(null);
-
-  const riverGeo = useMemo(() => buildRiverWaterGeometry(), []);
   const roadGeometries = useMemo(
     () =>
       ROAD_NETWORK.map((seg, idx) => {
@@ -498,8 +383,8 @@ export function WorldArchitecture({
     const podiumTints = ['#e2e8f0', '#f1f5f9', '#cbd5e1', '#fef3c7'];
     const towerTints = ['#f8fafc', '#bae6fd', '#fde68a', '#fbcfe8', '#e9d5ff', '#cbd5e1'];
     const reservedDistricts = [
-      { x: 0, z: 0, r: 58 },
-      { x: 22, z: -68, r: 34 }, // Downtown roadside garage + apron
+      { x: 0, z: 0, r: 44 },
+      { x: 22, z: -68, r: 28 }, // Downtown roadside garage + apron
       { x: 210, z: 70, r: 55 }, // Mall
       { x: 70, z: 210, r: 50 }, // Street market
       { x: -210, z: 210, r: 58 }, // Residential colony
@@ -508,75 +393,78 @@ export function WorldArchitecture({
       { x: 520, z: 210, r: 78 }, // Amusement park
       { x: 210, z: -336, r: 68 }, // Downtown Stunt Runway
     ];
+
+    // Proper 140m x 140m block centers inside Downtown & East Midtown; 4 corner structures per block
+    // positioned strictly inside block sidewalk boundaries without ever overlapping roads or corners.
+    const blockXCenters = [-350, -210, -70, 70, 210, 350, 490, 630];
+    const blockZCenters = [-350, -210, -70, 70, 210, 350];
+    const cornerOffsets: Array<[number, number]> = [
+      [-31, -31],
+      [31, -31],
+      [-31, 31],
+      [31, 31],
+    ];
+
     let seed = 1;
-    for (let gx = -350; gx <= 350; gx += 62) {
-      for (let gz = -350; gz <= 350; gz += 62) {
-        seed++;
-        const x = gx + (seededRand(seed * 3) - 0.5) * 8;
-        const z = gz + (seededRand(seed * 5) - 0.5) * 8;
-        if (reservedDistricts.some((d) => Math.hypot(x - d.x, z - d.z) < d.r)) continue;
+    for (const bx of blockXCenters) {
+      for (const bz of blockZCenters) {
+        // Leave south suburban block interiors & extreme outer corners open for InstancedHouses suburbs
+        if (Math.abs(bx) === 350 && Math.abs(bz) === 350) continue;
+        if (bz === 350 && Math.abs(bx) <= 210) continue;
+        if (bx >= 490 && Math.abs(bz) >= 210) continue;
 
-        const w = 22 + seededRand(seed * 7) * 12;
-        const d = 22 + seededRand(seed * 11) * 12;
-        const halfDiag = Math.hypot(w, d) * 0.5 + 5.5;
-        if (!isClearOfRoad(x, z, halfDiag)) continue;
+        for (const [ox, oz] of cornerOffsets) {
+          seed++;
+          const x = bx + ox;
+          const z = bz + oz;
+          const w = 30 + Math.round(seededRand(seed * 7) * 6);
+          const d = 30 + Math.round(seededRand(seed * 11) * 6);
 
-        const distCenter = Math.hypot(x, z);
-        const style = distCenter < 175 ? seed % 2 : seed % 3;
-        const h =
-          style === 2
-            ? 20 + seededRand(seed * 13) * 16
-            : distCenter < 190
-              ? 46 + seededRand(seed * 13) * 64
-              : 26 + seededRand(seed * 13) * 34;
-        items.push({
-          x,
-          z,
-          w,
-          h,
-          d,
-          style,
-          hasSpire: h > 82 && seed % 2 === 0,
-          podiumTint: podiumTints[seed % podiumTints.length],
-          towerTint: towerTints[seed % towerTints.length],
-        });
+          if (
+            reservedDistricts.some(
+              (rd) => Math.hypot(x - rd.x, z - rd.z) < rd.r + Math.max(w, d) * 0.42
+            )
+          ) {
+            continue;
+          }
+          if (
+            WORLD_LANDMARKS.some(
+              (lm) => Math.hypot(x - lm.x, z - lm.z) < 28 + Math.max(w, d) * 0.5
+            )
+          ) {
+            continue;
+          }
+          if (STUNT_RAMPS.some((rmp) => Math.hypot(x - rmp.x, z - rmp.z) < 52)) continue;
+          if (!isBoxClearOfAllRoads(x, z, w * 0.5 + 3.2, d * 0.5 + 3.2, 0, 2.2)) continue;
+
+          const distCenter = Math.hypot(x, z);
+          const style = distCenter < 210 ? seed % 2 : seed % 3;
+          const h =
+            style === 2
+              ? 22 + seededRand(seed * 13) * 18
+              : distCenter < 185
+                ? 50 + seededRand(seed * 13) * 62
+                : distCenter < 310
+                  ? 32 + seededRand(seed * 13) * 40
+                  : 20 + seededRand(seed * 13) * 24;
+
+          items.push({
+            x,
+            z,
+            w,
+            h,
+            d,
+            style,
+            hasSpire: h > 82 && seed % 2 === 0,
+            podiumTint: podiumTints[seed % podiumTints.length],
+            towerTint: towerTints[seed % towerTints.length],
+          });
+        }
       }
     }
     return items;
   }, []);
 
-  // Bright Urban Blossom & Shade Trees cleanly off downtown roadways (Matches Reference City Screenshots)
-  const urbanBlossomTrees = useMemo(() => {
-    const items: Array<{ x: number; y: number; z: number; color: string; scale: number }> = [];
-    const palette = ['#22c55e', '#4ade80', '#f472b6', '#84cc16', '#ec4899'];
-    for (let i = 0; i < 110; i++) {
-      const x = (seededRand(i * 107) - 0.5) * 820;
-      const z = (seededRand(i * 113) - 0.5) * 820;
-      if (!isClearOfRoad(x, z, 11.5)) continue;
-      if (STUNT_RAMPS.some((r) => Math.hypot(x - r.x, z - r.z) < 42)) continue;
-      if (buildings.some((b) => Math.abs(x - b.x) < b.w * 0.65 + 4 && Math.abs(z - b.z) < b.d * 0.65 + 4)) {
-        continue;
-      }
-      if (WORLD_LANDMARKS.some((lm) => lm.kind === 'garage' && Math.hypot(x - lm.x, z - lm.z) < 18)) continue;
-      const y = getTerrainHeight(x, z);
-      if (y < 1.8) continue;
-      items.push({
-        x,
-        y,
-        z,
-        color: palette[i % palette.length],
-        scale: 0.8 + seededRand(i * 131) * 0.55,
-      });
-    }
-    return items;
-  }, [buildings]);
-
-  // Instanced Multi-Tier Realistic Trees, Snow Caps, Rocks & Street Lamps
-  const pineLowerRef = useRef<THREE.InstancedMesh>(null);
-  const pineUpperRef = useRef<THREE.InstancedMesh>(null);
-  const trunkMeshRef = useRef<THREE.InstancedMesh>(null);
-  const snowPineCapRef = useRef<THREE.InstancedMesh>(null);
-  const rockMeshRef = useRef<THREE.InstancedMesh>(null);
   const streetLampPostRef = useRef<THREE.InstancedMesh>(null);
   const streetLampArmRef = useRef<THREE.InstancedMesh>(null);
   const streetLampBulbRef = useRef<THREE.InstancedMesh>(null);
@@ -586,76 +474,6 @@ export function WorldArchitecture({
   const ferrisWheelRef = useRef<THREE.Group>(null);
   const carouselRef = useRef<THREE.Group>(null);
 
-  const treeTransforms = useMemo(() => {
-    const list: Array<{ x: number; y: number; z: number; scale: number; snowy: boolean }> = [];
-    for (let i = 0; i < 1250; i++) {
-      const regionPick = i % 5;
-      let x = 0;
-      let z = 0;
-      if (regionPick === 0) {
-        x = -520 - seededRand(i * 17) * 1850;
-        z = -720 - seededRand(i * 19) * 560;
-      } else if (regionPick === 1) {
-        x = -460 + seededRand(i * 23) * 1020;
-        z = -740 - seededRand(i * 29) * 520;
-      } else if (regionPick === 2) {
-        x = -2450 + seededRand(i * 31) * 1250;
-        z = -380 + seededRand(i * 37) * 840;
-      } else if (regionPick === 3) {
-        x = -1950 + seededRand(i * 43) * 3400;
-        z = -1280 - seededRand(i * 47) * 1120;
-      } else if (regionPick === 4) {
-        x = 640 + seededRand(i * 51) * 960;
-        z = -1200 + seededRand(i * 53) * 500;
-      }
-
-      // Extra city street boulevard & parkside trees cleanly off roadways
-      if (i % 7 === 0) {
-        x = (seededRand(i * 83) - 0.5) * 760;
-        z = (seededRand(i * 89) - 0.5) * 760;
-      }
-
-      if (!isClearOfRoad(x, z, 11.5)) continue;
-      if (STUNT_RAMPS.some((r) => Math.hypot(x - r.x, z - r.z) < 42)) continue;
-      const y = getTerrainHeight(x, z);
-      if (y < 2.2) continue;
-      list.push({
-        x,
-        y,
-        z,
-        scale: 0.75 + seededRand(i * 41) * 0.85,
-        snowy: z < -1250 && x > -980 && x < 1050,
-      });
-    }
-    return list;
-  }, []);
-
-  const snowyTrees = useMemo(() => treeTransforms.filter((t) => t.snowy), [treeTransforms]);
-
-  const rockTransforms = useMemo(() => {
-    const rocks: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number }> = [];
-    for (let i = 0; i < 360; i++) {
-      const x = (seededRand(i * 53) - 0.5) * 4800;
-      const z = (seededRand(i * 59) - 0.5) * 4800;
-      if (Math.abs(x) < 460 && Math.abs(z) < 460) continue;
-      const road = getClosestRoad(x, z, true);
-      if (road && road.distance < road.width + 15) continue;
-      const y = getTerrainHeight(x, z);
-      if (y < 1.5) continue;
-      const s = 1.2 + seededRand(i * 61) * 3.8;
-      rocks.push({
-        x,
-        y: y + s * 0.35,
-        z,
-        sx: s * (0.9 + seededRand(i * 67) * 0.5),
-        sy: s * (0.65 + seededRand(i * 71) * 0.5),
-        sz: s * (0.9 + seededRand(i * 73) * 0.5),
-        rot: seededRand(i * 79) * Math.PI * 2,
-      });
-    }
-    return rocks;
-  }, []);
-
   const lightRoads = useGameStore((s) => s.graphicsQuality === 'HIGH' || s.graphicsQuality === 'ULTRA');
   const streetLampPositions = useMemo(() => {
     const candidates: Array<{ x: number; y: number; z: number; rotY: number }> = [];
@@ -663,15 +481,15 @@ export function WorldArchitecture({
       if (Math.abs(d) < 28 || Math.abs(Math.abs(d) - 140) < 28 || Math.abs(Math.abs(d) - 280) < 28) {
         continue;
       }
-      candidates.push({ x: -14.2, y: 2, z: d, rotY: Math.PI / 2 });
-      candidates.push({ x: 14.2, y: 2, z: d, rotY: -Math.PI / 2 });
-      candidates.push({ x: d, y: 2, z: -14.2, rotY: 0 });
-      candidates.push({ x: d, y: 2, z: 14.2, rotY: Math.PI });
+      candidates.push({ x: -15.4, y: getTerrainHeight(-15.4, d), z: d, rotY: Math.PI / 2 });
+      candidates.push({ x: 15.4, y: getTerrainHeight(15.4, d), z: d, rotY: -Math.PI / 2 });
+      candidates.push({ x: d, y: getTerrainHeight(d, -15.4), z: -15.4, rotY: 0 });
+      candidates.push({ x: d, y: getTerrainHeight(d, 15.4), z: 15.4, rotY: Math.PI });
     }
     const lamps = candidates.filter(
       (l) =>
-        isClearOfRoad(l.x, l.z, 2.2) &&
-        !WORLD_LANDMARKS.some((lm) => lm.kind === 'garage' && Math.hypot(l.x - lm.x, l.z - lm.z) < 16)
+        isClearOfRoad(l.x, l.z, 3.0) &&
+        !WORLD_LANDMARKS.some((lm) => lm.kind === 'garage' && Math.hypot(l.x - lm.x, l.z - lm.z) < 18)
     );
     for (const br of BRIDGES) {
       if (br.style !== 'suspension') continue;
@@ -695,24 +513,6 @@ export function WorldArchitecture({
           Math.abs(l.x - chunkCenterX) <= 460 && Math.abs(l.z - chunkCenterZ) <= 460
       ),
     [streetLampPositions, chunkCenterX, chunkCenterZ]
-  );
-
-  const activeTreeColliders = useMemo(
-    () =>
-      treeTransforms.filter(
-        (t) =>
-          Math.abs(t.x - chunkCenterX) <= 460 && Math.abs(t.z - chunkCenterZ) <= 460
-      ),
-    [treeTransforms, chunkCenterX, chunkCenterZ]
-  );
-
-  const activeRockColliders = useMemo(
-    () =>
-      rockTransforms.filter(
-        (r) =>
-          Math.abs(r.x - chunkCenterX) <= 460 && Math.abs(r.z - chunkCenterZ) <= 460
-      ),
-    [rockTransforms, chunkCenterX, chunkCenterZ]
   );
 
   const gpsBeaconRef = useRef<THREE.Mesh>(null);
@@ -761,51 +561,6 @@ export function WorldArchitecture({
   useEffect(() => {
     const dummy = new THREE.Object3D();
 
-    if (pineLowerRef.current && pineUpperRef.current && trunkMeshRef.current) {
-      treeTransforms.forEach((t, idx) => {
-        dummy.position.set(t.x, t.y + 4.4 * t.scale, t.z);
-        dummy.rotation.set(0, idx * 0.7, 0);
-        dummy.scale.set(t.scale * 1.15, t.scale * 0.9, t.scale * 1.15);
-        dummy.updateMatrix();
-        pineLowerRef.current!.setMatrixAt(idx, dummy.matrix);
-
-        dummy.position.set(t.x, t.y + 7.2 * t.scale, t.z);
-        dummy.scale.set(t.scale * 0.85, t.scale * 0.95, t.scale * 0.85);
-        dummy.updateMatrix();
-        pineUpperRef.current!.setMatrixAt(idx, dummy.matrix);
-
-        dummy.position.set(t.x, t.y + 2.0 * t.scale, t.z);
-        dummy.scale.setScalar(t.scale);
-        dummy.updateMatrix();
-        trunkMeshRef.current!.setMatrixAt(idx, dummy.matrix);
-      });
-      pineLowerRef.current.instanceMatrix.needsUpdate = true;
-      pineUpperRef.current.instanceMatrix.needsUpdate = true;
-      trunkMeshRef.current.instanceMatrix.needsUpdate = true;
-    }
-
-    if (snowPineCapRef.current) {
-      snowyTrees.forEach((t, idx) => {
-        dummy.position.set(t.x, t.y + 8.0 * t.scale, t.z);
-        dummy.rotation.set(0, idx * 0.5, 0);
-        dummy.scale.setScalar(t.scale * 0.78);
-        dummy.updateMatrix();
-        snowPineCapRef.current!.setMatrixAt(idx, dummy.matrix);
-      });
-      snowPineCapRef.current.instanceMatrix.needsUpdate = true;
-    }
-
-    if (rockMeshRef.current) {
-      rockTransforms.forEach((r, idx) => {
-        dummy.position.set(r.x, r.y, r.z);
-        dummy.rotation.set(0.2, r.rot, 0.15);
-        dummy.scale.set(r.sx, r.sy, r.sz);
-        dummy.updateMatrix();
-        rockMeshRef.current!.setMatrixAt(idx, dummy.matrix);
-      });
-      rockMeshRef.current.instanceMatrix.needsUpdate = true;
-    }
-
     if (streetLampPostRef.current && streetLampArmRef.current && streetLampBulbRef.current) {
       streetLampPositions.forEach((l, idx) => {
         dummy.position.set(l.x, l.y + 3.8, l.z);
@@ -826,15 +581,9 @@ export function WorldArchitecture({
       streetLampArmRef.current.instanceMatrix.needsUpdate = true;
       streetLampBulbRef.current.instanceMatrix.needsUpdate = true;
     }
-  }, [treeTransforms, snowyTrees, rockTransforms, streetLampPositions]);
+  }, [streetLampPositions]);
 
   useFrame((state, delta) => {
-    if (waterMatRef.current) {
-      waterMatRef.current.uniforms.uTime.value = state.clock.elapsedTime;
-      waterMatRef.current.uniforms.uRain.value = weather === 'rain' ? 1 : 0;
-      const skyHex = liveTelemetry.isNight ? '#1e3a5f' : '#bae6fd';
-      waterMatRef.current.uniforms.uSkyColor.value.set(skyHex);
-    }
     if (windmillBladeRef.current) windmillBladeRef.current.rotation.z += delta * 0.9;
     if (windmillBlade2Ref.current) windmillBlade2Ref.current.rotation.z += delta * 0.75;
     if (ferrisWheelRef.current) ferrisWheelRef.current.rotation.z += delta * 0.28;
@@ -1258,20 +1007,8 @@ export function WorldArchitecture({
         );
       })}
 
-      {/* 5. ANIMATED REALISTIC WATER SHADER */}
-      <mesh geometry={riverGeo}>
-        <shaderMaterial ref={waterMatRef} args={[waterShaderArgs]} />
-      </mesh>
-      {FOREST_LAKES.map((lake, idx) => (
-        <mesh key={idx} position={[lake.x, lake.waterY, lake.z]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[lake.radius + 8, 32]} />
-          <shaderMaterial args={[waterShaderArgs]} />
-        </mesh>
-      ))}
-      <mesh position={[2850, -0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[2400, 5800]} />
-        <shaderMaterial args={[waterShaderArgs]} />
-      </mesh>
+      {/* 5. DEPTH-AWARE GERSTNER WATER SHADER */}
+      <WaterSystem />
 
       {/* 6. TRAFFIC SIGNAL GANTRIES WITH REAL PHYSICAL POLES + ZEBRA CROSSWALKS */}
       <group ref={trafficSignalGroupRef}>
@@ -1445,7 +1182,21 @@ export function WorldArchitecture({
         ))}
       </group>
 
-      <InstancedBuildings buildings={buildings} isNight={isNight} brick={brickTex} win0={windowTex0} win1={windowTex1} sidewalk={sidewalkTex} />
+      <InstancedBuildings
+        buildings={buildings}
+        isNight={isNight}
+        brick={brickTex}
+        win0={windowTex0}
+        win1={windowTex1}
+        sidewalk={sidewalkTex}
+        playerChunkX={playerChunkX}
+        playerChunkZ={playerChunkZ}
+      />
+      <InstancedHouses
+        buildings={buildings}
+        playerChunkX={playerChunkX}
+        playerChunkZ={playerChunkZ}
+      />
 
       {/* 6B. VIBRANT ORIGINAL CITY DISTRICTS: CIVIC DOME & HOSPITAL, MALL, MARKET, COLONIES, PUBLIC PARK & AMUSEMENT PARK */}
 
@@ -1719,20 +1470,6 @@ export function WorldArchitecture({
           <meshStandardMaterial color="#ef4444" roughness={0.4} />
         </mesh>
       </group>
-
-      {/* Vibrant Cherry Blossom & Deciduous Urban Street Trees */}
-      {urbanBlossomTrees.map((ut, idx) => (
-        <group key={`ubt-${idx}`} position={[ut.x, ut.y, ut.z]} scale={ut.scale}>
-          <mesh position={[0, 2.1, 0]} castShadow>
-            <cylinderGeometry args={[0.38, 0.56, 4.2, 7]} />
-            <meshStandardMaterial color="#78350f" roughness={0.95} />
-          </mesh>
-          <mesh position={[0, 5.4, 0]} castShadow>
-            <dodecahedronGeometry args={[3.1, 1]} />
-            <meshStandardMaterial color={ut.color} roughness={0.82} />
-          </mesh>
-        </group>
-      ))}
 
       {/* 7) Dedicated Stunt Parks, Paved Launch Runways & Glowing Sky Stunt Rings */}
       {freeDrive && STUNT_RAMPS.map((rmp) => {
@@ -2129,67 +1866,6 @@ export function WorldArchitecture({
         </RigidBody>
       ))}
 
-      {/* 10. REALISTIC ORGANIC DUAL-TIER CONIFERS, SNOW CAPS, GRANITE ROCKS & CHUNK-CULLED COLLIDERS */}
-      <RigidBody type="fixed" colliders={false}>
-        {activeTreeColliders.map((t, idx) => (
-          <CuboidCollider
-            key={`tc-${idx}`}
-            position={[t.x, t.y + 2.5 * t.scale, t.z]}
-            args={[0.5 * t.scale, 2.5 * t.scale, 0.5 * t.scale]}
-          />
-        ))}
-        {activeRockColliders.map((r, idx) => (
-          <CuboidCollider
-            key={`rc-${idx}`}
-            position={[r.x, r.y, r.z]}
-            args={[r.sx * 0.72, r.sy * 0.72, r.sz * 0.72]}
-          />
-        ))}
-      </RigidBody>
-      <instancedMesh
-        ref={pineLowerRef}
-        args={[undefined, undefined, treeTransforms.length]}
-        castShadow
-        receiveShadow
-      >
-        <dodecahedronGeometry args={[3.1, 1]} />
-        <meshStandardMaterial onBeforeCompile={addLeafBacklight} color="#16a34a" roughness={0.86} />
-      </instancedMesh>
-      <instancedMesh
-        ref={pineUpperRef}
-        args={[undefined, undefined, treeTransforms.length]}
-        castShadow
-        receiveShadow
-      >
-        <dodecahedronGeometry args={[2.4, 1]} />
-        <meshStandardMaterial onBeforeCompile={addLeafBacklight} color="#4ade80" roughness={0.86} />
-      </instancedMesh>
-      <instancedMesh
-        ref={trunkMeshRef}
-        args={[undefined, undefined, treeTransforms.length]}
-        castShadow
-      >
-        <cylinderGeometry args={[0.38, 0.62, 4.2, 7]} />
-        <meshStandardMaterial color="#3f2a1d" roughness={0.96} />
-      </instancedMesh>
-      <instancedMesh
-        ref={snowPineCapRef}
-        args={[undefined, undefined, Math.max(1, snowyTrees.length)]}
-        receiveShadow
-      >
-        <dodecahedronGeometry args={[2.1, 1]} />
-        <meshStandardMaterial color="#e2e8f0" roughness={0.78} />
-      </instancedMesh>
-      <instancedMesh
-        ref={rockMeshRef}
-        args={[undefined, undefined, rockTransforms.length]}
-        castShadow
-        receiveShadow
-      >
-        <dodecahedronGeometry args={[1, 0]} />
-        <meshStandardMaterial color="#4b5563" roughness={0.95} />
-      </instancedMesh>
-
       {/* GPS Map Destination Sky Beacon */}
       <mesh ref={gpsBeaconRef} visible={false}>
         <cylinderGeometry args={[1.6, 2.2, 95, 16, 1, true]} />
@@ -2197,7 +1873,7 @@ export function WorldArchitecture({
       </mesh>
 
       {/* Ambient Sidewalk Pedestrians & Knockable Stunt Traffic Cones */}
-      <instancedMesh ref={pedestrianInstRef} args={[undefined, undefined, pedestrians.length]} castShadow>
+      <instancedMesh ref={pedestrianInstRef} args={[undefined, undefined, pedestrians.length]}>
         <capsuleGeometry args={[0.26, 1.05, 4, 8]} />
         <meshStandardMaterial color="#38bdf8" roughness={0.75} />
       </instancedMesh>

@@ -382,15 +382,66 @@ export function GTAMinimap({ onOpenWorldMap }: GTAMinimapProps) {
   const armorPct = Math.max(0, Math.min(100, (armor / Math.max(1, maxArmor)) * 100));
 
   return (
-    <div className="ed-radar">
-      <button disabled={mode==='combat'} onClick={onOpenWorldMap}
-        title={mode==='combat' ? 'Arena' : biomeLabel+' · Open map (M)'}>
-        <canvas ref={canvasRef} width={186} height={186} />
+    <div className="pointer-events-auto relative flex flex-col items-start select-none">
+      {/* Zone & Map Header */}
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <span className="rounded-md bg-slate-950/90 border border-white/15 px-2 py-0.5 text-[10px] font-black tracking-widest text-cyan-300 uppercase shadow">
+          {biomeLabel}
+        </span>
+        {mode !== 'combat' && (
+          <button
+            type="button"
+            onClick={onOpenWorldMap}
+            title="Open Full Interactive World Map (M)"
+            className="flex items-center gap-1 rounded-md bg-slate-950/90 hover:bg-slate-900 border border-cyan-400/75 px-2 py-0.5 text-[10px] font-black tracking-wider text-cyan-300 shadow transition active:scale-95"
+          >
+            MAP [M]
+          </button>
+        )}
+      </div>
+
+      {/* Circular GTA-style Radar */}
+      <button
+        type="button"
+        onClick={onOpenWorldMap}
+        disabled={mode === 'combat'}
+        title={mode === 'combat' ? 'Arena Radar' : `${biomeLabel} · Click to open World Map & Set GPS [M]`}
+        className={`group relative overflow-hidden rounded-full border-[3px] border-slate-900/95 ring-1 ring-white/25 shadow-[0_12px_32px_rgba(0,0,0,0.75)] transition-transform ${
+          mode !== 'combat' ? 'cursor-pointer hover:ring-cyan-400/75 hover:scale-[1.02]' : 'cursor-default'
+        }`}
+      >
+        <canvas ref={canvasRef} width={186} height={186} className="block h-[138px] w-[138px] sm:h-[164px] sm:w-[164px]" />
       </button>
-      {mode!=='racing' && <div>
-        <meter aria-label="Health" min={0} max={100} value={healthPct} />
-        <meter aria-label="Armor" min={0} max={100} value={armorPct} />
-      </div>}
+
+      {/* Health & Armor Bars Under Radar */}
+      {mode !== 'racing' && (
+        <div className="mt-2 flex w-[138px] sm:w-[164px] flex-col gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="w-6 text-[9px] font-extrabold text-emerald-400">HP</span>
+            <div className="h-2.5 flex-1 overflow-hidden rounded-full border border-white/15 bg-slate-950/90 shadow-inner">
+              <div
+                className="h-full transition-all duration-150 bg-gradient-to-r from-emerald-500 to-lime-400"
+                style={{ width: `${healthPct}%` }}
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-6 text-[9px] font-extrabold text-sky-400">ARM</span>
+            <div className="h-2.5 flex-1 overflow-hidden rounded-full border border-white/15 bg-slate-950/90 shadow-inner">
+              <div
+                className="h-full transition-all duration-150 bg-gradient-to-r from-sky-500 to-cyan-300"
+                style={{ width: `${armorPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mode !== 'combat' && (
+        <p className="mt-1 hidden sm:block text-[9px] font-semibold text-slate-300/80 drop-shadow">
+          Click radar to open World Map &amp; lock GPS waypoint
+        </p>
+      )}
     </div>
   );
 }
