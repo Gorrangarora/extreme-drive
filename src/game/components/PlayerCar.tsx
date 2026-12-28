@@ -76,6 +76,10 @@ const beamMaterial = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
 });
 
+// Reused every frame so the chase camera creates no garbage
+const scratchCam = new THREE.Vector3();
+const scratchLook = new THREE.Vector3();
+
 export function PlayerCar({
   spawnPosition,
   spawnHeading,
@@ -1159,37 +1163,37 @@ export function PlayerCar({
       const eyeFwd =
         def.cockpitAnchor?.eyeZ ??
         (def.category === 'bike' ? -0.1 : isBronco ? 0.66 : 0.36);
-      desiredCamPos = new THREE.Vector3(
+      desiredCamPos = scratchCam.set(
         pos.x + fwdX * eyeFwd + rightX * driverSideOff,
         pos.y + eyeHeight,
         pos.z + fwdZ * eyeFwd + rightZ * driverSideOff
       );
-      desiredLook = new THREE.Vector3(
+      desiredLook = scratchLook.set(
         pos.x + fwdX * 32 + rightX * driverSideOff,
         pos.y + eyeHeight * 0.9,
         pos.z + fwdZ * 32 + rightZ * driverSideOff
       );
     } else if (cameraStyle === 'hood') {
-      desiredCamPos = new THREE.Vector3(
+      desiredCamPos = scratchCam.set(
         pos.x + fwdX * 0.85,
         pos.y + def.dimensions.height * 0.88,
         pos.z + fwdZ * 0.85
       );
-      desiredLook = new THREE.Vector3(pos.x + fwdX * 30, pos.y + 1.0, pos.z + fwdZ * 30);
+      desiredLook = scratchLook.set(pos.x + fwdX * 30, pos.y + 1.0, pos.z + fwdZ * 30);
     } else if (cameraStyle === 'bumper') {
-      desiredCamPos = new THREE.Vector3(
+      desiredCamPos = scratchCam.set(
         pos.x + fwdX * (def.dimensions.length * 0.5 + 0.15),
         pos.y + 0.58,
         pos.z + fwdZ * (def.dimensions.length * 0.5 + 0.15)
       );
-      desiredLook = new THREE.Vector3(pos.x + fwdX * 36, pos.y + 0.72, pos.z + fwdZ * 36);
+      desiredLook = scratchLook.set(pos.x + fwdX * 36, pos.y + 0.72, pos.z + fwdZ * 36);
     } else if (cameraStyle === 'side') {
-      desiredCamPos = new THREE.Vector3(
+      desiredCamPos = scratchCam.set(
         pos.x - fwdX * 4.4 + rightX * 3.8,
         pos.y + 1.9,
         pos.z - fwdZ * 4.4 + rightZ * 3.8
       );
-      desiredLook = new THREE.Vector3(pos.x + fwdX * 8, pos.y + 0.95, pos.z + fwdZ * 8);
+      desiredLook = scratchLook.set(pos.x + fwdX * 8, pos.y + 0.95, pos.z + fwdZ * 8);
     } else {
       const slowMoBlend = clamp((1 - liveTelemetry.timeScale) / 0.76, 0, 1);
       const isAirborneStunt = airTimeRef.current > 0.25 && mode !== 'combat';
@@ -1207,12 +1211,12 @@ export function PlayerCar({
       const camYaw = store.reducedMotion ? 0 : slowMoBlend * 0.38;
       const offX = -fwdX * Math.cos(camYaw) + rightX * Math.sin(camYaw);
       const offZ = -fwdZ * Math.cos(camYaw) + rightZ * Math.sin(camYaw);
-      desiredCamPos = new THREE.Vector3(
+      desiredCamPos = scratchCam.set(
         pos.x + offX * baseDist,
         pos.y + targetHeight,
         pos.z + offZ * baseDist
       );
-      desiredLook = new THREE.Vector3(pos.x + fwdX * 6.0, pos.y + 1.2, pos.z + fwdZ * 6.0);
+      desiredLook = scratchLook.set(pos.x + fwdX * 6.0, pos.y + 1.2, pos.z + fwdZ * 6.0);
 
       const origin = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
       const toCam = desiredCamPos.clone().sub(origin);
