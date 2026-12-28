@@ -348,8 +348,10 @@ export function SettingsPanel({ onBack }: { onBack?: () => void }) {
   const setSteeringSensitivity = useGameStore((s) => s.setSteeringSensitivity);
   const autoDayNight = useGameStore((s) => s.autoDayNight);
   const reducedMotion = useGameStore((s) => s.reducedMotion);
+  const photoFilter = useGameStore((s) => s.photoFilter);
   const setAutoDayNight = useGameStore((s) => s.setAutoDayNight);
   const setReducedMotion = useGameStore((s) => s.setReducedMotion);
+  const setPhotoFilter = useGameStore((s) => s.setPhotoFilter);
   const keybinds = useGameStore((s) => s.keybinds);
   const setKeybind = useGameStore((s) => s.setKeybind);
   const resetKeybinds = useGameStore((s) => s.resetKeybinds);
@@ -487,6 +489,18 @@ export function SettingsPanel({ onBack }: { onBack?: () => void }) {
                   onChange={(e) => setAutoDayNight(e.target.checked)}
                 />
               </label>
+              <h2>Color mode</h2>
+              <div className="choice-row">
+                {(['golden', 'natural', 'cyber', 'noir'] as const).map((f) => (
+                  <button
+                    key={f}
+                    aria-pressed={photoFilter === f}
+                    onClick={() => setPhotoFilter(f)}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
             </>
           )}
           {tab === 'Sound' && (

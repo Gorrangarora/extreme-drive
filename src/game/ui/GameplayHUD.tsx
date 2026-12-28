@@ -15,6 +15,7 @@ import {
   Music,
   Navigation,
   Pause,
+  RotateCcw,
   Shield,
   Snowflake,
   Star,
@@ -266,19 +267,8 @@ export function GameplayHUD() {
   };
 
   if (photoMode) {
-    const filterCss =
-      photoFilter === 'noir'
-        ? 'grayscale(1) contrast(1.2)'
-        : photoFilter === 'cyber'
-          ? 'saturate(1.6) hue-rotate(15deg) contrast(1.1)'
-          : photoFilter === 'golden'
-            ? 'sepia(0.35) saturate(1.35) brightness(1.05)'
-            : 'none';
     return (
-      <div
-        className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-4"
-        style={{ backdropFilter: filterCss }}
-      >
+      <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-4">
         <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/40 bg-slate-950/90 px-4 py-2.5 text-white shadow-2xl">
           <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-cyan-400">
             <Aperture className="h-4 w-4" /> Photo Mode
@@ -706,6 +696,22 @@ export function GameplayHUD() {
               <span className="hidden 2xl:inline">Horn [B]</span>
             </button>
 
+            {/* Flip Car [R] */}
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiClick();
+                if (liveTelemetry.pendingControllerActions.length < 4) {
+                  liveTelemetry.pendingControllerActions.push('reset_car');
+                }
+              }}
+              title="Flip / Unstick Vehicle Upright [R]"
+              className="flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/15 px-1.5 sm:px-2 py-1 text-[10px] sm:text-[11px] font-bold text-amber-200 hover:bg-amber-500/30 active:scale-95 transition"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Flip [R]</span>
+            </button>
+
             {/* Camera [C] */}
             <button
               type="button"
@@ -936,6 +942,8 @@ export function GameplayHUD() {
             <span><strong className="text-white">M</strong> Map</span>
             <span className="text-slate-600">•</span>
             <span><strong className="text-white">C</strong> Cam</span>
+            <span className="text-slate-600">•</span>
+            <span><strong className="text-amber-300">R</strong> Flip</span>
             <span className="text-slate-600">•</span>
             <span><strong className="text-emerald-300">G</strong> Garage</span>
           </div>

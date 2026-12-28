@@ -34,6 +34,19 @@ export type WeaponSlot = 'mg' | 'missile' | 'mine';
 export type CameraStyle = 'chase' | 'far' | 'hood' | 'bumper' | 'cockpit' | 'side';
 export type RadioStation = 'off' | 'synthwave' | 'apex_bass' | 'chill';
 export type PhotoFilter = 'natural' | 'noir' | 'cyber' | 'golden';
+
+export function getColorFilterCss(filter: PhotoFilter): string {
+  switch (filter) {
+    case 'golden':
+      return 'sepia(0.32) saturate(1.36) brightness(1.04) contrast(1.03)';
+    case 'noir':
+      return 'grayscale(1) contrast(1.2)';
+    case 'cyber':
+      return 'saturate(1.6) hue-rotate(15deg) contrast(1.1)';
+    default:
+      return 'none';
+  }
+}
 export type TouchControlMode = 'buttons' | 'wheel' | 'tilt';
 
 export interface KeybindMap {
@@ -406,7 +419,7 @@ export const useGameStore = create<GameStoreState>()(
   muted: false,
   keybinds: { ...DEFAULT_KEYBINDS },
   photoMode: false,
-  photoFilter: 'natural',
+  photoFilter: 'golden',
   touchControlMode: 'buttons',
 
   timeOfDay: 14.5,
@@ -713,6 +726,7 @@ export const useGameStore = create<GameStoreState>()(
         radioStation: s.radioStation,
         muted: s.muted,
         keybinds: s.keybinds,
+        photoFilter: s.photoFilter,
         bestLapMsByTrack: s.bestLapMsByTrack,
         touchControlMode: s.touchControlMode,
       }),

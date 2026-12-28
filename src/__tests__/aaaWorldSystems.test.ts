@@ -17,7 +17,16 @@ import { alignLinkBetween, solveFABRIK, solveTwoBoneIK } from '../game/physics/i
 import { generatePoissonDisk2D } from '../game/world/poissonScatter';
 import { generateHouses, isBoxClearOfAllRoads } from '../game/components/world/InstancedHouses';
 import { getOrCreateChunkBucket } from '../game/components/world/VegetationSystem';
-import { ROAD_NETWORK, WATER_LEVEL, getTerrainHeight } from '../game/world/worldMap';
+import {
+  ROAD_NETWORK,
+  TUNNELS,
+  WATER_LEVEL,
+  WORLD_LANDMARKS,
+  getClosestRoad,
+  getRoadSplineCache,
+  getTerrainHeight,
+} from '../game/world/worldMap';
+import { getColorFilterCss, useGameStore } from '../game/engine/store';
 import { createCarShadowMaterial } from '../game/engine/carShadowShader';
 
 describe('AAA Procedural World Systems', () => {
@@ -142,5 +151,35 @@ describe('AAA Procedural World Systems', () => {
     const roadBucket = getOrCreateChunkBucket(3, 9);
     expect(forestBucket.trees.length + forestBucket.palms.length).toBeGreaterThan(150);
     expect(roadBucket.trees.length + forestBucket.trees.length).toBeGreaterThan(220);
+  });
+
+  it('eliminates tunnels, northern road overlaps, and defaults entire game to Golden color mode', () => {
+    expect(TUNNELS.length).toBe(0);
+
+    const cache = getRoadSplineCache();
+    for (let i = 0; i < cache.length; i++) {
+      for (let j = i + 1; j < cache.length; j++) {
+        const A = cache[i];
+        const B = cache[j];
+        if (!A.seg.points.some((p) => p.z < -650) || !B.seg.points.some((p) => p.z < -650)) continue;
+        for (let ia = 2; ia < A.frames.length - 2; ia++) {
+          for (let ib = 2; ib < B.frames.length - 2; ib++) {
+            const fa = A.frames[ia];
+            const fb = B.frames[ib];
+            const d = Math.hypot(fa.x - fb.x, fa.z - fb.z);
+            if (d < 18) {
+              expect(Math.abs(fa.y - fb.y)).toBeLessThanOrEqual(0.6);
+            }
+          }
+        }
+      }
+    }
+
+    const alpineGarage = WORLD_LANDMARKS.find((l) => l.id === 'lm-alpine-garage')!;
+    const roadDist = getClosestRoad(alpineGarage.x, alpineGarage.z, true)?.distance ?? 0;
+    expect(roadDist).toBeGreaterThanOrEqual(20);
+
+    expect(useGameStore.getState().photoFilter).toBe('golden');
+    expect(getColorFilterCss('golden')).toContain('sepia(');
   });
 });

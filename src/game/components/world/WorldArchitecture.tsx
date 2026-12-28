@@ -9,7 +9,6 @@ import {
   CHUNK_SIZE,
   ROAD_NETWORK,
   STUNT_RAMPS,
-  TUNNELS,
   WORLD_HALF_SIZE,
   WORLD_LANDMARKS,
   getClosestRoad,
@@ -207,9 +206,9 @@ function AnimatedServiceGarage({
 
   return (
     <group position={[landmark.x, gy, landmark.z]} rotation={[0, rotY, 0]}>
-      {/* Smooth Flush Roadside Drive-In Apron Pad leading off Highway */}
-      <mesh position={[0, 0.02, 5.5]} receiveShadow>
-        <boxGeometry args={[12.5, 0.08, 18]} />
+      {/* Smooth Flush Roadside Drive-In Apron Pad leading off Highway (with hillside foundation skirt) */}
+      <mesh position={[0, -0.74, 5.5]} receiveShadow>
+        <boxGeometry args={[12.5, 1.6, 18]} />
         <meshStandardMaterial color="#334155" roughness={0.82} />
       </mesh>
       {/* Yellow/Black Garage Bay Safety Border Stripes */}
@@ -326,46 +325,108 @@ export function WorldArchitecture({
     []
   );
 
-  // Elevated road physics decks: flush ground transition + beveled crest overlap prevention
-  const elevatedDeckBoxes = useMemo(() => {
-    const boxes: Array<{
+  // Smooth spline-sampled continuous bridge deck + outer guardrail trimeshes (zero step seams)
+  const elevatedBridgeMeshes = useMemo(() => {
+    const out: Array<{
       key: string;
-      cx: number;
-      cy: number;
-      cz: number;
-      len: number;
-      width: number;
-      rotY: number;
-      pitchX: number;
+      deckGeo: THREE.BufferGeometry;
+      railGeo: THREE.BufferGeometry;
     }> = [];
+
+    const buildRibbonSlab = (
+      frames: ReturnType<typeof sampleRoadFrames>,
+      latLeft: number,
+      latRight: number,
+      topOff: (i: number) => number,
+      botOff: number
+    ): THREE.BufferGeometry => {
+      const n = frames.length;
+      const pos: number[] = [];
+      const idx: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const f = frames[i];
+        const yTop = f.y + topOff(i);
+        const yBot = f.y + botOff;
+        const lx = f.x + f.rx * latLeft;
+        const lz = f.z + f.rz * latLeft;
+        const rx = f.x + f.rx * latRight;
+        const rz = f.z + f.rz * latRight;
+        // 4 ring corners per cross-section: TL(0), TR(1), BR(2), BL(3)
+        pos.push(lx, yTop, lz, rx, yTop, rz, rx, yBot, rz, lx, yBot, lz);
+      }
+      for (let i = 0; i < n - 1; i++) {
+        const r0 = i * 4;
+        const r1 = (i + 1) * 4;
+        // Top, Right, Bottom, Left faces
+        idx.push(r0 + 0, r1 + 0, r0 + 1, r0 + 1, r1 + 0, r1 + 1);
+        idx.push(r0 + 1, r1 + 1, r0 + 2, r0 + 2, r1 + 1, r1 + 2);
+        idx.push(r0 + 2, r1 + 2, r0 + 3, r0 + 3, r1 + 2, r1 + 3);
+        idx.push(r0 + 3, r1 + 3, r0 + 0, r0 + 0, r1 + 3, r1 + 0);
+      }
+      // Front/Back caps
+      idx.push(0, 1, 2, 0, 2, 3);
+      const e = (n - 1) * 4;
+      idx.push(e + 0, e + 2, e + 1, e + 0, e + 3, e + 2);
+
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    };
 
     for (const seg of ROAD_NETWORK) {
       if (!seg.elevated) continue;
-      for (let i = 0; i < seg.points.length - 1; i++) {
-        const a = seg.points[i];
-        const b = seg.points[i + 1];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dz = b.z - a.z;
-        const horizLen = Math.hypot(dx, dz);
-        const fullLen = Math.hypot(horizLen, dy);
-        const rotY = Math.atan2(dx, dz);
-        const pitchX = -Math.atan2(dy, horizLen);
-        const lipSink = Math.abs(Math.sin(pitchX)) * 0.35;
-        boxes.push({
-          key: `${seg.id}-${i}`,
-          cx: (a.x + b.x) * 0.5,
-          cy: (a.y + b.y) * 0.5 - lipSink,
-          cz: (a.z + b.z) * 0.5,
-          len: fullLen + 0.4,
-          width: seg.width,
-          rotY,
-          pitchX,
-        });
-      }
+      const frames = sampleRoadFrames(seg.points, false, 20, 0);
+      if (frames.length < 2) continue;
+
+      const halfW = seg.width * 0.5;
+      // Top flush beneath visual ribbon; gentle -0.18m apron taper at very first & last frame
+      const deckGeo = buildRibbonSlab(
+        frames,
+        halfW + 0.4,
+        -(halfW + 0.4),
+        (i) => (i === 0 || i === frames.length - 1 ? -0.12 : 0.01),
+        -0.75
+      );
+
+      // Left & Right continuous outer guardrails strictly outside drivable deck width
+      const leftRail = buildRibbonSlab(frames, halfW + 0.92, halfW + 0.25, () => 1.15, -0.75);
+      const rightRail = buildRibbonSlab(frames, -(halfW + 0.25), -(halfW + 0.92), () => 1.15, -0.75);
+
+      // Merge left and right rails into one indexed BufferGeometry cleanly
+      const lPos = leftRail.getAttribute('position') as THREE.BufferAttribute;
+      const rPos = rightRail.getAttribute('position') as THREE.BufferAttribute;
+      const lIdx = leftRail.getIndex()!;
+      const rIdx = rightRail.getIndex()!;
+      const mergedPos = new Float32Array(lPos.array.length + rPos.array.length);
+      mergedPos.set(lPos.array, 0);
+      mergedPos.set(rPos.array, lPos.array.length);
+      const vertOff = lPos.count;
+      const mergedIdx: number[] = [];
+      for (let i = 0; i < lIdx.count; i++) mergedIdx.push(lIdx.getX(i));
+      for (let i = 0; i < rIdx.count; i++) mergedIdx.push(rIdx.getX(i) + vertOff);
+      leftRail.dispose();
+      rightRail.dispose();
+
+      const railGeo = new THREE.BufferGeometry();
+      railGeo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+      railGeo.setIndex(mergedIdx);
+      railGeo.computeVertexNormals();
+
+      out.push({ key: seg.id, deckGeo, railGeo });
     }
-    return boxes;
+    return out;
   }, []);
+
+  useEffect(() => {
+    return () => {
+      elevatedBridgeMeshes.forEach((b) => {
+        b.deckGeo.dispose();
+        b.railGeo.dispose();
+      });
+    };
+  }, [elevatedBridgeMeshes]);
 
   // Vibrant Stylised Commercial & Downtown Buildings (excludes dedicated Civic, Park, Colony, Mall & Market zones)
   const buildings = useMemo(() => {
@@ -817,40 +878,20 @@ export function WorldArchitecture({
         );
       })}
 
-      {/* 2. ELEVATED FLYOVERS & BRIDGE DECKS (SMOOTH ZERO-LIP COLLIDERS + OUTER GUARDRAILS) */}
-      {elevatedDeckBoxes.map((b) => (
+      {/* 2. SEAMLESS SPLINE-SAMPLED BRIDGE DECKS & OUTER GUARDRAILS (ZERO STEP SEAMS) */}
+      {elevatedBridgeMeshes.map((b) => (
         <RigidBody
           key={b.key}
+          name="bridge-deck"
           type="fixed"
-          position={[b.cx, b.cy, b.cz]}
-          rotation={[b.pitchX, b.rotY, 0, 'YXZ']}
+          colliders="trimesh"
           friction={0.95}
+          restitution={0.05}
         >
-          <CuboidCollider position={[0, -0.35, 0]} args={[b.width * 0.52, 0.35, b.len * 0.5]} />
-          {/* Left & Right solid guardrails strictly outside drivable deck width */}
-          <CuboidCollider
-            position={[b.width * 0.5 + 0.55, 0.8, 0]}
-            args={[0.35, 0.85, b.len * 0.48]}
-            friction={0.02}
-            restitution={0.1}
-          />
-          <CuboidCollider
-            position={[-b.width * 0.5 - 0.55, 0.8, 0]}
-            args={[0.35, 0.85, b.len * 0.48]}
-            friction={0.02}
-            restitution={0.1}
-          />
-          {/* Concrete deck visual box lowered 0.11m beneath collider top so it never z-fights with road ribbons */}
-          <mesh position={[0, -0.46, 0]} receiveShadow castShadow>
-            <boxGeometry args={[b.width + 0.6, 0.7, b.len]} />
+          <mesh geometry={b.deckGeo} receiveShadow castShadow>
             <meshStandardMaterial color="#475569" roughness={0.85} />
           </mesh>
-          <mesh position={[b.width * 0.5 + 0.52, 0.75, 0]} castShadow>
-            <boxGeometry args={[0.55, 1.05, b.len]} />
-            <meshStandardMaterial color="#cbd5e1" roughness={0.65} />
-          </mesh>
-          <mesh position={[-b.width * 0.5 - 0.52, 0.75, 0]} castShadow>
-            <boxGeometry args={[0.55, 1.05, b.len]} />
+          <mesh geometry={b.railGeo} castShadow>
             <meshStandardMaterial color="#cbd5e1" roughness={0.65} />
           </mesh>
         </RigidBody>
@@ -899,16 +940,14 @@ export function WorldArchitecture({
                 </group>
               ))}
               {[-82, -36, 36, 82].map((pz, idx) => {
-                const topY = sampleDeckY(pz) - 0.95;
+                const topY = sampleDeckY(pz) - 1.65;
                 const bottomY = -7;
                 const h = Math.max(2, topY - bottomY);
                 return (
-                  <RigidBody key={idx} type="fixed" position={[0, bottomY + h * 0.5, pz]}>
-                    <mesh>
-                      <boxGeometry args={[br.width * 0.72, h, 3.6]} />
-                      <meshStandardMaterial color="#64748b" roughness={0.85} />
-                    </mesh>
-                  </RigidBody>
+                  <mesh key={idx} position={[0, bottomY + h * 0.5, pz]}>
+                    <boxGeometry args={[br.width * 0.72, h, 3.6]} />
+                    <meshStandardMaterial color="#64748b" roughness={0.85} />
+                  </mesh>
                 );
               })}
             </group>
@@ -939,75 +978,24 @@ export function WorldArchitecture({
         return (
           <group key={br.id} position={[cx, 0, cz]}>
             {[-58, 0, 58].map((pz, i) => {
-              const topY = sampleDeckY(pz) - 0.95;
+              const topY = sampleDeckY(pz) - 1.65;
               const bottomY = -7;
               const h = Math.max(2, topY - bottomY);
               return (
-                <RigidBody key={i} type="fixed" position={[0, bottomY + h * 0.5, pz]}>
-                  <mesh>
-                    <boxGeometry args={[br.width * 0.65, h, 3.6]} />
-                    <meshStandardMaterial
-                      color={br.style === 'wood' ? '#78482a' : '#64748b'}
-                      roughness={0.88}
-                    />
-                  </mesh>
-                </RigidBody>
+                <mesh key={i} position={[0, bottomY + h * 0.5, pz]}>
+                  <boxGeometry args={[br.width * 0.65, h, 3.6]} />
+                  <meshStandardMaterial
+                    color={br.style === 'wood' ? '#78482a' : '#64748b'}
+                    roughness={0.88}
+                  />
+                </mesh>
               );
             })}
           </group>
         );
       })}
 
-      {/* 4. MOUNTAIN TUNNELS (Pitch-aligned to road grade, explicit wall/roof colliders only) */}
-      {TUNNELS.map((tun) => {
-        const cx = (tun.start.x + tun.end.x) * 0.5;
-        const cy = (tun.start.y + tun.end.y) * 0.5;
-        const cz = (tun.start.z + tun.end.z) * 0.5;
-        const dx = tun.end.x - tun.start.x;
-        const dy = tun.end.y - tun.start.y;
-        const dz = tun.end.z - tun.start.z;
-        const horizLen = Math.hypot(dx, dz);
-        const len = Math.hypot(horizLen, dy);
-        const rotY = Math.atan2(dx, dz);
-        const pitchX = -Math.atan2(dy, horizLen);
-        const rockColor = tun.biome === 'snow' ? '#cbd5e1' : '#3f464e';
-
-        return (
-          <RigidBody
-            key={tun.id}
-            type="fixed"
-            colliders={false}
-            position={[cx, cy, cz]}
-            rotation={[pitchX, rotY, 0, 'YXZ']}
-          >
-            <CuboidCollider position={[-tun.width * 0.58, tun.height * 0.45, 0]} args={[2.25, tun.height * 0.5, len * 0.5]} />
-            <CuboidCollider position={[tun.width * 0.58, tun.height * 0.45, 0]} args={[2.25, tun.height * 0.5, len * 0.5]} />
-            <CuboidCollider position={[0, tun.height + 1.4, 0]} args={[tun.width * 0.725, 1.6, len * 0.5]} />
-            <mesh position={[-tun.width * 0.58, tun.height * 0.45, 0]} castShadow receiveShadow>
-              <boxGeometry args={[4.5, tun.height, len]} />
-              <meshStandardMaterial color="#272d36" roughness={0.92} />
-            </mesh>
-            <mesh position={[tun.width * 0.58, tun.height * 0.45, 0]} castShadow receiveShadow>
-              <boxGeometry args={[4.5, tun.height, len]} />
-              <meshStandardMaterial color="#272d36" roughness={0.92} />
-            </mesh>
-            <mesh position={[0, tun.height + 1.4, 0]} castShadow receiveShadow>
-              <boxGeometry args={[tun.width * 1.45, 3.2, len]} />
-              <meshStandardMaterial color="#1e242c" roughness={0.88} />
-            </mesh>
-            <mesh position={[0, tun.height + 9, 0]} castShadow receiveShadow>
-              <coneGeometry args={[tun.width * 1.7, 16, 7]} />
-              <meshStandardMaterial color={rockColor} roughness={0.95} />
-            </mesh>
-            <mesh position={[0, tun.height - 0.3, 0]}>
-              <boxGeometry args={[0.9, 0.25, len * 0.92]} />
-              <meshBasicMaterial color="#fde68a" />
-            </mesh>
-          </RigidBody>
-        );
-      })}
-
-      {/* 5. DEPTH-AWARE GERSTNER WATER SHADER */}
+      {/* 4. DEPTH-AWARE GERSTNER WATER SHADER */}
       <WaterSystem />
 
       {/* 6. TRAFFIC SIGNAL GANTRIES WITH REAL PHYSICAL POLES + ZEBRA CROSSWALKS */}
@@ -1509,6 +1497,7 @@ export function WorldArchitecture({
 
             {/* Flush Wedge Ramp Collider (starts seamlessly on top of runway!) */}
             <RigidBody
+              name="stunt-ramp"
               type="fixed"
               position={[0, rmp.height * 0.42, 0]}
               rotation={[-pitch, 0, 0]}

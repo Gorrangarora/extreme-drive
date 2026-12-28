@@ -285,8 +285,245 @@ function isAreaProtectedFromVeg(x: number, z: number, extraRoadClear: number, al
 
 const chunkBucketCache = new Map<string, ChunkVegBucket>();
 
-const FOLIAGE_GREENS = ['#15803d', '#16a34a', '#166534', '#22c55e', '#3f6212'];
-const BROADLEAF_TINTS = ['#4d7c0f', '#16a34a', '#15803d', '#65a30d', '#22c55e'];
+const CONIFER_FOLIAGE_TINTS = ['#d8e2c3', '#c8d6af', '#e1ebd0', '#bac99e', '#ccd9b6'];
+const BROADLEAF_TINTS = ['#9eb567', '#89a354', '#799449', '#b0bf6d', '#6e8c45'];
+
+function createPineBarkTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#3d2c20';
+  ctx.fillRect(0, 0, 64, 128);
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = i % 3 === 0 ? '#271b13' : i % 3 === 1 ? '#533d2e' : '#463325';
+    const x = (i * 19) % 64;
+    const w = 2 + (i % 4);
+    ctx.fillRect(x, 0, w, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createPineBoughTexture(snowDusted = false): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Woody central twig stem (bottom-center toward apex)
+  ctx.strokeStyle = '#3f2e21';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(128, 250);
+  ctx.lineTo(128, 22);
+  ctx.stroke();
+
+  const prng = (n: number) => {
+    const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+
+  // Organic lateral pine branchlets + dense bristled needle silhouettes
+  const levels = 11;
+  for (let lv = 0; lv < levels; lv++) {
+    const t = lv / (levels - 1); // 0 bottom .. 1 tip
+    const yBase = 236 - t * 204;
+    const span = (1 - t * 0.78) * 108 + 10;
+
+    for (const side of [-1, 1]) {
+      const seed = lv * 13 + (side > 0 ? 7 : 3);
+      const branchLen = span * (0.72 + prng(seed) * 0.36);
+      const endX = 128 + side * branchLen;
+      const endY = yBase - branchLen * 0.16 + prng(seed + 1) * 16;
+
+      // Sub-branch woody rib
+      ctx.strokeStyle = '#3b2b1e';
+      ctx.lineWidth = Math.max(1.5, 4 - t * 2.4);
+      ctx.beginPath();
+      ctx.moveTo(128, yBase);
+      ctx.quadraticCurveTo(128 + side * branchLen * 0.55, yBase + 6, endX, endY);
+      ctx.stroke();
+
+      // Clusters of fine pine needles radiating along branchlet
+      const needleCount = Math.floor(26 - t * 14);
+      for (let k = 0; k < needleCount; k++) {
+        const frac = (k + 0.3) / needleCount;
+        const nx = 128 + side * branchLen * frac + (prng(seed * 7 + k) - 0.5) * 8;
+        const ny = yBase + (endY - yBase) * frac + (prng(seed * 11 + k) - 0.5) * 8;
+        const nLen = 11 + prng(seed * 17 + k) * 15 * (1 - t * 0.45);
+        const angleBase = side > 0 ? -Math.PI * 0.18 : -Math.PI * 0.82;
+
+        for (let b = -2; b <= 2; b++) {
+          const ang = angleBase + b * 0.34 + (prng(seed + k * 5 + b) - 0.5) * 0.25;
+          const colPick = prng(seed + k * 3 + b);
+          if (snowDusted && colPick > 0.56 && b <= 0) {
+            ctx.strokeStyle = colPick > 0.82 ? '#edf2f7' : '#cbd5e1';
+          } else {
+            ctx.strokeStyle =
+              colPick < 0.28
+                ? '#2d3b1b'
+                : colPick < 0.62
+                  ? '#3f5226'
+                  : colPick < 0.86
+                    ? '#4f632e'
+                    : '#5f7337';
+          }
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(nx, ny);
+          ctx.lineTo(nx + Math.cos(ang) * nLen, ny + Math.sin(ang) * nLen);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // Top crown leader tuft
+  for (let i = 0; i < 24; i++) {
+    const ang = -Math.PI * 0.5 + ((i - 12) / 12) * 0.9;
+    const len = 14 + prng(i * 19) * 12;
+    ctx.strokeStyle = snowDusted && i % 3 === 0 ? '#e2e8f0' : i % 2 === 0 ? '#3f5226' : '#536731';
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.moveTo(128, 28);
+    ctx.lineTo(128 + Math.cos(ang) * len, 28 + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createBroadleafTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, size, size);
+  const prng = (n: number) => {
+    const v = Math.sin(n * 91.34 + 19.7) * 47453.5453;
+    return v - Math.floor(v);
+  };
+
+  for (let i = 0; i < 165; i++) {
+    const r = Math.sqrt(prng(i * 3)) * 102;
+    const a = prng(i * 5) * Math.PI * 2;
+    const x = 128 + Math.cos(a) * r;
+    const y = 128 + Math.sin(a) * r * 0.92;
+    const rx = 8 + prng(i * 7) * 11;
+    const ry = 6 + prng(i * 11) * 9;
+    const shade = prng(i * 13);
+    ctx.fillStyle =
+      shade < 0.25 ? '#365314' : shade < 0.6 ? '#4d7c0f' : shade < 0.85 ? '#65a30d' : '#84cc16';
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, prng(i * 17) * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Multi-tier feathered conifer pine canopy matching Skyrim-style towering spruce/pine trees.
+ * Uses outward drooping branch whorls + crossed crown spire cards in one merged InstancedMesh.
+ */
+function buildRealisticPineCanopyGeometry(upperSnowOnly = false): THREE.BufferGeometry {
+  const cards: THREE.BufferGeometry[] = [];
+  const tiers = upperSnowOnly ? [8.1, 9.7, 11.2, 12.6] : [3.1, 4.7, 6.4, 8.1, 9.7, 11.2, 12.6];
+  const minY = 2.6;
+  const maxY = 13.6;
+
+  for (let ti = 0; ti < tiers.length; ti++) {
+    const yTier = tiers[ti];
+    const hNorm = clamp((yTier - minY) / (maxY - minY), 0, 1);
+    const boughLen = THREE.MathUtils.lerp(3.25, 0.95, Math.pow(hNorm, 0.85));
+    const boughW = THREE.MathUtils.lerp(2.75, 1.05, hNorm);
+    const blades = hNorm > 0.72 ? 4 : 5;
+    const twistOffset = ti * 0.72;
+
+    for (let k = 0; k < blades; k++) {
+      const yaw = twistOffset + (k / blades) * Math.PI * 2 + (k % 2) * 0.14;
+      const g = new THREE.PlaneGeometry(boughW, boughLen, 1, 2);
+      // Shift bottom edge to y=0, extend radially outward with natural branch droop
+      const pos = g.attributes.position;
+      for (let vi = 0; vi < pos.count; vi++) {
+        const px = pos.getX(vi);
+        const py = pos.getY(vi) + boughLen * 0.5; // 0 (trunk) .. boughLen (tip)
+        const frac = py / Math.max(0.01, boughLen);
+        // Droop outward cleanly horizontally (~74deg from vertical)
+        const outDist = py * 0.92;
+        const droopY = -frac * frac * 0.78 * (1 - hNorm * 0.5) - frac * 0.35;
+        pos.setX(vi, px);
+        pos.setY(vi, droopY);
+        pos.setZ(vi, outDist);
+      }
+      // Pitch downward softly and give slight roll variation so branches catch sun naturally
+      g.rotateZ(((k % 3) - 1) * 0.16);
+      g.rotateY(yaw);
+      g.translate(0, yTier, 0);
+      g.computeVertexNormals();
+      cards.push(g);
+    }
+  }
+
+  // Two crossed vertical apex cards forming the slender pine crown top
+  for (let a = 0; a < 2; a++) {
+    const tip = new THREE.PlaneGeometry(1.8, 3.6, 1, 1);
+    tip.rotateY(a * (Math.PI * 0.5) + 0.35);
+    tip.translate(0, 12.6, 0);
+    tip.computeVertexNormals();
+    cards.push(tip);
+  }
+
+  const merged = mergeGeometries(cards, false);
+  cards.forEach((c) => c.dispose());
+  return merged ?? new THREE.ConeGeometry(2.2, 7.5, 6);
+}
+
+function buildRealisticBroadleafGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const offsets: Array<[number, number, number, number, number]> = [
+    [0, 5.7, 0, 5.2, 4.4],
+    [0.85, 5.1, 0.55, 4.1, 3.6],
+    [-0.9, 5.3, -0.45, 4.1, 3.5],
+    [0.25, 6.9, -0.2, 3.7, 3.2],
+  ];
+  offsets.forEach(([ox, oy, oz, w, h], idx) => {
+    for (let k = 0; k < 2; k++) {
+      const g = new THREE.PlaneGeometry(w, h);
+      g.rotateX(((idx + k) % 3 - 1) * 0.24);
+      g.rotateY(idx * 0.78 + k * (Math.PI * 0.5));
+      g.translate(ox, oy, oz);
+      g.computeVertexNormals();
+      parts.push(g);
+    }
+  });
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((p) => p.dispose());
+  return merged ?? new THREE.DodecahedronGeometry(2.75, 0);
+}
 
 /**
  * Generates high-density (10x+) Poisson-Disk forest, roadside avenue, palm, boulder,
@@ -365,13 +602,13 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
         scale,
         rotY,
         species: 'snow_conifer',
-        tint: '#14532d',
+        tint: '#c4d4ac',
       };
       bucket.trees.push(t);
       bucket.conifers.push(t);
       bucket.snowCaps.push(t);
     } else if (biome === 'forest' || biome === 'hill' || biome === 'river') {
-      const isBroad = seedVal > 0.74 && biome !== 'hill';
+      const isBroad = seedVal > 0.76 && biome !== 'hill';
       const t: TreeItem = {
         x,
         y,
@@ -379,7 +616,7 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
         scale,
         rotY,
         species: isBroad ? 'broadleaf' : 'conifer',
-        tint: FOLIAGE_GREENS[Math.floor(seedVal * FOLIAGE_GREENS.length) % FOLIAGE_GREENS.length],
+        tint: CONIFER_FOLIAGE_TINTS[Math.floor(seedVal * CONIFER_FOLIAGE_TINTS.length) % CONIFER_FOLIAGE_TINTS.length],
       };
       bucket.trees.push(t);
       if (isBroad) bucket.broadleafs.push(t);
@@ -392,11 +629,11 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
         z,
         scale: scale * (inCity ? 0.86 : 1.0),
         rotY,
-        species: inCity ? 'blossom' : seedVal > 0.4 ? 'broadleaf' : 'conifer',
+        species: inCity ? 'blossom' : seedVal > 0.44 ? 'broadleaf' : 'conifer',
         tint:
-          seedVal > 0.4 || inCity
+          seedVal > 0.44 || inCity
             ? BROADLEAF_TINTS[Math.floor(seedVal * BROADLEAF_TINTS.length) % BROADLEAF_TINTS.length]
-            : FOLIAGE_GREENS[Math.floor(seedVal * FOLIAGE_GREENS.length) % FOLIAGE_GREENS.length],
+            : CONIFER_FOLIAGE_TINTS[Math.floor(seedVal * CONIFER_FOLIAGE_TINTS.length) % CONIFER_FOLIAGE_TINTS.length],
       };
       bucket.trees.push(t);
       if (t.species === 'conifer') bucket.conifers.push(t);
@@ -544,8 +781,7 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
 
 interface VegResources {
   trunkGeo: THREE.BufferGeometry;
-  coneLowerGeo: THREE.BufferGeometry;
-  coneUpperGeo: THREE.BufferGeometry;
+  pineCanopyGeo: THREE.BufferGeometry;
   snowCapGeo: THREE.BufferGeometry;
   broadCrownGeo: THREE.BufferGeometry;
   palmTrunkGeo: THREE.BufferGeometry;
@@ -554,6 +790,11 @@ interface VegResources {
   rockGeo: THREE.BufferGeometry;
   bushGeo: THREE.BufferGeometry;
   grassGeo: THREE.BufferGeometry;
+
+  barkTex: THREE.CanvasTexture | null;
+  pineTex: THREE.CanvasTexture | null;
+  snowPineTex: THREE.CanvasTexture | null;
+  broadTex: THREE.CanvasTexture | null;
 
   trunkMat: THREE.MeshStandardMaterial;
   coniferMat: THREE.MeshStandardMaterial;
@@ -569,12 +810,12 @@ interface VegResources {
 
 function useSharedVegetationResources(): VegResources {
   const res = useMemo<VegResources>(() => {
-    // Low-poly stylized instanced geometries render 10x forest volume effortlessly at 100+ FPS
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.5, 4.3, 5);
-    const coneLowerGeo = new THREE.ConeGeometry(2.75, 4.8, 6);
-    const coneUpperGeo = new THREE.ConeGeometry(2.05, 4.2, 6);
-    const snowCapGeo = new THREE.ConeGeometry(1.85, 2.5, 6);
-    const broadCrownGeo = new THREE.DodecahedronGeometry(2.75, 0);
+    // Tall slender Nordic/Skyrim-style evergreen trunks & feathered multi-tier boughs (instanced for 100+ FPS)
+    const trunkGeo = new THREE.CylinderGeometry(0.08, 0.42, 13.0, 6);
+    trunkGeo.translate(0, 6.5, 0);
+    const pineCanopyGeo = buildRealisticPineCanopyGeometry(false);
+    const snowCapGeo = buildRealisticPineCanopyGeometry(true);
+    const broadCrownGeo = buildRealisticBroadleafGeometry();
     const palmTrunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 7.0, 5);
     const palmCrownGeo = buildPalmCrownGeometry();
     const cactusGeo = buildSaguaroGeometry();
@@ -582,10 +823,37 @@ function useSharedVegetationResources(): VegResources {
     const bushGeo = new THREE.DodecahedronGeometry(0.95, 0);
     const grassGeo = buildCrossedGrassGeometry();
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#452c1e', roughness: 0.96 });
-    const coniferMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
-    const snowCapMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.72 });
-    const broadLeafMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.82 });
+    const barkTex = createPineBarkTexture();
+    const pineTex = createPineBoughTexture(false);
+    const snowPineTex = createPineBoughTexture(true);
+    const broadTex = createBroadleafTexture();
+
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: '#5a4230',
+      map: barkTex ?? undefined,
+      roughness: 0.96,
+    });
+    const coniferMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: pineTex ?? undefined,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+    });
+    const snowCapMat = new THREE.MeshStandardMaterial({
+      color: '#f1f5f9',
+      map: snowPineTex ?? undefined,
+      alphaTest: 0.44,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+    });
+    const broadLeafMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: broadTex ?? undefined,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
+    });
     const palmTrunkMat = new THREE.MeshStandardMaterial({ color: '#8b6b45', roughness: 0.94 });
     const palmCrownMat = new THREE.MeshStandardMaterial({ color: '#2f8f46', roughness: 0.78 });
     const cactusMat = new THREE.MeshStandardMaterial({ color: '#3f7d3a', roughness: 0.86 });
@@ -598,22 +866,23 @@ function useSharedVegetationResources(): VegResources {
     });
 
     injectVegetationWindShader(coniferMat, {
-      yMin: -2.2,
-      yMax: 2.3,
-      swayAmp: 0.24,
-      flutterAmp: 0.04,
+      yMin: 1.5,
+      yMax: 13.6,
+      swayAmp: 0.34,
+      flutterAmp: 0.055,
       backlight: true,
     });
     injectVegetationWindShader(snowCapMat, {
-      yMin: -1.2,
-      yMax: 1.25,
-      swayAmp: 0.2,
-      flutterAmp: 0.03,
+      yMin: 1.5,
+      yMax: 13.6,
+      swayAmp: 0.3,
+      flutterAmp: 0.04,
+      backlight: true,
     });
     injectVegetationWindShader(broadLeafMat, {
-      yMin: -2.5,
-      yMax: 2.7,
-      swayAmp: 0.22,
+      yMin: 2.2,
+      yMax: 9.2,
+      swayAmp: 0.24,
       flutterAmp: 0.055,
       backlight: true,
     });
@@ -641,8 +910,7 @@ function useSharedVegetationResources(): VegResources {
 
     return {
       trunkGeo,
-      coneLowerGeo,
-      coneUpperGeo,
+      pineCanopyGeo,
       snowCapGeo,
       broadCrownGeo,
       palmTrunkGeo,
@@ -651,6 +919,10 @@ function useSharedVegetationResources(): VegResources {
       rockGeo,
       bushGeo,
       grassGeo,
+      barkTex,
+      pineTex,
+      snowPineTex,
+      broadTex,
       trunkMat,
       coniferMat,
       snowCapMat,
@@ -666,7 +938,7 @@ function useSharedVegetationResources(): VegResources {
 
   useEffect(() => {
     return () => {
-      Object.values(res).forEach((item) => item.dispose());
+      Object.values(res).forEach((item) => item?.dispose());
     };
   }, [res]);
 
@@ -736,44 +1008,40 @@ function VegetationChunk({
     const dummy = new THREE.Object3D();
 
     const trunkMats: THREE.Matrix4[] = [];
-    const coniferLowerMats: THREE.Matrix4[] = [];
-    const coniferUpperMats: THREE.Matrix4[] = [];
+    const pineCanopyMats: THREE.Matrix4[] = [];
     const coniferCols: string[] = [];
     const snowCapMats: THREE.Matrix4[] = [];
     const broadMats: THREE.Matrix4[] = [];
     const broadCols: string[] = [];
 
     for (const t of bucket.trees) {
-      dummy.position.set(t.x, t.y + 2.1 * t.scale, t.z);
+      const trunkScaleXZ = t.scale * 0.92;
+      const trunkScaleY = t.scale * (t.species === 'broadleaf' || t.species === 'blossom' ? 0.56 : 1.0);
+      dummy.position.set(t.x, t.y, t.z);
       dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.setScalar(t.scale);
+      dummy.scale.set(trunkScaleXZ, trunkScaleY, trunkScaleXZ);
       dummy.updateMatrix();
       trunkMats.push(dummy.matrix.clone());
     }
     for (const c of bucket.conifers) {
-      dummy.position.set(c.x, c.y + 4.9 * c.scale, c.z);
+      dummy.position.set(c.x, c.y, c.z);
       dummy.rotation.set(0, c.rotY, 0);
       dummy.scale.setScalar(c.scale);
       dummy.updateMatrix();
-      coniferLowerMats.push(dummy.matrix.clone());
-
-      dummy.position.set(c.x, c.y + 7.6 * c.scale, c.z);
-      dummy.scale.setScalar(c.scale);
-      dummy.updateMatrix();
-      coniferUpperMats.push(dummy.matrix.clone());
+      pineCanopyMats.push(dummy.matrix.clone());
       coniferCols.push(c.tint);
     }
     for (const sc of bucket.snowCaps) {
-      dummy.position.set(sc.x, sc.y + 8.6 * sc.scale, sc.z);
+      dummy.position.set(sc.x, sc.y + 0.06, sc.z);
       dummy.rotation.set(0, sc.rotY, 0);
-      dummy.scale.setScalar(sc.scale);
+      dummy.scale.setScalar(sc.scale * 1.02);
       dummy.updateMatrix();
       snowCapMats.push(dummy.matrix.clone());
     }
     for (const b of bucket.broadleafs) {
-      dummy.position.set(b.x, b.y + 5.6 * b.scale, b.z);
+      dummy.position.set(b.x, b.y, b.z);
       dummy.rotation.set(0, b.rotY, 0);
-      dummy.scale.set(b.scale * 1.12, b.scale * 0.9, b.scale * 1.12);
+      dummy.scale.set(b.scale * 1.08, b.scale * 0.95, b.scale * 1.08);
       dummy.updateMatrix();
       broadMats.push(dummy.matrix.clone());
       broadCols.push(b.tint);
@@ -843,8 +1111,7 @@ function VegetationChunk({
 
     return {
       trunkMats,
-      coniferLowerMats,
-      coniferUpperMats,
+      pineCanopyMats,
       coniferCols,
       snowCapMats,
       broadMats,
@@ -900,16 +1167,9 @@ function VegetationChunk({
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
-        matrices={built.coniferLowerMats}
+        matrices={built.pineCanopyMats}
         colors={built.coniferCols}
-        geometry={res.coneLowerGeo}
-        material={res.coniferMat}
-        castShadow={shadowTrees}
-      />
-      <InstancedVegBatch
-        matrices={built.coniferUpperMats}
-        colors={built.coniferCols}
-        geometry={res.coneUpperGeo}
+        geometry={res.pineCanopyGeo}
         material={res.coniferMat}
         castShadow={shadowTrees}
       />

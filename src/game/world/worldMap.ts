@@ -165,10 +165,10 @@ export const WORLD_LANDMARKS: WorldLandmark[] = [
     id: 'lm-alpine-garage',
     name: 'Frostpeak Alpine Garage',
     kind: 'garage',
-    x: -240,
-    z: -1348,
-    entryX: -240,
-    entryZ: -1356,
+    x: 0,
+    z: -1382,
+    entryX: 0,
+    entryZ: -1392,
     rotY: Math.PI,
     biome: 'snow',
     description: 'Roadside alpine circuit station — winter repairs & performance upgrades.',
@@ -359,8 +359,8 @@ export const STUNT_RAMPS: StuntRampDef[] = [
     id: 'ramp-alpine',
     name: 'Frostpeak Alpine Air Runway',
     x: 185,
-    y: 42.0,
-    z: -1495,
+    y: 51.0,
+    z: -1505,
     rotY: -Math.PI / 2,
     width: 11,
     length: 22,
@@ -503,26 +503,7 @@ export const BRIDGES: BridgeSpec[] = [
   },
 ];
 
-export const TUNNELS: TunnelSpec[] = [
-  {
-    id: 'tunnel-hill-pass',
-    name: 'Emerald Ridge Tunnel',
-    start: { x: 0, y: 18, z: -980 },
-    end: { x: 0, y: 26, z: -1180 },
-    width: 20,
-    height: 10,
-    biome: 'hill',
-  },
-  {
-    id: 'tunnel-frostpeak',
-    name: 'Frostpeak Alpine Tunnel',
-    start: { x: -240, y: 42, z: -1370 },
-    end: { x: 180, y: 42, z: -1460 },
-    width: 20,
-    height: 10,
-    biome: 'snow',
-  },
-];
+export const TUNNELS: TunnelSpec[] = [];
 
 // =========================================================================
 // SMOOTH INTERCONNECTED ROAD NETWORK (Clean curves, zero dead-end stubs!)
@@ -574,8 +555,8 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
         { x: 0, y: 2, z: -700 },
         { x: 0, y: 8, z: -820 },
         { x: 0, y: 18, z: -980 },
-        { x: 0, y: 26, z: -1180 },
-        { x: -110, y: 35, z: -1290 },
+        { x: 0, y: 27, z: -1150 },
+        { x: -165, y: 36, z: -1235 },
         { x: -240, y: 42, z: -1370 },
       ],
       3
@@ -591,7 +572,8 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
     points: smoothCurvePoints(
       [
         { x: -240, y: 42, z: -1370 },
-        { x: 180, y: 42, z: -1460 },
+        { x: 0, y: 42, z: -1405 },
+        { x: 180, y: 42, z: -1450 },
         { x: 520, y: 36, z: -1290 },
         { x: 960, y: 30, z: -1280 },
         { x: 850, y: 46, z: -1520 },
@@ -599,7 +581,7 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
         { x: -340, y: 56, z: -1660 },
         { x: -840, y: 46, z: -1560 },
         { x: -940, y: 32, z: -1360 },
-        { x: -580, y: 35, z: -1320 },
+        { x: -580, y: 35, z: -1340 },
       ],
       3,
       true
@@ -830,7 +812,7 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
       [
         { x: -1360, y: 3, z: -690 },
         { x: -1360, y: 8, z: -980 },
-        { x: -1240, y: 12, z: -1160 },
+        { x: -1220, y: 8.5, z: -975 },
         { x: -940, y: 8, z: -960 },
       ],
       3

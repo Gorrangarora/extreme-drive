@@ -5,7 +5,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { useGameStore } from '../engine/store';
+import { getColorFilterCss, useGameStore } from '../engine/store';
 import { getVehicleById } from '../vehicles/catalog';
 import { VehicleModel } from './VehicleModel';
 import { getSidewalkTexture } from '../engine/textures';
@@ -441,15 +441,18 @@ export default function ShowcaseCanvas({
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const turntableYawRef = useRef(0);
+  const photoFilter = useGameStore((s) => s.photoFilter);
+  const colorFilterCss = getColorFilterCss(photoFilter);
 
   return (
-    <Canvas
-      shadows='percentage'
-      dpr={[1, 1.75]}
-      camera={{ position: [4.6, 1.75, 5.1], fov: 40 }}
-      gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
-      className="h-full w-full"
-    >
+    <div className="h-full w-full" style={colorFilterCss === 'none' ? undefined : { filter: colorFilterCss }}>
+      <Canvas
+        shadows='percentage'
+        dpr={[1, 1.75]}
+        camera={{ position: [4.6, 1.75, 5.1], fov: 40 }}
+        gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+        className="h-full w-full"
+      >
       <color attach="background" args={['#1d2229']} />
       <fog attach="fog" args={['#1d2229', 16, 40]} />
 
@@ -510,5 +513,6 @@ export default function ShowcaseCanvas({
         turntableYawRef={turntableYawRef}
       />
     </Canvas>
+    </div>
   );
 }

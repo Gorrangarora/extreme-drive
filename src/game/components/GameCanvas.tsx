@@ -16,6 +16,7 @@ import { PostFX } from './rendering/PostFX';
 import {
   useGameStore,
   GRAPHICS_PRESETS,
+  getColorFilterCss,
 } from '../engine/store';
 import { liveTelemetry } from '../engine/telemetry';
 import {
@@ -92,6 +93,8 @@ export default function GameCanvas() {
   const selectedArenaId = useGameStore((s) => s.selectedArenaId);
   const raceStatus = useGameStore((s) => s.raceStatus);
   const combatStatus = useGameStore((s) => s.combatStatus);
+  const photoFilter = useGameStore((s) => s.photoFilter);
+  const colorFilterCss = getColorFilterCss(photoFilter);
 
   const preset = GRAPHICS_PRESETS[graphicsQuality];
   const targetCandidatesRef = useRef<LockTargetCandidate[]>([]);
@@ -150,18 +153,19 @@ export default function GameCanvas() {
       (combatStatus === 'lobby' || combatStatus === 'countdown' || combatStatus === 'finished'));
 
   return (
-    <Canvas
-      shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
-      dpr={preset.dpr}
-      gl={{
-        antialias: graphicsQuality !== 'LOW',
-        powerPreference: 'high-performance',
-        toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.08,
-      }}
-      camera={{ fov: 58, near: 0.4, far: preset.farClip }}
-      className="h-full w-full select-none"
-    >
+    <div className="h-full w-full" style={colorFilterCss === 'none' ? undefined : { filter: colorFilterCss }}>
+      <Canvas
+        shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
+        dpr={preset.dpr}
+        gl={{
+          antialias: graphicsQuality !== 'LOW',
+          powerPreference: 'high-performance',
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.08,
+        }}
+        camera={{ fov: 58, near: 0.4, far: preset.farClip }}
+        className="h-full w-full select-none"
+      >
       <Suspense fallback={null}>
         <SceneReady />
         {mode !== 'combat' ? <SkyAndWeather /> : null}
@@ -244,5 +248,6 @@ export default function GameCanvas() {
         <LiveMirrorsRenderer />
       </Suspense>
     </Canvas>
+    </div>
   );
 }

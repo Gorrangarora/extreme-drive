@@ -348,7 +348,7 @@ export function PlayerCar({
           liveTelemetry.heading
         );
         bodyRef.current.setTranslation(
-          { x: t.x, y: Math.max(t.y, surf.height) + 0.6, z: t.z },
+          { x: t.x, y: Math.max(t.y, surf.height) + 0.85, z: t.z },
           true
         );
         bodyRef.current.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
@@ -1324,6 +1324,15 @@ export function PlayerCar({
       linearDamping={0.14}
       angularDamping={1.7}
       onCollisionEnter={(payload) => {
+        const otherName = payload.other.rigidBodyObject?.name ?? '';
+        if (
+          otherName === 'terrain-chunk' ||
+          otherName === 'bridge-deck' ||
+          otherName === 'road-surface' ||
+          otherName === 'stunt-ramp'
+        ) {
+          return;
+        }
         const speed = Math.max(liveTelemetry.speedKmh, peakRecentSpeedKmhRef.current);
         if (speed > 100) {
           triggerHighSpeedCrashSlowMo(

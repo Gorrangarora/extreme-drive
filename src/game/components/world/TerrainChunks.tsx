@@ -257,7 +257,13 @@ function TerrainChunk({ cx, cz, withPhysics, segments, material }: ChunkProps) {
 
   if (withPhysics && heightMatrix) {
     return (
-      <RigidBody type="fixed" colliders={false} position={[centerX, 0, centerZ]} friction={0.85}>
+      <RigidBody
+        name="terrain-chunk"
+        type="fixed"
+        colliders={false}
+        position={[centerX, 0, centerZ]}
+        friction={0.85}
+      >
         <HeightfieldCollider
           args={[segments, segments, heightMatrix, { x: CHUNK_SIZE, y: 1, z: CHUNK_SIZE }]}
           friction={0.85}

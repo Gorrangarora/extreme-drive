@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type PointerEvent } from 'react';
-import { ChevronLeft, ChevronRight, CircleGauge, Crosshair } from 'lucide-react';
+import { ChevronLeft, ChevronRight, CircleGauge, Crosshair, RotateCcw } from 'lucide-react';
 import { useGameStore } from '../engine/store';
 import { liveTelemetry } from '../engine/telemetry';
 import { triggerHapticImpact } from '../engine/haptics';
@@ -99,6 +99,18 @@ export function TouchControls({ armed }: { armed: boolean }) {
         )}
       </div>
       <div className="ed-pedals">
+        <button
+          type="button"
+          aria-label="Flip car"
+          onClick={() => {
+            triggerHapticImpact('light');
+            if (liveTelemetry.pendingControllerActions.length < 4) {
+              liveTelemetry.pendingControllerActions.push('reset_car');
+            }
+          }}
+        >
+          <RotateCcw size={16} />
+        </button>
         {armed && (
           <button aria-label="Fire" {...press('firing')}>
             <Crosshair />
