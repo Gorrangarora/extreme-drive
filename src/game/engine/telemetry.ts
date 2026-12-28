@@ -88,6 +88,7 @@ export interface LiveTelemetry {
   lastCrashAt: number;
   lastCrashIntensity: number;
   timeScale: number;
+  stuntSlowMoUntil: number;
   crashSlowMoUntil: number;
   crashSlowMoIntensity: number;
   crashImpactSpeedKmh: number;
@@ -170,6 +171,7 @@ const initialTelemetry = (): LiveTelemetry => ({
   lastCrashAt: 0,
   lastCrashIntensity: 0,
   timeScale: 1,
+  stuntSlowMoUntil: 0,
   crashSlowMoUntil: 0,
   crashSlowMoIntensity: 0,
   crashImpactSpeedKmh: 0,

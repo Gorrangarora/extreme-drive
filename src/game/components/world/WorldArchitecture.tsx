@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { RigidBody, CuboidCollider } from '@react-three/rapier';
+import { RigidBody, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
 import {
   BRIDGES,
   CHUNK_SIZE,
@@ -172,119 +172,176 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.
   return geo;
 }
 
+let cachedIntersectionApronTex: THREE.CanvasTexture | null = null;
+function getIntersectionApronTexture(): THREE.CanvasTexture {
+  if (cachedIntersectionApronTex) return cachedIntersectionApronTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#2d3644';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 650; i++) {
+    const x = Math.floor(((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1 * 128);
+    const y = Math.floor(((Math.sin(i * 78.233) * 23421.631) % 1 + 1) % 1 * 128);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedIntersectionApronTex = tex;
+  return tex;
+}
+
 function AnimatedServiceGarage({
   landmark,
 }: {
   landmark: (typeof WORLD_LANDMARKS)[number];
 }) {
   const shutterRef = useRef<THREE.Mesh>(null);
+  const shutterBodyRef = useRef<RapierRigidBody>(null);
   const beaconMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const openRatioRef = useRef(0);
 
   const gy = useMemo(() => getTerrainHeight(landmark.x, landmark.z), [landmark.x, landmark.z]);
   const rotY = landmark.rotY ?? 0;
+  const shutterQuat = useMemo(
+    () => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY),
+    [rotY]
+  );
+  const worldShutterBaseX = landmark.x + Math.sin(rotY) * 5.45;
+  const worldShutterBaseZ = landmark.z + Math.cos(rotY) * 5.45;
 
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     const prox = getGarageProximity(liveTelemetry.x, liveTelemetry.z);
-    const isNearThis = prox && prox.landmark.id === landmark.id;
-    // Open shutter as you drive up to door; close around you once pulled inside bay!
-    const targetOpen = !isNearThis ? 0 : prox.isInside ? 0.08 : 1;
+    const isNearThis = Boolean(prox && prox.landmark.id === landmark.id);
+    // Open smoothly when pulling up near doorway (<=16m) or when inside bay ready to exit; stay locked shut otherwise
+    const targetOpen = isNearThis && (prox!.distance <= 16 || prox!.isInside) ? 1 : 0;
     openRatioRef.current = THREE.MathUtils.lerp(openRatioRef.current, targetOpen, 1 - Math.exp(-5.5 * dt));
 
+    const open = openRatioRef.current;
     if (shutterRef.current) {
-      const open = openRatioRef.current;
       // Full height 4.4m rolls upward smoothly into header housing
       shutterRef.current.scale.y = Math.max(0.06, 1 - open * 0.92);
       shutterRef.current.position.y = 2.25 + open * 1.95;
     }
+    if (shutterBodyRef.current) {
+      // Physical kinematic shutter barrier rises clear of the car only when door is open; closed door is impassable
+      shutterBodyRef.current.setNextKinematicTranslation({
+        x: worldShutterBaseX,
+        y: gy + 2.25 + open * 4.2,
+        z: worldShutterBaseZ,
+      });
+      shutterBodyRef.current.setNextKinematicRotation({
+        x: shutterQuat.x,
+        y: shutterQuat.y,
+        z: shutterQuat.z,
+        w: shutterQuat.w,
+      });
+    }
     if (beaconMatRef.current) {
       beaconMatRef.current.color.set(
-        isNearThis && prox.isInside ? '#f59e0b' : isNearThis ? '#22d3ee' : '#10b981'
+        isNearThis && prox?.isInside ? '#f59e0b' : isNearThis ? '#22d3ee' : '#10b981'
       );
     }
   });
 
   return (
-    <group position={[landmark.x, gy, landmark.z]} rotation={[0, rotY, 0]}>
-      {/* Smooth Flush Roadside Drive-In Apron Pad leading off Highway (with hillside foundation skirt) */}
-      <mesh position={[0, -0.74, 5.5]} receiveShadow>
-        <boxGeometry args={[12.5, 1.6, 18]} />
-        <meshStandardMaterial color="#334155" roughness={0.82} />
-      </mesh>
-      {/* Yellow/Black Garage Bay Safety Border Stripes */}
-      <mesh position={[-5.4, 0.24, 3.8]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={28}>
-        <planeGeometry args={[0.45, 13]} />
-        <meshBasicMaterial color="#facc15" polygonOffset polygonOffsetFactor={-28} polygonOffsetUnits={-10} />
-      </mesh>
-      <mesh position={[5.4, 0.24, 3.8]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={28}>
-        <planeGeometry args={[0.45, 13]} />
-        <meshBasicMaterial color="#facc15" polygonOffset polygonOffsetFactor={-28} polygonOffsetUnits={-10} />
-      </mesh>
-      {/* Glowing Entry Pad Ring right at Street Threshold */}
-      <mesh position={[0, 0.25, 8.2]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={29}>
-        <ringGeometry args={[3.4, 4.4, 28]} />
-        <meshBasicMaterial
-          ref={beaconMatRef}
-          color="#10b981"
-          transparent
-          opacity={0.85}
-          side={THREE.DoubleSide}
-          polygonOffset
-          polygonOffsetFactor={-29}
-          polygonOffsetUnits={-10}
-        />
-      </mesh>
-
-      {/* Open-Bay Garage Structure: Left, Right & Rear Solid Walls (Front Bay is Open Behind Shutter!) */}
-      <RigidBody type="fixed" position={[-6.2, 3.2, -1]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[1.4, 6.4, 13]} />
-          <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
-        </mesh>
+    <>
+      <RigidBody
+        ref={shutterBodyRef}
+        name="garage-shutter"
+        type="kinematicPosition"
+        colliders={false}
+        position={[worldShutterBaseX, gy + 2.25, worldShutterBaseZ]}
+        rotation={[0, rotY, 0]}
+      >
+        <CuboidCollider args={[5.4, 2.2, 0.48]} />
       </RigidBody>
-      <RigidBody type="fixed" position={[6.2, 3.2, -1]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[1.4, 6.4, 13]} />
-          <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
+      <group position={[landmark.x, gy, landmark.z]} rotation={[0, rotY, 0]}>
+        {/* Smooth Flush Roadside Drive-In Apron Pad leading off Highway (with hillside foundation skirt) */}
+        <mesh position={[0, -0.74, 5.5]} receiveShadow>
+          <boxGeometry args={[12.5, 1.6, 18]} />
+          <meshStandardMaterial color="#334155" roughness={0.82} />
         </mesh>
-      </RigidBody>
-      <RigidBody type="fixed" position={[0, 3.2, -7.2]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[13.8, 6.4, 1.2]} />
-          <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.4} />
+        {/* Yellow/Black Garage Bay Safety Border Stripes */}
+        <mesh position={[-5.4, 0.24, 3.8]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={28}>
+          <planeGeometry args={[0.45, 13]} />
+          <meshBasicMaterial color="#facc15" polygonOffset polygonOffsetFactor={-28} polygonOffsetUnits={-10} />
         </mesh>
-      </RigidBody>
-      {/* Garage Roof Deck + Neon Signboard Canopy */}
-      <mesh position={[0, 6.65, -0.5]} castShadow receiveShadow>
-        <boxGeometry args={[14.2, 0.9, 14.5]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.48} metalness={0.55} />
-      </mesh>
-      <mesh position={[0, 5.75, 6.4]}>
-        <boxGeometry args={[11.2, 1.1, 0.45]} />
-        <meshStandardMaterial color="#065f46" emissive="#10b981" emissiveIntensity={1.25} />
-      </mesh>
-      <mesh position={[0, 5.4, -1]} rotation={[Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[8.5, 1.6]} />
-        <meshBasicMaterial color="#e0f2fe" />
-      </mesh>
+        <mesh position={[5.4, 0.24, 3.8]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={28}>
+          <planeGeometry args={[0.45, 13]} />
+          <meshBasicMaterial color="#facc15" polygonOffset polygonOffsetFactor={-28} polygonOffsetUnits={-10} />
+        </mesh>
+        {/* Glowing Entry Pad Ring right at Street Threshold */}
+        <mesh position={[0, 0.25, 8.2]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={29}>
+          <ringGeometry args={[3.4, 4.4, 28]} />
+          <meshBasicMaterial
+            ref={beaconMatRef}
+            color="#10b981"
+            transparent
+            opacity={0.85}
+            side={THREE.DoubleSide}
+            polygonOffset
+            polygonOffsetFactor={-29}
+            polygonOffsetUnits={-10}
+          />
+        </mesh>
 
-      {/* Interior Diagnostic Tool Cabinets */}
-      <mesh position={[-4.6, 1.2, -3.5]}>
-        <boxGeometry args={[1.0, 2.2, 4.2]} />
-        <meshStandardMaterial color="#9e4032" roughness={0.48} metalness={0.36} />
-      </mesh>
-      <mesh position={[4.6, 1.2, -3.5]}>
-        <boxGeometry args={[1.0, 2.2, 4.2]} />
-        <meshStandardMaterial color="#0284c7" roughness={0.42} metalness={0.5} />
-      </mesh>
+        {/* Open-Bay Garage Structure: Left, Right & Rear Solid Walls (Front Bay is Open Behind Shutter!) */}
+        <RigidBody type="fixed" position={[-6.2, 3.2, -1]}>
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[1.4, 6.4, 13]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
+          </mesh>
+        </RigidBody>
+        <RigidBody type="fixed" position={[6.2, 3.2, -1]}>
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[1.4, 6.4, 13]} />
+            <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
+          </mesh>
+        </RigidBody>
+        <RigidBody type="fixed" position={[0, 3.2, -7.2]}>
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[13.8, 6.4, 1.2]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.4} />
+          </mesh>
+        </RigidBody>
+        {/* Garage Roof Deck + Neon Signboard Canopy */}
+        <mesh position={[0, 6.65, -0.5]} castShadow receiveShadow>
+          <boxGeometry args={[14.2, 0.9, 14.5]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.48} metalness={0.55} />
+        </mesh>
+        <mesh position={[0, 5.75, 6.4]}>
+          <boxGeometry args={[11.2, 1.1, 0.45]} />
+          <meshStandardMaterial color="#065f46" emissive="#10b981" emissiveIntensity={1.25} />
+        </mesh>
+        <mesh position={[0, 5.4, -1]} rotation={[Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[8.5, 1.6]} />
+          <meshBasicMaterial color="#e0f2fe" />
+        </mesh>
 
-      {/* Animated Ribbed Metallic Rolling Shutter Door (rolls up smoothly on car approach!) */}
-      <mesh ref={shutterRef} position={[0, 2.25, 5.45]} castShadow>
-        <boxGeometry args={[10.8, 4.4, 0.22]} />
-        <meshStandardMaterial color="#64748b" roughness={0.35} metalness={0.82} />
-      </mesh>
-    </group>
+        {/* Interior Diagnostic Tool Cabinets */}
+        <mesh position={[-4.6, 1.2, -3.5]}>
+          <boxGeometry args={[1.0, 2.2, 4.2]} />
+          <meshStandardMaterial color="#9e4032" roughness={0.48} metalness={0.36} />
+        </mesh>
+        <mesh position={[4.6, 1.2, -3.5]}>
+          <boxGeometry args={[1.0, 2.2, 4.2]} />
+          <meshStandardMaterial color="#0284c7" roughness={0.42} metalness={0.5} />
+        </mesh>
+
+        {/* Animated Ribbed Metallic Rolling Shutter Door (rolls up smoothly on car approach!) */}
+        <mesh ref={shutterRef} position={[0, 2.25, 5.45]} castShadow>
+          <boxGeometry args={[10.8, 4.4, 0.22]} />
+          <meshStandardMaterial color="#64748b" roughness={0.35} metalness={0.82} />
+        </mesh>
+      </group>
+    </>
   );
 }
 
@@ -326,6 +383,85 @@ export function WorldArchitecture({
       }),
     []
   );
+
+  // Seamless T-junction & 4-way intersection asphalt pads eliminating white/yellow line conflicts across turns
+  const intersectionApronsGeo = useMemo(() => {
+    const pads: Array<{ x: number; z: number; hw: number; hd: number }> = [];
+    for (const gx of [-280, -140, 0, 140, 280]) {
+      for (const gz of [-280, -140, 0, 140, 280]) {
+        const hw = gx === 0 ? 12 : 9.2;
+        const hd = gz === 0 ? 12 : 9.2;
+        pads.push({ x: gx, z: gz, hw, hd });
+      }
+    }
+    const extraJunctions: Array<[number, number, number, number]> = [
+      [-380, -140, 9.2, 9.2],
+      [380, -140, 9.2, 9.2],
+      [-380, 140, 9.2, 9.2],
+      [820, 0, 10.5, 11.5],
+      [1120, 0, 12.5, 11.5],
+      [1280, 0, 11.5, 11.5],
+      [1280, 320, 12.5, 12.5],
+      [1280, 1240, 12.5, 12.5],
+      [-780, 0, 12.5, 12.5],
+      [-1100, 0, 10, 11.5],
+      [-1480, 0, 10, 11.5],
+      [-420, 860, 12, 12],
+      [0, -820, 10, 10],
+      [-240, -1370, 9.5, 9.5],
+      [960, -1280, 9.5, 9.5],
+      [-940, -1360, 9, 9],
+      [520, -1290, 9, 9],
+      [-1360, -980, 8, 8],
+      [-940, -960, 8.5, 8.5],
+      [520, -1620, 8.5, 8.5],
+      [-340, -1660, 8.5, 8.5],
+      [-140, 1475, 10.5, 10.5],
+      [520, 1360, 10.5, 10.5],
+    ];
+    for (const [x, z, hw, hd] of extraJunctions) {
+      pads.push({ x, z, hw, hd });
+    }
+
+    const pos: number[] = [];
+    const uvs: number[] = [];
+    const idx: number[] = [];
+    let vOff = 0;
+
+    for (const p of pads) {
+      const cy = getTerrainHeight(p.x, p.z) + 0.092;
+      const yNW = Math.max(getTerrainHeight(p.x - p.hw, p.z - p.hd) + 0.092, cy - 0.12);
+      const yNE = Math.max(getTerrainHeight(p.x + p.hw, p.z - p.hd) + 0.092, cy - 0.12);
+      const ySE = Math.max(getTerrainHeight(p.x + p.hw, p.z + p.hd) + 0.092, cy - 0.12);
+      const ySW = Math.max(getTerrainHeight(p.x - p.hw, p.z + p.hd) + 0.092, cy - 0.12);
+
+      // 5 vertices: center + 4 corners forming clean upward-facing fan triangles (zero terrain cut-through)
+      pos.push(
+        p.x, cy, p.z,
+        p.x - p.hw, yNW, p.z - p.hd,
+        p.x - p.hw, ySW, p.z + p.hd,
+        p.x + p.hw, ySE, p.z + p.hd,
+        p.x + p.hw, yNE, p.z - p.hd
+      );
+      uvs.push(0.5, 0.5, 0, 0, 0, 2, 2, 2, 2, 0);
+      idx.push(
+        vOff + 0, vOff + 1, vOff + 2,
+        vOff + 0, vOff + 2, vOff + 3,
+        vOff + 0, vOff + 3, vOff + 4,
+        vOff + 0, vOff + 4, vOff + 1
+      );
+      vOff += 5;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  }, []);
+
+  const apronTex = useMemo(() => getIntersectionApronTexture(), []);
 
   // Smooth spline-sampled continuous bridge deck + outer guardrail trimeshes (zero step seams)
   const elevatedBridgeMeshes = useMemo(() => {
@@ -423,12 +559,14 @@ export function WorldArchitecture({
 
   useEffect(() => {
     return () => {
+      roadGeometries.forEach((r) => r.geo.dispose());
+      intersectionApronsGeo.dispose();
       elevatedBridgeMeshes.forEach((b) => {
         b.deckGeo.dispose();
         b.railGeo.dispose();
       });
     };
-  }, [elevatedBridgeMeshes]);
+  }, [roadGeometries, intersectionApronsGeo, elevatedBridgeMeshes]);
 
   // Diverse Architectural City Skyline & Apartment Districts (varies silhouettes, facades, roofs & heights)
   const buildings = useMemo(() => {
@@ -469,31 +607,34 @@ export function WorldArchitecture({
       { x: 210, z: -336, r: 68 }, // Downtown Stunt Runway
     ];
 
-    // Proper 140m x 140m block centers inside Downtown & East Midtown; 4 corner structures per block
+    // Proper 140m x 140m block centers inside Downtown & East Midtown; corner & mid-block towers
     // positioned strictly inside block sidewalk boundaries without ever overlapping roads or corners.
-    const blockXCenters = [-350, -210, -70, 70, 210, 350, 490, 630];
+    const blockXCenters = [-420, -350, -210, -70, 70, 210, 350, 490, 630, 770];
     const blockZCenters = [-350, -210, -70, 70, 210, 350];
-    const cornerOffsets: Array<[number, number]> = [
-      [-31, -31],
-      [31, -31],
-      [-31, 31],
-      [31, 31],
+    const lotOffsets: Array<[number, number, boolean]> = [
+      [-32, -32, false],
+      [32, -32, false],
+      [-32, 32, false],
+      [32, 32, false],
+      [0, -34, true],
+      [0, 34, true],
+      [-34, 0, true],
+      [34, 0, true],
     ];
 
     let seed = 1;
     for (const bx of blockXCenters) {
       for (const bz of blockZCenters) {
-        // Leave south suburban block interiors & extreme outer corners open for InstancedHouses suburbs
         if (Math.abs(bx) === 350 && Math.abs(bz) === 350) continue;
-        if (bz === 350 && Math.abs(bx) <= 210) continue;
-        if (bx >= 490 && Math.abs(bz) >= 210) continue;
+        if (bz === 350 && Math.abs(bx) <= 140) continue;
 
-        for (const [ox, oz] of cornerOffsets) {
+        for (const [ox, oz, isMidLot] of lotOffsets) {
           seed++;
-          const x = bx + ox + (seededRand(seed * 3) - 0.5) * 4;
-          const z = bz + oz + (seededRand(seed * 5) - 0.5) * 4;
-          const w = 24 + Math.round(seededRand(seed * 7) * 12);
-          const d = 24 + Math.round(seededRand(seed * 11) * 12);
+          if (isMidLot && Math.hypot(bx, bz) > 460 && seed % 2 === 0) continue;
+          const x = bx + ox + (seededRand(seed * 3) - 0.5) * 3.5;
+          const z = bz + oz + (seededRand(seed * 5) - 0.5) * 3.5;
+          const w = (isMidLot ? 20 : 24) + Math.round(seededRand(seed * 7) * 11);
+          const d = (isMidLot ? 20 : 24) + Math.round(seededRand(seed * 11) * 11);
 
           if (
             reservedDistricts.some(
@@ -511,6 +652,13 @@ export function WorldArchitecture({
           }
           if (STUNT_RAMPS.some((rmp) => Math.hypot(x - rmp.x, z - rmp.z) < 52)) continue;
           if (!isBoxClearOfAllRoads(x, z, w * 0.5 + 3.2, d * 0.5 + 3.2, 0, 2.2)) continue;
+          if (
+            items.some(
+              (b) => Math.hypot(x - b.x, z - b.z) < Math.max(w, d) * 0.5 + Math.max(b.w, b.d) * 0.48 + 3
+            )
+          ) {
+            continue;
+          }
 
           const distCenter = Math.hypot(x, z);
           const style = distCenter < 200 ? seed % 3 : seed % 4;
@@ -901,6 +1049,22 @@ export function WorldArchitecture({
           </mesh>
         );
       })}
+
+      {/* 1B. SEAMLESS INTERSECTION & T-JUNCTION APRONS (ZERO DIAGONAL LINE CONFLICTS) */}
+      <mesh geometry={intersectionApronsGeo} renderOrder={95} receiveShadow>
+        <meshStandardMaterial
+          map={apronTex}
+          normalMap={getAsphaltMaps().normalMap}
+          normalScale={isRaining ? [0.18, 0.18] : [0.35, 0.35]}
+          roughnessMap={getAsphaltMaps().roughnessMap}
+          color={isRaining ? '#7c8ba1' : '#b8c2d0'}
+          roughness={isRaining ? 0.32 : 0.88}
+          metalness={0.03}
+          polygonOffset
+          polygonOffsetFactor={-3}
+          polygonOffsetUnits={-120}
+        />
+      </mesh>
 
       {/* 2. SEAMLESS SPLINE-SAMPLED BRIDGE DECKS & OUTER GUARDRAILS (ZERO STEP SEAMS) */}
       {elevatedBridgeMeshes.map((b) => (
@@ -1412,12 +1576,37 @@ export function WorldArchitecture({
         ))}
       </group>
 
-      {/* 6) Skyline Amusement Park w/ Animated Ferris Wheel & Carousel (520, 210) */}
-      <group position={[520, 2, 210]}>
+      {/* 6) Skyline Amusement Park w/ Paved Road Crossing & Pedestrian Frontage Walk (520, 232) */}
+      <group position={[520, 2, 232]}>
         <mesh position={[0, 0.12, 0]} receiveShadow>
-          <boxGeometry args={[98, 0.24, 98]} />
-          <meshStandardMaterial color="#fef08a" roughness={0.86} />
+          <boxGeometry args={[90, 0.24, 74]} />
+          <meshStandardMaterial color="#475569" roughness={0.88} />
         </mesh>
+        {/* Dedicated Roadway Crossing Zebra Stripes & Frontage Plaza Curb Separating Cars From Rides */}
+        <mesh position={[0, 0.16, -64]} receiveShadow>
+          <boxGeometry args={[32, 0.18, 52]} />
+          <meshStandardMaterial color="#334155" roughness={0.86} />
+        </mesh>
+        {[-12, -8, -4, 0, 4, 8, 12].map((zx) => (
+          <mesh key={zx} position={[zx, 0.27, -76]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={31}>
+            <planeGeometry args={[1.6, 5.4]} />
+            <meshBasicMaterial color="#e2e8f0" />
+          </mesh>
+        ))}
+        {/* Protective Perimeter Curb & Bollards keeping vehicles outside Ferris Wheel / Carousel */}
+        <RigidBody type="fixed" colliders={false}>
+          <CuboidCollider position={[-28, 0.7, -37.2]} args={[15, 0.7, 0.45]} />
+          <CuboidCollider position={[28, 0.7, -37.2]} args={[15, 0.7, 0.45]} />
+          <CuboidCollider position={[-45.2, 0.7, 0]} args={[0.45, 0.7, 37]} />
+          <CuboidCollider position={[45.2, 0.7, 0]} args={[0.45, 0.7, 37]} />
+          <CuboidCollider position={[0, 0.7, 37.2]} args={[45, 0.7, 0.45]} />
+        </RigidBody>
+        {[-38, -28, -18, 18, 28, 38].map((bx) => (
+          <mesh key={bx} position={[bx, 0.55, -37.2]} castShadow>
+            <cylinderGeometry args={[0.28, 0.34, 1.1, 8]} />
+            <meshStandardMaterial color="#f59e0b" roughness={0.5} />
+          </mesh>
+        ))}
         {/* Ferris Wheel Support A-Frame */}
         <RigidBody type="fixed" position={[12, 0, -10]}>
           <mesh position={[-5, 13, 0]} rotation={[0, 0, -0.22]} castShadow>

@@ -386,14 +386,14 @@ export function WaterSystem() {
     const sunset = THREE.MathUtils.clamp(1 - Math.abs(Math.sin(sunAngle)) * 3.0, 0, 1);
     u.uSunColor.value.set('#fffcf2').lerp(new THREE.Color('#ffaa5b'), sunset);
     if (liveTelemetry.isNight) {
-      u.uSunColor.value.set('#a9c9f5');
-      u.uDeepColor.value.set('#041b30');
-      u.uMidColor.value.set('#0a3b61');
-      u.uShallowColor.value.set('#146c78');
+      u.uSunColor.value.set('#9bbde8');
+      u.uDeepColor.value.set('#031424');
+      u.uMidColor.value.set('#082a42');
+      u.uShallowColor.value.set('#10464b');
     } else {
-      u.uDeepColor.value.set('#063759');
-      u.uMidColor.value.set('#0284c7');
-      u.uShallowColor.value.set('#2dd4bf');
+      u.uDeepColor.value.set('#0a2d42');
+      u.uMidColor.value.set('#144d69');
+      u.uShallowColor.value.set('#326e6b');
     }
 
     u.uPlayerPos.value.set(liveTelemetry.x, liveTelemetry.y, liveTelemetry.z);

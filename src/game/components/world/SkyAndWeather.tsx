@@ -6,6 +6,9 @@ import { useFrame } from '@react-three/fiber';
 import { Environment, Lightformer, Stars } from '@react-three/drei';
 import { useGameStore, GRAPHICS_PRESETS } from '../../engine/store';
 import { liveTelemetry } from '../../engine/telemetry';
+import { audioEngine } from '../../engine/audio';
+
+const BIRD_COUNT = 36;
 
 function hash2(x: number, y: number, seed: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7 + seed * 53.3) * 43758.5453123;
@@ -82,6 +85,7 @@ export function SkyAndWeather() {
   const autoDayNight = useGameStore((s) => s.autoDayNight && s.mode === 'open_world');
   const setTimeOfDay = useGameStore((s) => s.setTimeOfDay);
   const weather = useGameStore((s) => s.weather);
+  const autoWeather = useGameStore((s) => s.autoWeather && s.mode === 'open_world');
   const graphicsQuality = useGameStore((s) => s.graphicsQuality);
   const preset = GRAPHICS_PRESETS[graphicsQuality];
 
@@ -89,8 +93,89 @@ export function SkyAndWeather() {
   const hemiLightRef = useRef<THREE.HemisphereLight>(null);
   const particlesRef = useRef<THREE.Points>(null);
   const rainRef = useRef<THREE.LineSegments>(null);
+  const birdsRef = useRef<THREE.InstancedMesh>(null);
+  const lightningFlashRef = useRef(0);
+  const lightningCooldownRef = useRef(3.2);
+  const lastAutoWeatherRef = useRef(0);
+  const tmpBirdDummy = useRef(new THREE.Object3D());
   const cloudNoiseTex = useMemo(() => buildVolumetricCloudNoiseTexture(), []);
   useEffect(() => () => cloudNoiseTex.dispose(), [cloudNoiseTex]);
+
+  const lightningObj = useMemo(() => {
+    const pos = new Float32Array(14 * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: '#e0f2fe',
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+    const line = new THREE.Line(geo, mat);
+    line.frustumCulled = false;
+    line.visible = false;
+    return { line, geo, mat };
+  }, []);
+  useEffect(() => {
+    return () => {
+      lightningObj.geo.dispose();
+      lightningObj.mat.dispose();
+    };
+  }, [lightningObj]);
+
+  const { birdGeo, birdMat, birdTimeUniform } = useMemo(() => {
+    // Sleek V-wing silhouette centered at origin; wings extend along +-X for vertex flapping
+    const verts = new Float32Array([
+      0, 0, 0.36, -0.95, 0.06, -0.18, 0, 0, -0.22,
+      0, 0, 0.36, 0, 0, -0.22, 0.95, 0.06, -0.18,
+      -0.14, 0.02, 0.48, 0.14, 0.02, 0.48, 0, -0.04, -0.45,
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    geo.computeVertexNormals();
+
+    const uTime = { value: 0 };
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#1e293b',
+      side: THREE.DoubleSide,
+    });
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uBirdTime = uTime;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uBirdTime;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           float wingSpan = abs(position.x);
+           if (wingSpan > 0.12) {
+             float flapPhase = uBirdTime * 11.5 + instanceMatrix[3][0] * 0.21 + instanceMatrix[3][2] * 0.17;
+             transformed.y += wingSpan * sin(flapPhase) * 0.48;
+           }`
+        );
+    };
+    return { birdGeo: geo, birdMat: mat, birdTimeUniform: uTime };
+  }, []);
+  useEffect(() => {
+    return () => {
+      birdGeo.dispose();
+      birdMat.dispose();
+    };
+  }, [birdGeo, birdMat]);
+
+  const birdSeeds = useMemo(
+    () =>
+      Array.from({ length: BIRD_COUNT }, (_, i) => ({
+        isLocal: i < 10,
+        cx: [-210, 210, 1180, -1120, -1480, 520][(i - 10 + 6) % 6],
+        cz: [-120, -210, 260, -960, -120, 232][(i - 10 + 6) % 6],
+        radius: 46 + (i % 7) * 14,
+        baseY: i < 10 ? 28 + (i % 5) * 6 : 38 + (i % 6) * 8,
+        speed: (0.18 + (i % 5) * 0.045) * (i % 2 === 0 ? 1 : -1),
+        phase: (i / BIRD_COUNT) * Math.PI * 2,
+        scale: 0.72 + (i % 4) * 0.16,
+      })),
+    []
+  );
 
   const skyDomeRef = useRef<THREE.Mesh>(null);
   const skyDomeMatRef = useRef<THREE.ShaderMaterial>(null);
@@ -284,7 +369,53 @@ export function SkyAndWeather() {
       if (autoDayNight) {
         setTimeOfDay(t);
       }
+      if (autoWeather && state.clock.elapsedTime - lastAutoWeatherRef.current > 2.5) {
+        lastAutoWeatherRef.current = state.clock.elapsedTime;
+        const targetW =
+          t >= 16.8 && t < 20.4
+            ? 'rain'
+            : t >= 5.6 && t < 7.1
+              ? 'fog'
+              : 'clear';
+        if (targetW !== weather) {
+          useGameStore.setState({ weather: targetW });
+        }
+      }
     }
+
+    // Thunderstorm Lightning Strikes & Cloud Illuminations
+    if (weather === 'rain' && dt > 0) {
+      lightningFlashRef.current = Math.max(0, lightningFlashRef.current - dt * 5.4);
+      lightningCooldownRef.current -= dt;
+      if (lightningCooldownRef.current <= 0) {
+        lightningCooldownRef.current = 4.5 + Math.random() * 6.5;
+        lightningFlashRef.current = 1.0;
+        const angle = liveTelemetry.heading + (Math.random() - 0.5) * 1.45;
+        const strikeDist = 140 + Math.random() * 140;
+        let bx = liveTelemetry.x + Math.sin(angle) * strikeDist;
+        let bz = liveTelemetry.z + Math.cos(angle) * strikeDist;
+        const arr = (lightningObj.geo.attributes.position as THREE.BufferAttribute).array as Float32Array;
+        for (let i = 0; i < 14; i++) {
+          const frac = i / 13;
+          const by = 260 * (1 - frac);
+          if (i > 0 && i < 13) {
+            bx += (Math.random() - 0.5) * 18;
+            bz += (Math.random() - 0.5) * 18;
+          }
+          arr[i * 3] = bx;
+          arr[i * 3 + 1] = by;
+          arr[i * 3 + 2] = bz;
+        }
+        (lightningObj.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+        audioEngine.playThunder();
+      }
+      lightningObj.line.visible = lightningFlashRef.current > 0.25;
+      lightningObj.mat.opacity = Math.min(1, lightningFlashRef.current * 1.35);
+    } else {
+      lightningFlashRef.current = 0;
+      lightningObj.line.visible = false;
+    }
+    const flash = lightningFlashRef.current;
 
     const cover = weather === 'rain' ? 0.92 : weather === 'clear' ? 0.12 : 0.76;
     topColTmp.current.set('#050a18').lerp(palette.zenith, daylight);
@@ -302,8 +433,13 @@ export function SkyAndWeather() {
         stormBlend * 0.85
       );
     }
+    if (flash > 0.01) {
+      topColTmp.current.lerp(sunColTmp.current.set('#cbd5e1'), flash * 0.65);
+      horColTmp.current.lerp(sunColTmp.current.set('#e2e8f0'), flash * 0.55);
+    }
     sunColTmp.current.set('#fffcf5').lerp(palette.gold, sunsetFactor);
     if (isNight) sunColTmp.current.set('#a9c9f5');
+    if (flash > 0.01) sunColTmp.current.lerp(palette.horizon, flash * 0.85);
 
     if (skyDomeRef.current) {
       skyDomeRef.current.position.set(liveTelemetry.x, 0, liveTelemetry.z);
@@ -341,11 +477,41 @@ export function SkyAndWeather() {
       dirLightRef.current.target.position.set(liveTelemetry.x, liveTelemetry.y, liveTelemetry.z);
       dirLightRef.current.target.updateMatrixWorld();
       dirLightRef.current.color.copy(sunColTmp.current);
-      dirLightRef.current.intensity = THREE.MathUtils.lerp(0.65, 2.95, daylight) * (1 - cover * 0.56);
+      dirLightRef.current.intensity =
+        THREE.MathUtils.lerp(0.65, 2.95, daylight) * (1 - cover * 0.56) + flash * 3.8;
     }
 
     if (hemiLightRef.current) {
-      hemiLightRef.current.intensity = THREE.MathUtils.lerp(0.56, 1.18, daylight) + cover * 0.25;
+      hemiLightRef.current.intensity =
+        THREE.MathUtils.lerp(0.56, 1.18, daylight) + cover * 0.25 + flash * 2.2;
+    }
+
+    // Animated Circling Flocking Birds across skies (hide during night or heavy thunderstorm rain)
+    if (birdsRef.current) {
+      const birdsActive = daylight > 0.24 && weather !== 'rain';
+      birdsRef.current.visible = birdsActive;
+      if (birdsActive) {
+        const el = state.clock.elapsedTime;
+        birdTimeUniform.value = el;
+        const dum = tmpBirdDummy.current;
+        for (let i = 0; i < BIRD_COUNT; i++) {
+          const b = birdSeeds[i];
+          const cx = b.isLocal ? liveTelemetry.x : b.cx;
+          const cz = b.isLocal ? liveTelemetry.z : b.cz;
+          const cy = b.isLocal ? Math.max(liveTelemetry.y + b.baseY, 32) : b.baseY;
+          const ang = b.phase + el * b.speed;
+          const bx = cx + Math.cos(ang) * b.radius;
+          const bz = cz + Math.sin(ang) * b.radius;
+          const by = cy + Math.sin(ang * 2.0 + b.phase) * 3.5;
+          const tangentHeading = ang + (b.speed >= 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+          dum.position.set(bx, by, bz);
+          dum.rotation.set(0, Math.atan2(Math.cos(tangentHeading), Math.sin(tangentHeading)), Math.sin(ang) * 0.14);
+          dum.scale.setScalar(b.scale);
+          dum.updateMatrix();
+          birdsRef.current.setMatrixAt(i, dum.matrix);
+        }
+        birdsRef.current.instanceMatrix.needsUpdate = true;
+      }
     }
 
     const particles = rainRef.current ?? particlesRef.current;
@@ -491,6 +657,12 @@ export function SkyAndWeather() {
           <pointsMaterial color="#f8fafc" size={0.32} transparent opacity={0.8} depthWrite={false} />
         </points>
       )}
+      <primitive object={lightningObj.line} />
+      <instancedMesh
+        ref={birdsRef}
+        args={[birdGeo, birdMat, BIRD_COUNT]}
+        frustumCulled={false}
+      />
     </>
   );
 }

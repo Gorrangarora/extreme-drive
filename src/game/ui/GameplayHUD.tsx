@@ -166,13 +166,8 @@ export function GameplayHUD() {
 
       const hrs = Math.floor(liveTelemetry.timeOfDay) % 24;
       const mins = Math.floor((liveTelemetry.timeOfDay - Math.floor(liveTelemetry.timeOfDay)) * 60);
-      const sinceCrashMs = performance.now() - liveTelemetry.lastCrashAt;
-      const slowMoActive = performance.now() < liveTelemetry.crashSlowMoUntil;
-      const crashFlashOpacity = slowMoActive
-        ? Math.max(0.28, (1 - liveTelemetry.timeScale) * 0.78)
-        : sinceCrashMs < 460
-          ? Math.max(0, (1 - sinceCrashMs / 460) * 0.72 * liveTelemetry.lastCrashIntensity)
-          : 0;
+      const slowMoActive = performance.now() < liveTelemetry.stuntSlowMoUntil;
+      const crashFlashOpacity = 0;
 
       // Compute vehicles behind the player for the Dr. Driving virtual mirrors
       let rearCarsCount = 0;
@@ -347,29 +342,16 @@ export function GameplayHUD() {
         />
       )}
 
-      {/* CRASH SHOCKWAVE VIGNETTE & HIGH-SPEED SLOW-MO CINEMATIC LETTERBOX */}
-      {hudData.crashFlashOpacity > 0.02 && (
-        <div
-          className="pointer-events-none absolute inset-0 transition-opacity duration-75"
-          style={{
-            opacity: hudData.crashFlashOpacity,
-            background:
-              'radial-gradient(circle, rgba(0,0,0,0) 42%, rgba(239,68,68,0.58) 88%, rgba(245,158,11,0.78) 100%)',
-          }}
-        />
-      )}
+      {/* STUNT SLOW-MO CINEMATIC BADGE (non-intrusive cyan badge; never on crashes) */}
       {hudData.slowMoActive && (
-        <>
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/85 to-transparent transition-all duration-200" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/85 to-transparent transition-all duration-200" />
-          <div className="pointer-events-none absolute inset-x-0 top-20 flex justify-center">
-            <div className="flex items-center gap-2 rounded-full border border-red-400/60 bg-slate-950/90 px-4 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-red-300 shadow-[0_0_25px_rgba(239,68,68,0.6)] animate-pulse">
-              <span>HIGH-SPEED CRASH</span>
-              <span className="text-amber-300">• {hudData.slowMoSpeedKmh} KM/H •</span>
-              <span className="text-cyan-300">SLOW-MO</span>
-            </div>
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center">
+          <div className="flex items-center gap-2 rounded-full border border-cyan-400/60 bg-slate-950/88 px-3.5 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-cyan-300 shadow-[0_0_22px_rgba(34,211,238,0.45)]">
+            <span>STUNT SLOW-MO</span>
+            {hudData.activeStuntLabel && (
+              <span className="text-amber-300">• {hudData.activeStuntLabel}</span>
+            )}
           </div>
-        </>
+        </div>
       )}
 
       {/* COCKPIT FIRST-PERSON WINDSHIELD FRAME */}
@@ -633,7 +615,7 @@ export function GameplayHUD() {
               }`}
             >
               <Eye className="h-3.5 w-3.5" />
-              <span className="hidden 2xl:inline">Mirrors</span>
+              <span className="hidden sm:inline">Mirrors</span>
             </button>
 
             {/* Show / Hide Weapons [V] */}

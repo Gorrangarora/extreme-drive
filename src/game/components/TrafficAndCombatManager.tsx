@@ -21,11 +21,11 @@ import {
   type TrafficVehicleState,
 } from '../traffic/trafficSystem';
 import { solveVehiclePairCollision } from '../physics/vehiclePhysics';
-import { combatVFXState, spawnCollisionSparks, spawnExplosion, triggerHighSpeedCrashSlowMo } from './CombatVFX';
+import { combatVFXState, spawnCollisionSparks, spawnExplosion } from './CombatVFX';
 import { audioEngine } from '../engine/audio';
 import {
   applyCombatDamage,
-  findNearbyGarageBay,
+  getGarageProximity,
   stepWantedEvasion,
   type LockTargetCandidate,
 } from '../combat/combatSystem';
@@ -153,6 +153,7 @@ export function TrafficAndCombatManager({
   const hitCooldownsRef = useRef<Record<string, number>>({});
   const evadeTimerRef = useRef(0);
   const garageCooldownRef = useRef(0);
+  const wasInsideGarageRef = useRef(false);
   const lastEvadePctSyncRef = useRef(-1);
 
   const botsRef = useRef<ArenaBotState[]>([]);
@@ -323,15 +324,6 @@ export function TrafficAndCombatManager({
               if (impactKmh > 35) {
                 liveTelemetry.lastCrashAt = performance.now();
                 liveTelemetry.lastCrashIntensity = clamp(impactKmh / 120, 0.3, 1.0);
-                if (liveTelemetry.speedKmh > 100 && impactKmh > 48) {
-                  triggerHighSpeedCrashSlowMo(
-                    liveTelemetry.x,
-                    liveTelemetry.y,
-                    liveTelemetry.z,
-                    Math.max(liveTelemetry.speedKmh, impactKmh),
-                    clamp(impactKmh / 115, 0.7, 1.0)
-                  );
-                }
               }
               if (impactKmh > 42) {
                 const out = applyCombatDamage(store.armor, store.health, impactKmh * 0.12);
@@ -394,8 +386,6 @@ export function TrafficAndCombatManager({
             length2: 4.6,
           });
           if (hit) {
-            const impactDeltaVKmh = Math.hypot(hit.nextVx1 - pLin.x, hit.nextVz1 - pLin.z) * 3.6;
-            const impactSpeedKmh = Math.max(liveTelemetry.speedKmh, Math.hypot(pLin.x, pLin.z) * 3.6);
             pPos = { x: pPos.x + hit.push1X, y: pPos.y, z: pPos.z + hit.push1Z };
             pLin = { x: hit.nextVx1, y: pLin.y, z: hit.nextVz1 };
             pAng = { x: pAng.x, y: pAng.y + hit.yawDelta1, z: pAng.z };
@@ -404,15 +394,6 @@ export function TrafficAndCombatManager({
             playerBody.setAngvel(pAng, true);
             b.x += hit.push2X;
             b.z += hit.push2Z;
-            if (impactSpeedKmh > 100 && impactDeltaVKmh > 30) {
-              triggerHighSpeedCrashSlowMo(
-                pPos.x,
-                pPos.y,
-                pPos.z,
-                impactSpeedKmh,
-                clamp(impactDeltaVKmh / 90, 0.65, 1.0)
-              );
-            }
           }
         }
         rb.setNextKinematicTranslation({ x: b.x, y: b.y, z: b.z });
@@ -516,19 +497,24 @@ export function TrafficAndCombatManager({
         }));
       targetCandidatesRef.current = targets;
 
-      // Roadside Garage Bay Proximity (shutter opens cleanly on approach; drives inside & closes to repair/modify)
+      // Roadside Garage Bay Proximity (shutter opens on approach; pulling inside auto-repairs & opens garage UI)
       garageCooldownRef.current = Math.max(0, garageCooldownRef.current - dt);
-      const garageBay =
-        store.respawnTimerSec <= 0 ? findNearbyGarageBay(liveTelemetry.x, liveTelemetry.z) : null;
-      liveTelemetry.nearbyGarageName = garageBay ? garageBay.name : null;
-      liveTelemetry.garageBayState = garageBay ? 'inside' : 'none';
+      const garageProx =
+        store.respawnTimerSec <= 0 ? getGarageProximity(liveTelemetry.x, liveTelemetry.z) : null;
+      const garageBay = garageProx && garageProx.isInside ? garageProx.landmark : null;
+      if (!garageProx) {
+        wasInsideGarageRef.current = false;
+      }
+      liveTelemetry.nearbyGarageName = garageBay ? garageBay.name : garageProx ? garageProx.landmark.name : null;
+      liveTelemetry.garageBayState = garageBay ? 'inside' : garageProx ? 'opening' : 'none';
       if (
         garageBay &&
-        (store.wantedLevel > 0 ||
-          (garageCooldownRef.current <= 0 &&
-            (store.health < store.maxHealth || store.armor < store.maxArmor)))
+        !wasInsideGarageRef.current &&
+        store.screen === 'playing' &&
+        garageCooldownRef.current <= 0
       ) {
-        garageCooldownRef.current = 6;
+        wasInsideGarageRef.current = true;
+        garageCooldownRef.current = 6.5;
         evadeTimerRef.current = 0;
         lastEvadePctSyncRef.current = 0;
         for (const tv of pool) tv.chasingPlayer = false;
@@ -539,7 +525,8 @@ export function TrafficAndCombatManager({
           wantedEvadePct: 0,
         });
         audioEngine.playPickup();
-        store.pushKillFeed(`${garageBay.name}: Shutter Closed • Repaired & Heat Cleared! Press [G] to Modify`, 'emerald');
+        store.pushKillFeed(`${garageBay.name}: Repaired & Heat Cleared • Opening Garage`, 'emerald');
+        store.openInWorldGarage();
       } else if (store.wantedLevel > 0) {
         let minPoliceDist = Infinity;
         for (const tv of pool) {

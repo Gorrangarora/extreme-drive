@@ -96,7 +96,7 @@ export function PostFX() {
     const u = speedHaze.uniforms;
     u.get('blur')!.value =
       highOrUltra && !reducedMotion
-        ? THREE.MathUtils.clamp((liveTelemetry.speedKmh - 95) / 160, 0, 1) * 0.11
+        ? THREE.MathUtils.clamp((liveTelemetry.speedKmh - 132) / 140, 0, 1) * 0.026
         : 0;
     u.get('haze')!.value =
       highOrUltra && mode !== 'combat' && liveTelemetry.biome === 'desert' ? 1 : 0;
@@ -141,9 +141,9 @@ export function PostFX() {
         )}
         {preset.bloom ? (
           <Bloom
-            intensity={quality === 'ULTRA' ? 0.44 : 0.34}
-            luminanceThreshold={1}
-            luminanceSmoothing={0.15}
+            intensity={quality === 'ULTRA' ? 0.24 : 0.16}
+            luminanceThreshold={1.45}
+            luminanceSmoothing={0.18}
             mipmapBlur
           />
         ) : (

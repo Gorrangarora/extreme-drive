@@ -426,7 +426,7 @@ export const useGameStore = create<GameStoreState>()(
   autoDayNight: true,
   reducedMotion: false,
   weather: 'clear',
-  autoWeather: false,
+  autoWeather: true,
 
   user: {
     id: 'local-driver',
@@ -606,7 +606,7 @@ export const useGameStore = create<GameStoreState>()(
   setTimeOfDay: (timeOfDay) => set({ timeOfDay: ((timeOfDay % 24) + 24) % 24 }),
   setAutoDayNight: (autoDayNight) => set({ autoDayNight }),
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
-  setWeather: (weather) => set({ weather }),
+  setWeather: (weather) => set({ weather, autoWeather: false }),
   setAutoWeather: (autoWeather) => set({ autoWeather }),
 
   selectVehicle: (selectedVehicleId) => set({ selectedVehicleId }),

@@ -4,7 +4,6 @@ import { useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { liveTelemetry } from '../engine/telemetry';
-import { audioEngine } from '../engine/audio';
 
 export interface ActiveTracer {
   id: string;
@@ -138,44 +137,23 @@ export function spawnShockwaveRing(
 let lastSlowMoTriggerAt = 0;
 
 /**
- * Triggers cinematic bullet-time slow-motion (0.25x -> 1.0x over 1.55s) with
- * sparks, dark impact smoke, expanding shockwave ring, and time-stretched crash sound
- * whenever the player crashes above 100 km/h.
+ * Triggers smooth cinematic bullet-time slow-motion (0.44x -> 1.0x over ~750ms)
+ * accompanied by aerial sparks & synth chime when completing big stunts!
  */
-export function triggerHighSpeedCrashSlowMo(
+export function triggerStuntSlowMo(
   x: number,
   y: number,
   z: number,
-  impactSpeedKmh: number,
-  intensity = 0.9
+  kind: 'air' | 'flip' | 'ring' = 'air'
 ): boolean {
   const now = performance.now();
-  if (impactSpeedKmh <= 100 || now - lastSlowMoTriggerAt < 5200) {
+  if (now - lastSlowMoTriggerAt < 2600) {
     return false;
   }
   lastSlowMoTriggerAt = now;
-  liveTelemetry.crashSlowMoUntil = now + 1550;
-  liveTelemetry.crashSlowMoIntensity = Math.min(1, Math.max(0.55, intensity));
-  liveTelemetry.crashImpactSpeedKmh = Math.round(impactSpeedKmh);
-  liveTelemetry.timeScale = 0.24;
-  liveTelemetry.lastCrashAt = now;
-  liveTelemetry.lastCrashIntensity = Math.max(liveTelemetry.lastCrashIntensity, liveTelemetry.crashSlowMoIntensity);
-
-  spawnCollisionSparks(x, y + 0.65, z, 36);
-  spawnShockwaveRing(x, y + 0.3, z, '#ef4444', 10.5);
-  for (let i = 0; i < 12; i++) {
-    combatVFXState.smoke.push({
-      x: x + (Math.random() - 0.5) * 2.2,
-      y: y + 0.4 + Math.random() * 0.9,
-      z: z + (Math.random() - 0.5) * 2.2,
-      vy: 2.2 + Math.random() * 3.4,
-      age: 0,
-      maxAge: 1.05 + Math.random() * 0.45,
-      size: 1.35 + Math.random() * 0.55,
-      color: i % 3 === 0 ? '#f97316' : '#1e293b',
-    });
-  }
-  audioEngine.playSlowMoCrash(liveTelemetry.crashSlowMoIntensity);
+  liveTelemetry.stuntSlowMoUntil = now + 720;
+  liveTelemetry.timeScale = 0.44;
+  spawnCollisionSparks(x, y + 0.5, z, kind === 'ring' ? 22 : 16);
   return true;
 }
 

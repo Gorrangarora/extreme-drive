@@ -66,9 +66,9 @@ export function LiveMirrorsRenderer() {
     };
 
     // Positioned cleanly below the top HUD button strip so controls never overlap mirrors
-    addMirrorQuad(rtRear.texture, 0.5, 0.85, 0.22, 0.105, '#0f172a');
-    addMirrorQuad(rtLeft.texture, 0.315, 0.825, 0.11, 0.095, '#1e293b');
-    addMirrorQuad(rtRight.texture, 0.685, 0.825, 0.11, 0.095, '#1e293b');
+    addMirrorQuad(rtRear.texture, 0.5, 0.805, 0.22, 0.105, '#0f172a');
+    addMirrorQuad(rtLeft.texture, 0.315, 0.78, 0.11, 0.095, '#1e293b');
+    addMirrorQuad(rtRight.texture, 0.685, 0.78, 0.11, 0.095, '#1e293b');
 
     return { rtRear, rtLeft, rtRight, camRear, camLeft, camRight, orthoCam, overlayScene };
   }, []);

@@ -637,33 +637,47 @@ class ProceduralAudioEngine {
   }
 
   /**
-   * Exhilarating arcade stunt completion sweep + harmonic synth chord.
+   * Exhilarating arcade stunt completion sweep + harmonic synth chord + cinematic time-warp drop.
    */
   public playStunt(kind: 'air' | 'flip' | 'donut' | 'drift' | 'ring' | 'speed' = 'air'): void {
     if (!this.ctx || !this.sfxGain) return;
     if (useGameStore.getState().muted) return;
     const now = this.ctx.currentTime;
 
-    const notes =
-      kind === 'flip' || kind === 'ring'
-        ? [523.25, 659.25, 783.99, 1046.5]
-        : [440, 554.37, 659.25];
+    const isSlowMoStunt = kind === 'flip' || kind === 'air' || kind === 'ring';
+    const notes = isSlowMoStunt
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
+      : [440, 554.37, 659.25];
     notes.forEach((freq, i) => {
       if (!this.ctx || !this.sfxGain) return;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'triangle';
+      osc.type = isSlowMoStunt ? 'sine' : 'triangle';
       const t0 = now + i * 0.055;
       osc.frequency.setValueAtTime(freq, t0);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t0 + 0.24);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.04, t0 + (isSlowMoStunt ? 0.36 : 0.24));
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.1, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      g.gain.linearRampToValueAtTime(isSlowMoStunt ? 0.13 : 0.09, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + (isSlowMoStunt ? 0.44 : 0.28));
       osc.connect(g);
       g.connect(this.sfxGain);
       osc.start(t0);
-      osc.stop(t0 + 0.3);
+      osc.stop(t0 + 0.48);
     });
+
+    if (isSlowMoStunt) {
+      const bass = this.ctx.createOscillator();
+      const bg = this.ctx.createGain();
+      bass.type = 'sine';
+      bass.frequency.setValueAtTime(160, now);
+      bass.frequency.exponentialRampToValueAtTime(46, now + 0.52);
+      bg.gain.setValueAtTime(0.16, now);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      bass.connect(bg);
+      bg.connect(this.sfxGain);
+      bass.start(now);
+      bass.stop(now + 0.62);
+    }
 
     if (this.noiseBuffer) {
       const nSrc = this.ctx.createBufferSource();
@@ -671,16 +685,57 @@ class ProceduralAudioEngine {
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.frequency.setValueAtTime(340, now);
-      bp.frequency.exponentialRampToValueAtTime(1850, now + 0.28);
-      bp.Q.value = 1.6;
+      bp.frequency.exponentialRampToValueAtTime(2100, now + 0.34);
+      bp.Q.value = 1.5;
       const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.08, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      ng.gain.setValueAtTime(0.09, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       nSrc.connect(bp);
       bp.connect(ng);
       ng.connect(this.sfxGain);
       nSrc.start(now);
-      nSrc.stop(now + 0.34);
+      nSrc.stop(now + 0.4);
+    }
+  }
+
+  /**
+   * Deep atmospheric rolling thunderstorm crack & sub rumble.
+   */
+  public playThunder(): void {
+    if (!this.ctx || !this.sfxGain || useGameStore.getState().muted) return;
+    const now = this.ctx.currentTime;
+
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(68, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 1.8);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.28, now + 0.08);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 2.1);
+    sub.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 2.2);
+
+    if (this.noiseBuffer) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      nSrc.playbackRate.value = 0.38;
+      const lpf = this.ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(950, now);
+      lpf.frequency.exponentialRampToValueAtTime(110, now + 2.3);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.32, now + 0.05);
+      ng.gain.setValueAtTime(0.22, now + 0.5);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+      nSrc.connect(lpf);
+      lpf.connect(ng);
+      ng.connect(this.sfxGain);
+      nSrc.start(now);
+      nSrc.stop(now + 2.6);
     }
   }
 

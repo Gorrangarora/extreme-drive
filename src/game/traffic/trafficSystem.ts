@@ -494,17 +494,40 @@ export function stepTrafficPool(
       const distWp = Math.hypot(targetX - v.x, targetZ - v.z);
       if (distWp < 12) {
         v.nodeIndex = nextIdx;
-        if (Math.random() < 0.3) {
+        if (Math.random() < 0.35) {
           const pCur = pts[nextIdx];
+          const curFwdX = Math.sin(v.heading);
+          const curFwdZ = Math.cos(v.heading);
           for (let sIdx = 0; sIdx < ELIGIBLE_TRAFFIC_SEGMENTS.length; sIdx++) {
             const cand = ELIGIBLE_TRAFFIC_SEGMENTS[sIdx];
-            if (cand.idx === v.segmentIndex) continue;
-            const matchIdx = cand.seg.points.findIndex(
-              (pt) => Math.hypot(pt.x - pCur.x, pt.z - pCur.z) < 18
+            if (cand.idx === v.segmentIndex || cand.seg.elevated) continue;
+            const cPts = cand.seg.points;
+            const matchIdx = cPts.findIndex(
+              (pt) => Math.hypot(pt.x - pCur.x, pt.z - pCur.z) < 16
             );
-            if (matchIdx >= 0) {
+            if (matchIdx < 0) continue;
+
+            // Evaluate +1 and -1 outgoing direction so cars strictly preserve right-hand lane flow without U-turns
+            let bestDir: 1 | -1 | null = null;
+            let bestDot = 0.28; // disallow sharp >74 deg reverse/U-turns at junctions
+            for (const dirTest of [1, -1] as const) {
+              const adjIdx = matchIdx + dirTest;
+              if (!cand.seg.closed && (adjIdx < 0 || adjIdx >= cPts.length)) continue;
+              const adjPt = cPts[(adjIdx + cPts.length) % cPts.length];
+              const tdx = adjPt.x - pCur.x;
+              const tdz = adjPt.z - pCur.z;
+              const tLen = Math.hypot(tdx, tdz) || 1;
+              const dot = (tdx / tLen) * curFwdX + (tdz / tLen) * curFwdZ;
+              if (dot > bestDot) {
+                bestDot = dot;
+                bestDir = dirTest;
+              }
+            }
+            if (bestDir !== null) {
               v.segmentIndex = cand.idx;
               v.nodeIndex = matchIdx;
+              v.direction = bestDir;
+              v.laneSide = bestDir;
               break;
             }
           }
@@ -542,21 +565,26 @@ export function stepTrafficPool(
         }
       }
 
-      // Maintain safe distance or overtake on wide highways
-      v.extraLaneOffset = lerpVal(v.extraLaneOffset, 0, safeDt * 1.5);
+      // Maintain safe distance in lane or subtly overtake on wide 22m+ boulevards
+      v.extraLaneOffset = lerpVal(v.extraLaneOffset, 0, safeDt * 1.8);
+      const specV = getTrafficSlotSpec(i);
       for (let j = 0; j < pool.length; j++) {
         if (i === j || !pool[j].alive) continue;
         const other = pool[j];
         const dx = other.x - v.x;
         const dz = other.z - v.z;
         const d = Math.hypot(dx, dz);
-        if (d < 17) {
+        if (d < 23) {
           const angle = Math.atan2(dx, dz);
-          if (Math.abs(normalizeAngleDiff(angle, v.heading)) < 0.45) {
-            if (seg.width >= 20 && d > 9 && other.speed < v.cruiseSpeed * 0.6) {
-              v.extraLaneOffset = 2.4;
+          const sameHeading = Math.abs(normalizeAngleDiff(other.heading, v.heading)) < 0.95;
+          if (Math.abs(normalizeAngleDiff(angle, v.heading)) < 0.56 && (sameHeading || d < 9.5)) {
+            const specO = getTrafficSlotSpec(j);
+            const stopDist = (specV.l + specO.l) * 0.5 + 5.2;
+            if (seg.width >= 22 && d > stopDist + 2 && other.speed < v.cruiseSpeed * 0.55 && sameHeading) {
+              v.extraLaneOffset = 1.9;
             } else {
-              desiredSpeed = d < 9 ? 0 : Math.min(desiredSpeed, other.speed * 0.75);
+              desiredSpeed =
+                d <= stopDist ? 0 : Math.min(desiredSpeed, Math.max(0, other.speed * 0.72));
             }
           }
         }
@@ -611,7 +639,7 @@ export function stepTrafficPool(
     const a = pool[i];
     if (!a.alive) continue;
     const specA = getTrafficSlotSpec(i);
-    const radA = Math.max(specA.w, specA.l) * 0.42;
+    const radA = Math.max(specA.w * 0.62, specA.l * 0.49);
 
     for (let j = i + 1; j < pool.length; j++) {
       const b = pool[j];
@@ -619,8 +647,8 @@ export function stepTrafficPool(
       if (Math.abs(a.y - b.y) > 3.2) continue;
 
       const specB = getTrafficSlotSpec(j);
-      const radB = Math.max(specB.w, specB.l) * 0.42;
-      const minSep = radA + radB;
+      const radB = Math.max(specB.w * 0.62, specB.l * 0.49);
+      const minSep = radA + radB + 0.35;
 
       const dx = a.x - b.x;
       const dz = a.z - b.z;
@@ -629,16 +657,21 @@ export function stepTrafficPool(
 
       const dist = Math.sqrt(distSq) || 0.01;
       const overlap = minSep - dist;
-      const nx = distSq > 1e-5 ? dx / dist : Math.cos(i);
-      const nz = distSq > 1e-5 ? dz / dist : Math.sin(i);
-      const push = overlap * 0.52;
+      const nx = distSq > 1e-5 ? dx / dist : Math.sin(a.heading);
+      const nz = distSq > 1e-5 ? dz / dist : Math.cos(a.heading);
+      const push = overlap * 0.54;
 
       a.x += nx * push;
       a.z += nz * push;
       b.x -= nx * push;
       b.z -= nz * push;
 
-      // Re-clamp inside bridge deck if pushed on a bridge
+      // Brake trailing car instead of pushing lanes sideways into oncoming traffic
+      const dotA = (b.x - a.x) * Math.sin(a.heading) + (b.z - a.z) * Math.cos(a.heading);
+      const dotB = (a.x - b.x) * Math.sin(b.heading) + (a.z - b.z) * Math.cos(b.heading);
+      if (dotA > 0.2) a.speed = Math.min(a.speed, Math.max(0, b.speed * 0.45));
+      if (dotB > 0.2) b.speed = Math.min(b.speed, Math.max(0, a.speed * 0.45));
+
       for (const veh of [a, b]) {
         const br = getBridgeCorridorAt(veh.x, veh.z, 5);
         if (br && veh.y > 0.6) {

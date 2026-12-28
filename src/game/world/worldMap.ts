@@ -214,9 +214,9 @@ export const WORLD_LANDMARKS: WorldLandmark[] = [
     name: 'Skyline Amusement Park',
     kind: 'amusement',
     x: 520,
-    z: 210,
+    z: 232,
     biome: 'city',
-    description: 'Giant spinning Ferris wheel, carousel pavilion, drop tower & stunt jump plaza.',
+    description: 'Giant spinning Ferris wheel, carousel pavilion, drop tower & pedestrian boardwalk plaza.',
   },
   {
     id: 'lm-civic-hospital',
@@ -667,8 +667,8 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
         { x: -380, y: 2, z: 140 },
         { x: 0, y: 2, z: 140 },
         { x: 280, y: 2, z: 140 },
-        { x: 520, y: 2, z: 210 },
-        { x: 680, y: 2, z: 140 },
+        { x: 520, y: 2, z: 144 },
+        { x: 700, y: 2, z: 128 },
         { x: 820, y: 2, z: 0 },
       ],
       3
@@ -856,7 +856,7 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
     ),
   },
 
-  // Coastal Drag Strip & Stunt Airstrip (Connected cleanly at BOTH ends!)
+  // Coastal Drag Strip & Stunt Airstrip (Clean orthogonal T-junction south end)
   {
     id: 'coastal-drag-strip',
     name: 'Pacific Airstrip & Drag Runway',
@@ -865,7 +865,8 @@ export const ROAD_NETWORK: RoadSegmentDef[] = [
     points: [
       { x: 1120, y: 2.1, z: 0 },
       { x: 1120, y: 2.2, z: 520 },
-      { x: 1120, y: 2.5, z: 1040 },
+      { x: 1120, y: 2.5, z: 1080 },
+      { x: 1120, y: 2.5, z: 1240 },
       { x: 1280, y: 2.5, z: 1240 },
     ],
   },

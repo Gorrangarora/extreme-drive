@@ -31,7 +31,7 @@ import {
   spawnExplosion,
   spawnSkidMark,
   spawnTireSmoke,
-  triggerHighSpeedCrashSlowMo,
+  triggerStuntSlowMo,
 } from './CombatVFX';
 import { applyCombatDamage, findBestMissileTarget, type LockTargetCandidate } from '../combat/combatSystem';
 
@@ -105,7 +105,6 @@ export function PlayerCar({
   const mode = useGameStore((s) => s.mode);
   const health = useGameStore((s) => s.health);
   const maxHealth = useGameStore((s) => s.maxHealth);
-  const respawnTimerSec = useGameStore((s) => s.respawnTimerSec);
 
   const def = useMemo(() => getVehicleById(selectedVehicleId), [selectedVehicleId]);
   const custom = customizations[def.id];
@@ -434,16 +433,16 @@ export function PlayerCar({
     const remoteActive =
       remote.connected && remote.lastPacketAt > 0 && Date.now() - remote.lastPacketAt < 380;
 
-    // Update bullet-time slow-motion curve (0.24x for 800ms -> smooth ramp back to 1.0x over 750ms)
+    // Update stunt bullet-time slow-motion curve (0.44x for 400ms -> smooth ramp back to 1.0x over 320ms)
     const nowPerf = performance.now();
     let ts = 1.0;
-    if (nowPerf < liveTelemetry.crashSlowMoUntil) {
-      const rem = liveTelemetry.crashSlowMoUntil - nowPerf;
-      if (rem > 750) {
-        ts = 0.24;
+    if (nowPerf < liveTelemetry.stuntSlowMoUntil) {
+      const rem = liveTelemetry.stuntSlowMoUntil - nowPerf;
+      if (rem > 320) {
+        ts = 0.44;
       } else {
-        const ramp = 1 - rem / 750;
-        ts = 0.24 + 0.76 * (ramp * ramp * (3 - 2 * ramp));
+        const ramp = 1 - rem / 320;
+        ts = 0.44 + 0.56 * (ramp * ramp * (3 - 2 * ramp));
       }
     }
     liveTelemetry.timeScale = ts;
@@ -729,17 +728,7 @@ export function PlayerCar({
       const impactY = pos.y + 0.7;
       const impactZ = pos.z + fwdZ * (def.dimensions.length * 0.45);
 
-      if (peakRecentSpeedKmhRef.current > 100) {
-        triggerHighSpeedCrashSlowMo(
-          impactX,
-          impactY,
-          impactZ,
-          peakRecentSpeedKmhRef.current,
-          impactStrength
-        );
-      } else {
-        audioEngine.playImpact(impactStrength);
-      }
+      audioEngine.playImpact(impactStrength);
 
       if (mode !== 'racing') {
         const dmgAmount = Math.min(44, (speedDropMs - 6.0) * 2.4);
@@ -908,6 +897,9 @@ export function PlayerCar({
       sim.nitroAmount = Math.min(stats.nitroCapacity, sim.nitroAmount + 28);
       if (kind !== 'drift' && title !== 'NEAR MISS') {
         spawnCollisionSparks(pos.x, pos.y + 1.0, pos.z, 18);
+      }
+      if (kind === 'flip' || kind === 'air' || kind === 'ring') {
+        triggerStuntSlowMo(pos.x, pos.y, pos.z, kind);
       }
       store.addCredits(comboBonus, Math.round(comboBonus * 0.25));
       store.pushKillFeed(`Stunt: ${title} (+$${comboBonus})`, 'cyan');
@@ -1328,15 +1320,7 @@ export function PlayerCar({
           return;
         }
         const speed = Math.max(liveTelemetry.speedKmh, peakRecentSpeedKmhRef.current);
-        if (speed > 100) {
-          triggerHighSpeedCrashSlowMo(
-            liveTelemetry.x,
-            liveTelemetry.y + 0.6,
-            liveTelemetry.z,
-            speed,
-            clamp(speed / 135, 0.7, 1.0)
-          );
-        } else if (speed > 38) {
+        if (speed > 38) {
           audioEngine.playImpact(clamp(speed / 160, 0.2, 1));
           spawnCollisionSparks(liveTelemetry.x, liveTelemetry.y + 0.6, liveTelemetry.z, 10);
         }
@@ -1428,16 +1412,7 @@ export function PlayerCar({
           )}
         </group>
 
-        {damagePct > 0.35 && respawnTimerSec <= 0 && (
-          <mesh position={[0, 1.25, def.dimensions.length * 0.28]}>
-            <sphereGeometry args={[0.25 + damagePct * 0.38, 8, 8]} />
-            <meshBasicMaterial
-              color={damagePct > 0.72 ? '#f97316' : '#52525b'}
-              transparent
-              opacity={0.45 + damagePct * 0.35}
-            />
-          </mesh>
-        )}
+
       </group>
     </RigidBody>
   );

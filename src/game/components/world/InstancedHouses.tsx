@@ -228,7 +228,6 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
         if (biome === 'city' && Math.abs(f.x) < 300 && Math.abs(f.z) < 300) continue;
         if (biome === 'industrial' && rVal > 0.35) continue;
         if (biome === 'forest' && rVal > 0.6) continue;
-        if (biome === 'snow' && rVal > 0.45) continue;
 
         const setback = seg.width * 0.5 + 14.5 + rVal * 5.0;
         const hx = f.x + f.rx * side * setback;
@@ -309,6 +308,29 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
     }
   }
 
+  // 6. Frostpeak Alpine Snow Village Chalets (snow-blanketed roofs!)
+  const snowClusters: Array<[number, number]> = [
+    [-190, -1355],
+    [-105, -1365],
+    [-25, -1355],
+    [70, -1415],
+    [135, -1425],
+    [235, -1425],
+    [520, -1580],
+    [-340, -1620],
+  ];
+  for (const [cx, cz] of snowClusters) {
+    for (const [ox, oz] of [
+      [-18, -14],
+      [18, -14],
+      [-18, 14],
+      [18, 14],
+    ]) {
+      s++;
+      tryAddHouse(cx + ox, cz + oz, ((s % 4) * Math.PI) / 2, s, true);
+    }
+  }
+
   return out;
 }
 
@@ -369,10 +391,11 @@ export function InstancedHouses({
   const isNight = useGameStore((s) => s.timeOfDay < 6.2 || s.timeOfDay > 18.5);
   const houses = useMemo(() => generateHouses(buildings), [buildings]);
 
-  const { wallItems, pitchedRoofItems, flatDeckItems, upperTierItems, trimItems, winItems } =
+  const { wallItems, pitchedRoofItems, snowCapItems, flatDeckItems, upperTierItems, trimItems, winItems } =
     useMemo(() => {
       const wArr: HBox[] = [];
       const pRoofArr: HBox[] = [];
+      const sCapArr: HBox[] = [];
       const fDeckArr: HBox[] = [];
       const uTierArr: HBox[] = [];
       const trimArr: HBox[] = [];
@@ -414,6 +437,15 @@ export function InstancedHouses({
           d.updateMatrix();
           pRoofArr.push({ m: d.matrix.clone(), c: h.roofColor });
 
+          // Thick pure-white snow cap over every snow-biome roof
+          if (getBiomeAt(h.x, h.z) === 'snow') {
+            d.position.set(h.x, h.y + h.h + roofH * 0.54, h.z);
+            d.rotation.set(0, h.rotY + Math.PI / 4, 0);
+            d.scale.set(roofDiag * 1.05, roofH * 0.88, roofDiag * 1.05);
+            d.updateMatrix();
+            sCapArr.push({ m: d.matrix.clone(), c: '#f8fafc' });
+          }
+
           // Brick/stone chimney beside roof ridge
           d.position.set(
             h.x + Math.cos(h.rotY) * h.w * 0.24,
@@ -444,6 +476,7 @@ export function InstancedHouses({
       return {
         wallItems: wArr,
         pitchedRoofItems: pRoofArr,
+        snowCapItems: sCapArr,
         flatDeckItems: fDeckArr,
         upperTierItems: uTierArr,
         trimItems: trimArr,
@@ -479,6 +512,7 @@ export function InstancedHouses({
 
       <HouseBatch items={wallItems} roughness={0.82} />
       <HouseBatch items={pitchedRoofItems} geom="roof" roughness={0.76} />
+      <HouseBatch items={snowCapItems} geom="roof" roughness={0.58} />
       <HouseBatch items={flatDeckItems} roughness={0.68} metalness={0.22} />
       <HouseBatch items={upperTierItems} roughness={0.74} />
       <HouseBatch items={trimItems} roughness={0.88} />
