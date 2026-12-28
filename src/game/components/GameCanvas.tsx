@@ -8,8 +8,9 @@ import { WetRoadReflection } from './world/WetRoadReflection';
 import { TyreSmoke } from './world/TyreSmoke';
 import { RoadScenery } from './world/RoadScenery';
 import { QualityGovernor } from './QualityGovernor';
-import { StuntParks } from './world/StuntParks';
 import { Landmarks } from './world/Landmarks';
+import { ZoneDressing } from './world/ZoneDressing';
+import { StuntParks } from './world/StuntParks';
 import { SurfaceDetail } from './rendering/SurfaceDetail';
 import { PostFX } from './rendering/PostFX';
 import {
@@ -187,6 +188,7 @@ export default function GameCanvas() {
               <RoadScenery />
               <Landmarks />
               <StuntParks />
+              <ZoneDressing />
               <WorldArchitecture
                 playerChunkX={playerChunk.cx}
                 playerChunkZ={playerChunk.cz}

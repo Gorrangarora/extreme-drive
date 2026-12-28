@@ -4,6 +4,8 @@ import dynamic from 'next/dynamic';
 import { useGameStore } from '@/game/engine/store';
 import { GameLogo } from '@/game/ui/GameLogo';
 import { GameplayHUD } from '@/game/ui/GameplayHUD';
+import { ZoneBanner } from '@/game/ui/ZoneBanner';
+import { SpeedLines } from '@/game/ui/SpeedLines';
 import { DriftScore } from '@/game/ui/DriftScore';
 import { MainMenu } from '@/game/ui/MainMenu';
 import { GaragePanel } from '@/game/ui/GaragePanel';
@@ -36,6 +38,8 @@ export default function HomePage() {
             <>
               <GameplayHUD />
               <DriftScore />
+              <ZoneBanner />
+              <SpeedLines />
             </>
           ) : (
             <div role="status" className="ed-loading">
