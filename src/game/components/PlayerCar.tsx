@@ -29,7 +29,6 @@ import {
   combatVFXState,
   spawnCollisionSparks,
   spawnExplosion,
-  spawnShockwaveRing,
   spawnSkidMark,
   spawnTireSmoke,
   triggerHighSpeedCrashSlowMo,
@@ -511,7 +510,7 @@ export function PlayerCar({
             : remoteActive && Math.abs(remote.throttle) > 0.01
               ? remote.throttle
               : (keys[kb.accelerate] || keys['ArrowUp'] ? 1 : 0) -
-                (keys[kb.brake] || keys['ArrowDown'] ? 1 : 0);
+              (keys[kb.brake] || keys['ArrowDown'] ? 1 : 0);
 
     const rawSteer =
       controlsLocked || isDead
@@ -523,7 +522,7 @@ export function PlayerCar({
             : remoteActive && Math.abs(remote.steer) > 0.01
               ? remote.steer
               : (keys[kb.steerLeft] || keys['ArrowLeft'] ? 1 : 0) -
-                (keys[kb.steerRight] || keys['ArrowRight'] ? 1 : 0);
+              (keys[kb.steerRight] || keys['ArrowRight'] ? 1 : 0);
 
     steerAngleRef.current = smoothSteering(
       steerAngleRef.current, rawSteer, simStateRef.current.forwardSpeed, FIXED_DT
@@ -907,14 +906,9 @@ export function PlayerCar({
       liveTelemetry.lastStuntAt = nowMs;
       stuntBannerClearRef.current = 2.9;
       sim.nitroAmount = Math.min(stats.nitroCapacity, sim.nitroAmount + 28);
-      spawnCollisionSparks(pos.x, pos.y + 1.0, pos.z, 26);
-      spawnShockwaveRing(
-        pos.x,
-        pos.y,
-        pos.z,
-        kind === 'ring' || kind === 'flip' ? '#22d3ee' : '#fbbf24',
-        kind === 'ring' ? 8.5 : 6.2
-      );
+      if (kind !== 'drift' && title !== 'NEAR MISS') {
+        spawnCollisionSparks(pos.x, pos.y + 1.0, pos.z, 18);
+      }
       store.addCredits(comboBonus, Math.round(comboBonus * 0.25));
       store.pushKillFeed(`Stunt: ${title} (+$${comboBonus})`, 'cyan');
       audioEngine.playStunt(kind);
@@ -1010,12 +1004,12 @@ export function PlayerCar({
     // Auto-Locking Missile Target Scanner (ONLY when weapons are deployed)
     const bestLock = weaponsActive
       ? findBestMissileTarget(
-          pos.x,
-          pos.y + 1.2,
-          pos.z,
-          heading,
-          targetCandidatesRef.current
-        )
+        pos.x,
+        pos.y + 1.2,
+        pos.z,
+        heading,
+        targetCandidatesRef.current
+      )
       : { targetId: null, targetName: '', distance: 0, healthPct: 1, score: -Infinity };
 
     if (bestLock.targetId && weaponsActive) {
@@ -1321,8 +1315,8 @@ export function PlayerCar({
       rotation={[0, spawnHeading, 0]}
       colliders={false}
       canSleep={false}
-      linearDamping={0.14}
-      angularDamping={1.7}
+      linearDamping={0.02}
+      angularDamping={1.55}
       onCollisionEnter={(payload) => {
         const otherName = payload.other.rigidBodyObject?.name ?? '';
         if (
@@ -1360,7 +1354,7 @@ export function PlayerCar({
           def.dimensions.height * 0.34,
           def.dimensions.length * 0.46,
         ]}
-        position={[0, def.dimensions.wheelRadius * 0.85 + def.dimensions.height * 0.34, 0]}
+        position={[0, def.dimensions.wheelRadius * 1.02 + def.dimensions.height * 0.34, 0]}
         friction={0.08}
         restitution={0.08}
       />

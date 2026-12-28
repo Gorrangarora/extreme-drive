@@ -250,6 +250,54 @@ export function getBrickFacadeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function getApartmentFacadeTexture(nightMode: boolean): THREE.CanvasTexture {
+  const key = `apt-facade-${nightMode ? 'n' : 'd'}`;
+  if (cache.has(key)) return cache.get(key)!;
+  const [canvas, ctx] = createCanvas(512);
+
+  // Warm sandstone/plaster architectural apartment bays inspired by city reference
+  ctx.fillStyle = nightMode ? '#262933' : '#eae4d7';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const cols = 6;
+  const rows = 8;
+  const cw = 512 / cols;
+  const rh = 512 / rows;
+
+  for (let r = 0; r < rows; r++) {
+    // Horizontal slab molding
+    ctx.fillStyle = nightMode ? '#1c1f27' : '#cbd5e1';
+    ctx.fillRect(0, r * rh, 512, 6);
+    for (let c = 0; c < cols; c++) {
+      const wx = c * cw + 12;
+      const wy = r * rh + 12;
+      const ww = cw - 24;
+      const wh = rh - 22;
+      // Window recess frame
+      ctx.fillStyle = nightMode ? '#111827' : '#64748b';
+      ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+      const lit = (r * 7 + c * 11) % 5 !== 0;
+      if (nightMode) {
+        ctx.fillStyle = lit ? '#fde68a' : '#0f172a';
+      } else {
+        ctx.fillStyle = '#334155';
+      }
+      ctx.fillRect(wx, wy, ww, wh);
+      // Center window mullion
+      ctx.fillStyle = nightMode ? '#1f2937' : '#e2e8f0';
+      ctx.fillRect(wx + ww * 0.5 - 1.5, wy, 3, wh);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cache.set(key, tex);
+  return tex;
+}
+
 export function getWaterNormalTexture(): THREE.CanvasTexture {
   const key = 'water-normal';
   if (cache.has(key)) return cache.get(key)!;

@@ -1300,15 +1300,15 @@ export function getSurfaceGripMultiplier(surface: SurfaceType, offroadGripStat: 
     case 'concrete':
       return 1.0;
     case 'wood':
-      return 0.9;
+      return 0.92;
     case 'dirt':
-      return clamp(0.76 * offroadGripStat, 0.58, 1.05);
+      return clamp(0.84 * offroadGripStat, 0.68, 1.08);
     case 'grass':
-      return clamp(0.72 * offroadGripStat, 0.52, 1.0);
+      return clamp(0.8 * offroadGripStat, 0.62, 1.04);
     case 'sand':
-      return clamp(0.64 * offroadGripStat, 0.48, 0.96);
+      return clamp(0.72 * offroadGripStat, 0.56, 1.0);
     case 'ice':
-      return clamp(0.54 * (0.7 + offroadGripStat * 0.3), 0.45, 0.78);
+      return clamp(0.64 * (0.72 + offroadGripStat * 0.28), 0.54, 0.84);
   }
 }
 

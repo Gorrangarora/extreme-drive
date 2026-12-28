@@ -217,14 +217,14 @@ export function solveVehicleDynamics(params: {
         forwardAccel = braking * 1.2 * input.throttle;
       } else {
         const speedRatio = clamp(forwardSpeed / effectiveMaxSpeed, 0, 1.1);
-        const torqueCurve = Math.max(0.08, 1 - Math.pow(speedRatio, 1.85));
+        const torqueCurve = Math.max(0.32, 1 - Math.pow(speedRatio, 2.3));
         forwardAccel =
           input.throttle *
           stats.acceleration *
           torqueCurve *
           gearTorqueBonus *
           nitroMult *
-          Math.min(1.06, gripMult + 0.14);
+          Math.min(1.06, gripMult + 0.25);
       }
     } else if (input.throttle < -0.05) {
       if (forwardSpeed > 1.2) {
@@ -387,16 +387,16 @@ export function stepRapierVehicleBody(params: {
 
   const wheelRadius = def.dimensions.wheelRadius;
   const restLength = stats.suspensionRest;
-  const attachY = wheelRadius + restLength * 0.45;
-  const maxRayLen = restLength + wheelRadius + 0.08;
+  const attachY = wheelRadius + restLength * 0.32;
+  const maxRayLen = restLength + wheelRadius + 0.1;
 
   const cornerMass = actualMass * 0.25;
   const targetSag = restLength * 0.5;
   const stiffnessScale = clamp(stats.suspensionStiffness / 42, 0.78, 1.32);
   const stiffness = ((cornerMass * gravity) / targetSag) * stiffnessScale;
-  const bumpDamping = 0.66 * 2 * Math.sqrt(stiffness * cornerMass);
-  const reboundDamping = 0.96 * 2 * Math.sqrt(stiffness * cornerMass);
-  const arbStiffness = stiffness * 0.38;
+  const bumpDamping = 0.78 * 2 * Math.sqrt(stiffness * cornerMass);
+  const reboundDamping = 1.18 * 2 * Math.sqrt(stiffness * cornerMass);
+  const arbStiffness = stiffness * 0.42;
 
   const ownCollider = body.numColliders() > 0 ? body.collider(0) : undefined;
   const tw = def.dimensions.trackWidth;
@@ -441,10 +441,27 @@ export function stepRapierVehicleBody(params: {
     let hitDist: number | null = hit ? Math.max(0.01, hit.timeOfImpact) : null;
 
     if (useTerrainFallback) {
+      const wTerrY = getTerrainHeight(_wheelPos.x, _wheelPos.z);
       const surf = getDriveableSurfaceHeight(_wheelPos.x, _wheelPos.z);
-      const distToGround = _wheelPos.y - surf.height;
+      const bridgeOnWheel = isBridgeDeckActive(pos.y, wTerrY, surf);
+      const roadLift =
+        !bridgeOnWheel &&
+        surf.road &&
+        !surf.road.segment.elevated &&
+        surf.road.distance <= surf.road.width * 0.54
+          ? 0.075
+          : 0.015;
+      const smoothFloor = (bridgeOnWheel ? surf.height : wTerrY) + roadLift;
+      const distToGround = _wheelPos.y - smoothFloor;
+
       if (distToGround < 0 && distToGround > -2.2) {
         hitDist = 0.01;
+      } else if (!bridgeOnWheel && distToGround >= 0 && distToGround <= maxRayLen) {
+        // Prefer smooth analytical height unless a solid prop/ramp collider sits meaningfully higher
+        hitDist =
+          hitDist !== null && hitDist < distToGround - 0.14
+            ? hitDist
+            : Math.max(0.01, distToGround);
       } else if (hitDist === null && distToGround >= 0 && distToGround <= maxRayLen) {
         hitDist = Math.max(0.01, distToGround);
       }
@@ -494,7 +511,7 @@ export function stepRapierVehicleBody(params: {
     cornerForces[3] = Math.max(0, cornerForces[3] - arbR);
   }
 
-  const maxCornerForce = cornerMass * gravity * 3.5;
+  const maxCornerForce = cornerMass * gravity * 2.9;
   for (let i = 0; i < 4; i++) {
     if (!cornerGrounded[i]) continue;
     const impulseMag = Math.min(cornerForces[i], maxCornerForce) * dt;
@@ -509,17 +526,28 @@ export function stepRapierVehicleBody(params: {
     ? getDriveableSurfaceHeight(pos.x, pos.z)
     : { height: floorY ?? 0, surface: 'asphalt' as const, road: null };
 
+  const getVisualFloorY = (
+    sampleY: number,
+    terrY: number,
+    surf: ReturnType<typeof getDriveableSurfaceHeight>
+  ) => {
+    if (isBridgeDeckActive(sampleY, terrY, surf)) return surf.height;
+    const roadLift =
+      surf.road && !surf.road.segment.elevated && surf.road.distance <= surf.road.width * 0.54
+        ? 0.075
+        : 0.015;
+    return terrY + roadLift;
+  };
+
   let minSafeFloorY: number | undefined = floorY;
   if (useTerrainFallback) {
     const terrainY = getTerrainHeight(pos.x, pos.z);
-    minSafeFloorY = isBridgeDeckActive(pos.y, terrainY, surfaceInfo)
-      ? surfaceInfo.height
-      : terrainY;
+    minSafeFloorY = getVisualFloorY(pos.y, terrainY, surfaceInfo);
   }
 
-  let curLinX = lin.x;
+  const curLinX = lin.x;
   let curLinY = lin.y;
-  let curLinZ = lin.z;
+  const curLinZ = lin.z;
 
   let maxPenetration = minSafeFloorY !== undefined ? minSafeFloorY - pos.y : 0;
   const wheelFootprints: Array<[number, number]> = [
@@ -534,19 +562,17 @@ export function stepRapierVehicleBody(params: {
     if (useTerrainFallback) {
       const cTerrainY = getTerrainHeight(_wheelPos.x, _wheelPos.z);
       const cSurf = getDriveableSurfaceHeight(_wheelPos.x, _wheelPos.z);
-      cornerFloorY = isBridgeDeckActive(pos.y, cTerrainY, cSurf) ? cSurf.height : cTerrainY;
+      cornerFloorY = getVisualFloorY(pos.y, cTerrainY, cSurf);
     }
     if (cornerFloorY !== undefined) {
       maxPenetration = Math.max(maxPenetration, cornerFloorY - _wheelPos.y);
     }
   }
 
-  if (maxPenetration > 0.005) {
-    body.setTranslation({ x: pos.x, y: pos.y + maxPenetration + 0.015, z: pos.z }, true);
+  if (maxPenetration > 0.008) {
+    body.setTranslation({ x: pos.x, y: pos.y + maxPenetration + 0.004, z: pos.z }, true);
     if (curLinY < 0) {
-      curLinY = 0.12;
-      curLinX *= 0.94;
-      curLinZ *= 0.94;
+      curLinY = 0;
       body.setLinvel({ x: curLinX, y: curLinY, z: curLinZ }, true);
     }
   }
@@ -670,9 +696,16 @@ export function enforceVehiclePostStepGroundGuard(params: {
   if (useTerrainFallback) {
     const terrainY = getTerrainHeight(pos.x, pos.z);
     const surfaceInfo = getDriveableSurfaceHeight(pos.x, pos.z);
+    const roadLift =
+      !isBridgeDeckActive(pos.y, terrainY, surfaceInfo) &&
+      surfaceInfo.road &&
+      !surfaceInfo.road.segment.elevated &&
+      surfaceInfo.road.distance <= surfaceInfo.road.width * 0.54
+        ? 0.075
+        : 0.015;
     minSafeFloorY = isBridgeDeckActive(pos.y, terrainY, surfaceInfo)
       ? surfaceInfo.height
-      : terrainY;
+      : terrainY + roadLift;
   }
 
   // Enforce non-penetration across center AND all 4 tire contact points post-step!
@@ -690,17 +723,25 @@ export function enforceVehiclePostStepGroundGuard(params: {
     if (useTerrainFallback) {
       const cTerrain = getTerrainHeight(_wheelPos.x, _wheelPos.z);
       const cSurf = getDriveableSurfaceHeight(_wheelPos.x, _wheelPos.z);
-      cornerFloorY = isBridgeDeckActive(pos.y, cTerrain, cSurf) ? cSurf.height : cTerrain;
+      const bridgeOnWheel = isBridgeDeckActive(pos.y, cTerrain, cSurf);
+      const roadLift =
+        !bridgeOnWheel &&
+        cSurf.road &&
+        !cSurf.road.segment.elevated &&
+        cSurf.road.distance <= cSurf.road.width * 0.54
+          ? 0.075
+          : 0.015;
+      cornerFloorY = bridgeOnWheel ? cSurf.height : cTerrain + roadLift;
     }
     if (cornerFloorY !== undefined) {
       maxDeficit = Math.max(maxDeficit, cornerFloorY - _wheelPos.y);
     }
   }
 
-  if (maxDeficit > 0.005) {
-    body.setTranslation({ x: pos.x, y: pos.y + maxDeficit + 0.02, z: pos.z }, true);
+  if (maxDeficit > 0.008) {
+    body.setTranslation({ x: pos.x, y: pos.y + maxDeficit + 0.004, z: pos.z }, true);
     if (lin.y < 0) {
-      body.setLinvel({ x: lin.x * 0.94, y: 0.04, z: lin.z * 0.94 }, true);
+      body.setLinvel({ x: lin.x, y: 0, z: lin.z }, true);
     }
     // Damp pitch/roll angular velocity so wall/building impact never drives front tires under earth
     if (Math.abs(ang.x) > 0.35 || Math.abs(ang.z) > 0.35) {

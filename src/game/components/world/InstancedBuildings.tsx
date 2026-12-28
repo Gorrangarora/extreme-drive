@@ -4,7 +4,6 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { CHUNK_SIZE, WORLD_HALF_SIZE } from '../../world/worldMap';
-import { liveTelemetry } from '../../engine/telemetry';
 
 export interface Building {
   x: number;
@@ -13,17 +12,20 @@ export interface Building {
   h: number;
   d: number;
   style: number;
+  roofKind?: 'gable' | 'garden' | 'stepped' | 'spire';
+  roofColor?: string;
   hasSpire: boolean;
   podiumTint: string;
   towerTint: string;
 }
+
 interface Box {
   p: [number, number, number];
   s: [number, number, number];
+  rotY?: number;
   color: string;
 }
 
-// Single-step parallax: darker texels (mortar, windows) read as recessed
 function parallax(shader: { fragmentShader: string }) {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <map_fragment>',
@@ -46,8 +48,9 @@ function parallax(shader: { fragmentShader: string }) {
 function Batch({
   items,
   shadow = false,
+  geom = 'box',
   ...mat
-}: { items: Box[]; shadow?: boolean } & Record<string, unknown>) {
+}: { items: Box[]; shadow?: boolean; geom?: 'box' | 'roof' } & Record<string, unknown>) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -56,6 +59,7 @@ function Batch({
     const c = new THREE.Color();
     items.forEach((b, i) => {
       o.position.set(...b.p);
+      o.rotation.set(0, b.rotY ?? 0, 0);
       o.scale.set(...b.s);
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
@@ -69,13 +73,13 @@ function Batch({
   if (!items.length) return null;
   return (
     <instancedMesh
-      key={items.length}
+      key={`${items.length}-${geom}`}
       ref={ref}
       args={[undefined, undefined, items.length]}
       castShadow={shadow}
       receiveShadow
     >
-      <boxGeometry />
+      {geom === 'roof' ? <coneGeometry args={[1, 1, 4]} /> : <boxGeometry />}
       <meshStandardMaterial {...mat} />
     </instancedMesh>
   );
@@ -87,6 +91,7 @@ export function InstancedBuildings({
   brick,
   win0,
   win1,
+  apartment,
   sidewalk,
   playerChunkX = 9,
   playerChunkZ = 9,
@@ -96,50 +101,145 @@ export function InstancedBuildings({
   brick: THREE.Texture;
   win0: THREE.Texture;
   win1: THREE.Texture;
+  apartment?: THREE.Texture;
   sidewalk: THREE.Texture;
   playerChunkX?: number;
   playerChunkZ?: number;
 }) {
-  const box = (b: Building, x: number, y: number, z: number, s: Box['s'], color: string): Box => ({
+  const box = (
+    b: Building,
+    x: number,
+    y: number,
+    z: number,
+    s: Box['s'],
+    color: string,
+    rotY = 0
+  ): Box => ({
     p: [b.x + x, 2 + y, b.z + z],
     s,
+    rotY,
     color,
   });
 
-  // Pads & planters fit strictly within lot perimeter so no sidewalk/hedge ever touches a road edge
-  const pads = useMemo(
-    () => buildings.map((b) => box(b, 0, 0.07, 0, [b.w + 4.4, 0.14, b.d + 4.4], '#e2e8f0')),
-    [buildings]
-  );
-  const hedges = useMemo(
-    () => buildings.map((b) => box(b, 0, 0.34, b.d * 0.5 + 1.5, [b.w * 0.72, 0.45, 0.85], '#22c55e')),
-    [buildings]
-  );
-  const podiums = useMemo(
-    () => buildings.map((b) => box(b, 0, 3.8, 0, [b.w + 1.8, 7.2, b.d + 1.8], b.podiumTint)),
-    [buildings]
-  );
-  const towers = useMemo(
-    () => buildings.map((b) => box(b, 0, b.h * 0.5 + 3.5, 0, [b.w, b.h - 7, b.d], b.towerTint)),
-    [buildings]
-  );
-  const roofs = useMemo(
-    () => buildings.map((b) => box(b, 0, b.h + 2.2, 0, [b.w * 0.62, 5.2, b.d * 0.62], '#64748b')),
-    [buildings]
-  );
-  const hvac = useMemo(
-    () => buildings.map((b) => box(b, b.w * 0.18, b.h + 5.2, 0, [2.8, 1.4, 2.8], '#94a3b8')),
-    [buildings]
-  );
-  const spires = useMemo(
-    () =>
-      buildings
-        .filter((b) => b.hasSpire)
-        .map((b) => box(b, 0, b.h + 11, 0, [0.5, 14, 0.5], '#cbd5e1')),
-    [buildings]
-  );
+  const aptTex = apartment ?? win1;
 
-  // Distance-culled physics colliders around active player chunk (cuts static broadphase overhead ~80%)
+  const {
+    pads,
+    hedges,
+    podiumsBrick,
+    podiumsGlass,
+    towersGlass0,
+    towersGlass1,
+    towersBrick,
+    towersApt,
+    setbacks,
+    balconies,
+    roofTerraces,
+    roofGardens,
+    roofGables,
+    hvac,
+    spires,
+  } = useMemo(() => {
+    const padsArr: Box[] = [];
+    const hedgesArr: Box[] = [];
+    const podBrick: Box[] = [];
+    const podGlass: Box[] = [];
+    const t0: Box[] = [];
+    const t1: Box[] = [];
+    const tBrick: Box[] = [];
+    const tApt: Box[] = [];
+    const setb: Box[] = [];
+    const balc: Box[] = [];
+    const rTerr: Box[] = [];
+    const rGard: Box[] = [];
+    const rGab: Box[] = [];
+    const hvacArr: Box[] = [];
+    const spirArr: Box[] = [];
+
+    buildings.forEach((b, idx) => {
+      padsArr.push(box(b, 0, 0.07, 0, [b.w + 4.4, 0.14, b.d + 4.4], '#e2e8f0'));
+      hedgesArr.push(box(b, 0, 0.34, b.d * 0.5 + 1.5, [b.w * 0.72, 0.45, 0.85], '#3f6212'));
+
+      if (b.style === 2 || b.style === 3) {
+        podBrick.push(box(b, 0, 3.3, 0, [b.w + 1.6, 6.6, b.d + 1.6], b.podiumTint));
+      } else {
+        podGlass.push(box(b, 0, 3.8, 0, [b.w + 1.8, 7.2, b.d + 1.8], b.podiumTint));
+      }
+
+      const mainBox = box(b, 0, b.h * 0.5 + 3.4, 0, [b.w, b.h - 6.8, b.d], b.towerTint);
+      if (b.style === 0) t0.push(mainBox);
+      else if (b.style === 1) t1.push(mainBox);
+      else if (b.style === 2) tBrick.push(mainBox);
+      else tApt.push(mainBox);
+
+      // Architectural variety: apartment balcony ribs, skyscraper setbacks, gable roofs & green terraces
+      if (b.style === 3) {
+        for (let lv = 10; lv < b.h - 4; lv += 7.5) {
+          balc.push(box(b, 0, lv, b.d * 0.5 + 0.55, [b.w * 0.78, 0.42, 1.1], '#f1f5f9'));
+          balc.push(box(b, 0, lv, -b.d * 0.5 - 0.55, [b.w * 0.78, 0.42, 1.1], '#f1f5f9'));
+        }
+      }
+
+      if ((b.style === 0 || b.style === 1) && b.h > 44) {
+        setb.push(
+          box(b, 0, b.h + 1.8, 0, [b.w * 0.72, 6.4, b.d * 0.72], b.towerTint)
+        );
+      }
+
+      const topBase = b.style <= 1 && b.h > 44 ? b.h + 5.0 : b.h;
+      if (b.roofKind === 'gable') {
+        rGab.push(
+          box(
+            b,
+            0,
+            topBase + 2.8,
+            0,
+            [b.w * 0.74, 5.6, b.d * 0.74],
+            b.roofColor ?? '#991b1b',
+            Math.PI * 0.25
+          )
+        );
+      } else if (b.roofKind === 'garden') {
+        rTerr.push(box(b, 0, topBase + 0.45, 0, [b.w * 0.94, 0.9, b.d * 0.94], '#64748b'));
+        rGard.push(box(b, 0, topBase + 1.05, 0, [b.w * 0.78, 0.45, b.d * 0.78], '#4d7c0f'));
+      } else {
+        rTerr.push(box(b, 0, topBase + 1.9, 0, [b.w * 0.56, 3.8, b.d * 0.56], '#64748b'));
+        hvacArr.push(
+          box(
+            b,
+            (idx % 2 === 0 ? 1 : -1) * b.w * 0.16,
+            topBase + 4.4,
+            0,
+            [2.8, 1.4, 2.8],
+            '#94a3b8'
+          )
+        );
+      }
+
+      if (b.hasSpire) {
+        spirArr.push(box(b, 0, topBase + 10.5, 0, [0.48, 13.5, 0.48], '#cbd5e1'));
+      }
+    });
+
+    return {
+      pads: padsArr,
+      hedges: hedgesArr,
+      podiumsBrick: podBrick,
+      podiumsGlass: podGlass,
+      towersGlass0: t0,
+      towersGlass1: t1,
+      towersBrick: tBrick,
+      towersApt: tApt,
+      setbacks: setb,
+      balconies: balc,
+      roofTerraces: rTerr,
+      roofGardens: rGard,
+      roofGables: rGab,
+      hvac: hvacArr,
+      spires: spirArr,
+    };
+  }, [buildings]);
+
   const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
   const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
   const activeColliders = useMemo(
@@ -150,11 +250,9 @@ export function InstancedBuildings({
     [buildings, chunkCenterX, chunkCenterZ]
   );
 
-  const brickIdx = (want: boolean) => (_: Box, i: number) => (buildings[i].style === 2) === want;
   const glow = (map: THREE.Texture, k: number) =>
     isNight ? { emissiveMap: map, emissive: '#fde68a', emissiveIntensity: k } : {};
   const t = isNight ? 'n' : 'd';
-  void liveTelemetry;
 
   return (
     <>
@@ -171,7 +269,7 @@ export function InstancedBuildings({
       <Batch items={hedges} shadow={false} roughness={0.9} />
       <Batch
         key={`pb${t}`}
-        items={podiums.filter(brickIdx(true))}
+        items={podiumsBrick}
         map={brick}
         onBeforeCompile={parallax}
         {...glow(win1, 0.45)}
@@ -179,32 +277,61 @@ export function InstancedBuildings({
       />
       <Batch
         key={`pg${t}`}
-        items={podiums.filter(brickIdx(false))}
+        items={podiumsGlass}
         map={win1}
         {...glow(win1, 0.45)}
         roughness={0.3}
         metalness={0.3}
       />
       <Batch
-        items={towers.filter(brickIdx(true))}
+        key={`tb${t}`}
+        items={towersBrick}
         shadow
         map={brick}
         onBeforeCompile={parallax}
-        roughness={0.8}
+        roughness={0.82}
       />
-      {[0, 1].map((s) => (
-        <Batch
-          key={`t${s}${t}`}
-          shadow
-          items={towers.filter((_, i) => buildings[i].style === s)}
-          map={s ? win1 : win0}
-          {...glow(s ? win1 : win0, 0.65)}
-          roughness={0.16}
-          metalness={0.55}
-          envMapIntensity={1.3}
-        />
-      ))}
-      <Batch items={roofs} shadow={false} roughness={0.68} metalness={0.35} />
+      <Batch
+        key={`ta${t}`}
+        items={towersApt}
+        shadow
+        map={aptTex}
+        {...glow(aptTex, 0.55)}
+        roughness={0.68}
+      />
+      <Batch
+        key={`t0${t}`}
+        shadow
+        items={towersGlass0}
+        map={win0}
+        {...glow(win0, 0.65)}
+        roughness={0.16}
+        metalness={0.55}
+        envMapIntensity={1.3}
+      />
+      <Batch
+        key={`t1${t}`}
+        shadow
+        items={towersGlass1}
+        map={win1}
+        {...glow(win1, 0.65)}
+        roughness={0.2}
+        metalness={0.45}
+        envMapIntensity={1.2}
+      />
+      <Batch
+        key={`sb${t}`}
+        items={setbacks}
+        shadow
+        map={win0}
+        {...glow(win0, 0.6)}
+        roughness={0.18}
+        metalness={0.52}
+      />
+      <Batch items={balconies} shadow={false} roughness={0.72} />
+      <Batch items={roofTerraces} shadow={false} roughness={0.68} metalness={0.3} />
+      <Batch items={roofGardens} shadow={false} roughness={0.9} />
+      <Batch items={roofGables} geom="roof" shadow={false} roughness={0.78} />
       <Batch items={hvac} shadow={false} roughness={0.55} metalness={0.45} />
       <Batch items={spires} shadow={false} roughness={0.3} metalness={0.85} />
     </>

@@ -856,17 +856,6 @@ export function GameplayHUD() {
           </button>
         )}
 
-        {hudData.activeStuntLabel && (
-          <div className="rounded-xl border border-amber-400/60 bg-slate-950/90 px-4 py-1.5 text-center shadow-[0_0_28px_rgba(245,158,11,0.45)]">
-            <div className="text-sm font-black italic tracking-widest text-amber-300">
-              {hudData.activeStuntLabel} {hudData.stuntCombo > 1 ? `x${hudData.stuntCombo}` : ''}
-            </div>
-            {hudData.stuntSubLabel && (
-              <div className="text-[11px] font-bold text-emerald-300">{hudData.stuntSubLabel}</div>
-            )}
-          </div>
-        )}
-
         {((mode === 'racing' && raceStatus === 'countdown') ||
           (mode === 'combat' && combatStatus === 'countdown')) && (
           <div className="rounded-2xl border border-amber-400/60 bg-slate-950/90 px-8 py-4 text-center shadow-2xl">

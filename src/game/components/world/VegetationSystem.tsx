@@ -64,6 +64,7 @@ interface RockItem {
   sy: number;
   sz: number;
   rot: number;
+  variant: 0 | 1 | 2;
   tint: string;
 }
 
@@ -92,8 +93,10 @@ interface ChunkVegBucket {
   cz: number;
   trees: TreeItem[];
   conifers: TreeItem[];
+  wideConifers: TreeItem[];
   snowCaps: TreeItem[];
   broadleafs: TreeItem[];
+  birches: TreeItem[];
   palms: PalmItem[];
   cacti: CactusItem[];
   rocks: RockItem[];
@@ -449,6 +452,160 @@ function createBroadleafTexture(): THREE.CanvasTexture | null {
  * Multi-tier feathered conifer pine canopy matching Skyrim-style towering spruce/pine trees.
  * Uses outward drooping branch whorls + crossed crown spire cards in one merged InstancedMesh.
  */
+function buildRealisticWidePineGeometry(): THREE.BufferGeometry {
+  const cards: THREE.BufferGeometry[] = [];
+  const tiers = [2.4, 4.1, 5.8, 7.6, 9.4, 11.1];
+  for (let ti = 0; ti < tiers.length; ti++) {
+    const yTier = tiers[ti];
+    const hNorm = clamp((yTier - 2.0) / 9.8, 0, 1);
+    const boughLen = THREE.MathUtils.lerp(4.1, 1.35, Math.pow(hNorm, 0.72));
+    const boughW = THREE.MathUtils.lerp(3.45, 1.35, hNorm);
+    const blades = 5;
+    for (let k = 0; k < blades; k++) {
+      const yaw = ti * 0.91 + (k / blades) * Math.PI * 2;
+      const g = new THREE.PlaneGeometry(boughW, boughLen, 1, 2);
+      const pos = g.attributes.position;
+      for (let vi = 0; vi < pos.count; vi++) {
+        const px = pos.getX(vi);
+        const py = pos.getY(vi) + boughLen * 0.5;
+        const frac = py / Math.max(0.01, boughLen);
+        pos.setX(vi, px);
+        pos.setY(vi, -frac * frac * 0.95 - frac * 0.28);
+        pos.setZ(vi, py * 0.94);
+      }
+      g.rotateZ(((k % 3) - 1) * 0.18);
+      g.rotateY(yaw);
+      g.translate(0, yTier, 0);
+      g.computeVertexNormals();
+      cards.push(g);
+    }
+  }
+  const tip = new THREE.PlaneGeometry(2.1, 3.3, 1, 1);
+  tip.translate(0, 11.3, 0);
+  tip.computeVertexNormals();
+  cards.push(tip);
+  const merged = mergeGeometries(cards, false);
+  cards.forEach((c) => c.dispose());
+  return merged ?? new THREE.ConeGeometry(2.5, 7, 6);
+}
+
+function createStoneCrackTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#c8c8cc';
+  ctx.fillRect(0, 0, 128, 128);
+  const prng = (n: number) => {
+    const v = Math.sin(n * 91.7 + 43.1) * 43758.54;
+    return v - Math.floor(v);
+  };
+  for (let i = 0; i < 650; i++) {
+    const x = prng(i * 3) * 128;
+    const y = prng(i * 5) * 128;
+    const v = 135 + Math.floor(prng(i * 7) * 90);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(x, y, 2 + prng(i * 11) * 4, 2 + prng(i * 13) * 3);
+  }
+  ctx.strokeStyle = 'rgba(40,44,48,0.45)';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 24; i++) {
+    const x = prng(i * 17) * 128;
+    const y = prng(i * 19) * 128;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (prng(i * 23) - 0.5) * 36, y + (prng(i * 29) - 0.5) * 28);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Generates 3 distinct sculpted craggy stone & mossy cluster formations matching reference boulders.
+ */
+function buildMossyRockVariant(variant: 0 | 1 | 2): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const makeCrag = (radius: number, sx: number, sy: number, sz: number, ox: number, oy: number, oz: number, seed: number) => {
+    const g = new THREE.DodecahedronGeometry(radius, 2);
+    const nonIdx = g.toNonIndexed();
+    g.dispose();
+    const pos = nonIdx.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const len = Math.hypot(vx, vy, vz) || 1;
+      const nx = vx / len;
+      const ny = vy / len;
+      const nz = vz / len;
+      const n1 = Math.sin(nx * 4.7 + nz * 3.9 + seed) * Math.cos(ny * 5.3 + seed * 1.7);
+      const n2 = Math.abs(Math.sin(nx * 9.2 - ny * 7.4 + seed * 2.3));
+      const strata = Math.sin(ny * 8.5 + nx * 2.2) * 0.08;
+      const rScale = 1 + n1 * 0.24 - n2 * 0.14 + strata;
+      pos.setXYZ(
+        i,
+        ox + vx * rScale * sx,
+        oy + Math.max(-radius * sy * 0.45, vy * rScale * sy),
+        oz + vz * rScale * sz
+      );
+    }
+    nonIdx.computeVertexNormals();
+    return nonIdx;
+  };
+
+  if (variant === 0) {
+    // Broad jagged mossy boulder with flanking base rocks
+    parts.push(makeCrag(1.0, 1.25, 0.88, 1.08, 0, 0.1, 0, 1.2));
+    parts.push(makeCrag(0.48, 1.05, 0.85, 0.9, -0.78, -0.18, 0.56, 3.7));
+    parts.push(makeCrag(0.42, 0.95, 0.82, 1.02, 0.72, -0.22, 0.58, 5.1));
+  } else if (variant === 1) {
+    // Stacked granite cliff ledges
+    parts.push(makeCrag(0.92, 1.38, 0.52, 1.15, 0, -0.12, 0, 7.4));
+    parts.push(makeCrag(0.84, 1.24, 0.48, 0.95, -0.14, 0.46, 0.08, 9.8));
+    parts.push(makeCrag(0.68, 1.32, 0.42, 0.84, 0.08, 0.92, -0.06, 12.1));
+  } else {
+    // Dark craggy monolithic outcrop
+    parts.push(makeCrag(1.05, 1.12, 1.08, 0.96, 0, 0.2, 0, 15.6));
+    parts.push(makeCrag(0.56, 1.2, 0.7, 0.92, 0.65, -0.15, -0.45, 19.3));
+  }
+
+  const merged = mergeGeometries(parts, false) ?? new THREE.DodecahedronGeometry(1, 1);
+  parts.forEach((p) => p.dispose());
+
+  // Bake natural granite crevices + lush mossy top cap shading into vertex colors
+  const posAttr = merged.attributes.position;
+  const normAttr = merged.attributes.normal;
+  const colors = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    const px = posAttr.getX(i);
+    const py = posAttr.getY(i);
+    const pz = posAttr.getZ(i);
+    const ny = normAttr.getY(i);
+    const patchNoise = Math.sin(px * 4.4 + pz * 3.8 + variant * 2.1) * 0.5 + 0.5;
+    const mossMask = clamp((ny - 0.34) * 2.6 + patchNoise * 0.38 - 0.16, 0, 1);
+    const crevice = clamp((py + 0.5) * 0.45 + 0.52, 0.34, 1.0);
+    // Stone base grey-charcoal (#4d5157) -> sunlit stone (#8b8f94)
+    const sr = 0.44 * crevice;
+    const sg = 0.46 * crevice;
+    const sb = 0.48 * crevice;
+    // Moss lush olive-emerald (#4d7c0f -> #84cc16)
+    const mr = 0.32 + patchNoise * 0.18;
+    const mg = 0.54 + patchNoise * 0.22;
+    const mb = 0.11 + patchNoise * 0.05;
+    colors[i * 3] = sr * (1 - mossMask) + mr * mossMask;
+    colors[i * 3 + 1] = sg * (1 - mossMask) + mg * mossMask;
+    colors[i * 3 + 2] = sb * (1 - mossMask) + mb * mossMask;
+  }
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return merged;
+}
+
 function buildRealisticPineCanopyGeometry(upperSnowOnly = false): THREE.BufferGeometry {
   const cards: THREE.BufferGeometry[] = [];
   const tiers = upperSnowOnly ? [8.1, 9.7, 11.2, 12.6] : [3.1, 4.7, 6.4, 8.1, 9.7, 11.2, 12.6];
@@ -540,8 +697,10 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
     cz,
     trees: [],
     conifers: [],
+    wideConifers: [],
     snowCaps: [],
     broadleafs: [],
+    birches: [],
     palms: [],
     cacti: [],
     rocks: [],
@@ -595,6 +754,7 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
     const rotY = (seedVal * 13.7) % (Math.PI * 2);
 
     if (biome === 'snow' || (biome === 'hill' && y > 45)) {
+      const isWide = seedVal > 0.65;
       const t: TreeItem = {
         x,
         y,
@@ -605,10 +765,13 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
         tint: '#c4d4ac',
       };
       bucket.trees.push(t);
-      bucket.conifers.push(t);
+      if (isWide) bucket.wideConifers.push(t);
+      else bucket.conifers.push(t);
       bucket.snowCaps.push(t);
     } else if (biome === 'forest' || biome === 'hill' || biome === 'river') {
-      const isBroad = seedVal > 0.76 && biome !== 'hill';
+      const isBroad = seedVal > 0.72 && biome !== 'hill';
+      const isBirch = seedVal > 0.86;
+      const isWide = seedVal > 0.42 && !isBroad;
       const t: TreeItem = {
         x,
         y,
@@ -616,13 +779,20 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
         scale,
         rotY,
         species: isBroad ? 'broadleaf' : 'conifer',
-        tint: CONIFER_FOLIAGE_TINTS[Math.floor(seedVal * CONIFER_FOLIAGE_TINTS.length) % CONIFER_FOLIAGE_TINTS.length],
+        tint: isBirch
+          ? '#d9a441'
+          : isBroad
+            ? BROADLEAF_TINTS[Math.floor(seedVal * BROADLEAF_TINTS.length) % BROADLEAF_TINTS.length]
+            : CONIFER_FOLIAGE_TINTS[Math.floor(seedVal * CONIFER_FOLIAGE_TINTS.length) % CONIFER_FOLIAGE_TINTS.length],
       };
       bucket.trees.push(t);
-      if (isBroad) bucket.broadleafs.push(t);
+      if (isBirch) bucket.birches.push(t);
+      else if (isBroad) bucket.broadleafs.push(t);
+      else if (isWide) bucket.wideConifers.push(t);
       else bucket.conifers.push(t);
     } else {
       const inCity = biome === 'city';
+      const isBirch = !inCity && seedVal > 0.78;
       const t: TreeItem = {
         x,
         y,
@@ -630,13 +800,15 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
         scale: scale * (inCity ? 0.86 : 1.0),
         rotY,
         species: inCity ? 'blossom' : seedVal > 0.44 ? 'broadleaf' : 'conifer',
-        tint:
-          seedVal > 0.44 || inCity
+        tint: isBirch
+          ? '#eab308'
+          : seedVal > 0.44 || inCity
             ? BROADLEAF_TINTS[Math.floor(seedVal * BROADLEAF_TINTS.length) % BROADLEAF_TINTS.length]
             : CONIFER_FOLIAGE_TINTS[Math.floor(seedVal * CONIFER_FOLIAGE_TINTS.length) % CONIFER_FOLIAGE_TINTS.length],
       };
       bucket.trees.push(t);
-      if (t.species === 'conifer') bucket.conifers.push(t);
+      if (isBirch) bucket.birches.push(t);
+      else if (t.species === 'conifer') bucket.conifers.push(t);
       else bucket.broadleafs.push(t);
     }
   };
@@ -704,26 +876,34 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
     }
   }
 
-  // 4. Boulders & Granite Outcrops
-  const rockPts = generatePoissonDisk2D(bounds, 36, {
+  // 4. Sculpted Multi-Variant Mossy Boulders & Granite Clusters
+  const rockPts = generatePoissonDisk2D(bounds, 34, {
     seed: chunkSeed ^ 0x77b2,
     k: 10,
-    maxSamples: 22,
+    maxSamples: 26,
     accept: (x, z) => !isAreaProtectedFromVeg(x, z, 11.5, false) && getTerrainHeight(x, z) > 1.2,
   });
-  for (const r of rockPts) {
+  for (let ri = 0; ri < rockPts.length; ri++) {
+    const r = rockPts[ri];
     const biome = getBiomeAt(r.x, r.z);
     const y = getTerrainHeight(r.x, r.z);
-    const s = 1.1 + r.seed * 2.8;
+    const s = 1.2 + r.seed * 2.9;
+    const variant = (ri % 3) as 0 | 1 | 2;
     bucket.rocks.push({
       x: r.x,
-      y: y + s * 0.28,
+      y: y + s * 0.16,
       z: r.z,
-      sx: s * (0.85 + r.seed * 0.45),
-      sy: s * (0.6 + r.seed * 0.42),
-      sz: s * (0.85 + (1 - r.seed) * 0.45),
+      sx: s * (0.9 + r.seed * 0.48),
+      sy: s * (0.72 + r.seed * 0.42),
+      sz: s * (0.9 + (1 - r.seed) * 0.48),
       rot: r.seed * Math.PI * 2,
-      tint: biome === 'desert' ? '#9a4f32' : biome === 'snow' ? '#94a3b8' : '#52525b',
+      variant,
+      tint:
+        biome === 'desert'
+          ? '#d98a5f'
+          : biome === 'snow'
+            ? '#cbd5e1'
+            : '#e8e8e4',
     });
   }
 
@@ -782,12 +962,15 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
 interface VegResources {
   trunkGeo: THREE.BufferGeometry;
   pineCanopyGeo: THREE.BufferGeometry;
+  widePineGeo: THREE.BufferGeometry;
   snowCapGeo: THREE.BufferGeometry;
   broadCrownGeo: THREE.BufferGeometry;
   palmTrunkGeo: THREE.BufferGeometry;
   palmCrownGeo: THREE.BufferGeometry;
   cactusGeo: THREE.BufferGeometry;
-  rockGeo: THREE.BufferGeometry;
+  rockGeo0: THREE.BufferGeometry;
+  rockGeo1: THREE.BufferGeometry;
+  rockGeo2: THREE.BufferGeometry;
   bushGeo: THREE.BufferGeometry;
   grassGeo: THREE.BufferGeometry;
 
@@ -795,6 +978,7 @@ interface VegResources {
   pineTex: THREE.CanvasTexture | null;
   snowPineTex: THREE.CanvasTexture | null;
   broadTex: THREE.CanvasTexture | null;
+  stoneTex: THREE.CanvasTexture | null;
 
   trunkMat: THREE.MeshStandardMaterial;
   coniferMat: THREE.MeshStandardMaterial;
@@ -810,16 +994,19 @@ interface VegResources {
 
 function useSharedVegetationResources(): VegResources {
   const res = useMemo<VegResources>(() => {
-    // Tall slender Nordic/Skyrim-style evergreen trunks & feathered multi-tier boughs (instanced for 100+ FPS)
-    const trunkGeo = new THREE.CylinderGeometry(0.08, 0.42, 13.0, 6);
-    trunkGeo.translate(0, 6.5, 0);
+    // Tall slender trunks embedded -0.65m below origin so trunks never float on steep snow ridges!
+    const trunkGeo = new THREE.CylinderGeometry(0.08, 0.44, 13.6, 6);
+    trunkGeo.translate(0, 6.15, 0);
     const pineCanopyGeo = buildRealisticPineCanopyGeometry(false);
+    const widePineGeo = buildRealisticWidePineGeometry();
     const snowCapGeo = buildRealisticPineCanopyGeometry(true);
     const broadCrownGeo = buildRealisticBroadleafGeometry();
     const palmTrunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 7.0, 5);
     const palmCrownGeo = buildPalmCrownGeometry();
     const cactusGeo = buildSaguaroGeometry();
-    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockGeo0 = buildMossyRockVariant(0);
+    const rockGeo1 = buildMossyRockVariant(1);
+    const rockGeo2 = buildMossyRockVariant(2);
     const bushGeo = new THREE.DodecahedronGeometry(0.95, 0);
     const grassGeo = buildCrossedGrassGeometry();
 
@@ -827,6 +1014,7 @@ function useSharedVegetationResources(): VegResources {
     const pineTex = createPineBoughTexture(false);
     const snowPineTex = createPineBoughTexture(true);
     const broadTex = createBroadleafTexture();
+    const stoneTex = createStoneCrackTexture();
 
     const trunkMat = new THREE.MeshStandardMaterial({
       color: '#5a4230',
@@ -857,7 +1045,13 @@ function useSharedVegetationResources(): VegResources {
     const palmTrunkMat = new THREE.MeshStandardMaterial({ color: '#8b6b45', roughness: 0.94 });
     const palmCrownMat = new THREE.MeshStandardMaterial({ color: '#2f8f46', roughness: 0.78 });
     const cactusMat = new THREE.MeshStandardMaterial({ color: '#3f7d3a', roughness: 0.86 });
-    const rockMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.94 });
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      map: stoneTex ?? undefined,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
     const bushMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 });
     const grassMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
@@ -911,18 +1105,22 @@ function useSharedVegetationResources(): VegResources {
     return {
       trunkGeo,
       pineCanopyGeo,
+      widePineGeo,
       snowCapGeo,
       broadCrownGeo,
       palmTrunkGeo,
       palmCrownGeo,
       cactusGeo,
-      rockGeo,
+      rockGeo0,
+      rockGeo1,
+      rockGeo2,
       bushGeo,
       grassGeo,
       barkTex,
       pineTex,
       snowPineTex,
       broadTex,
+      stoneTex,
       trunkMat,
       coniferMat,
       snowCapMat,
@@ -1009,6 +1207,8 @@ function VegetationChunk({
 
     const trunkMats: THREE.Matrix4[] = [];
     const pineCanopyMats: THREE.Matrix4[] = [];
+    const widePineMats: THREE.Matrix4[] = [];
+    const wideConiferCols: string[] = [];
     const coniferCols: string[] = [];
     const snowCapMats: THREE.Matrix4[] = [];
     const broadMats: THREE.Matrix4[] = [];
@@ -1031,6 +1231,14 @@ function VegetationChunk({
       pineCanopyMats.push(dummy.matrix.clone());
       coniferCols.push(c.tint);
     }
+    for (const wc of bucket.wideConifers) {
+      dummy.position.set(wc.x, wc.y, wc.z);
+      dummy.rotation.set(0, wc.rotY, 0);
+      dummy.scale.setScalar(wc.scale * 0.96);
+      dummy.updateMatrix();
+      widePineMats.push(dummy.matrix.clone());
+      wideConiferCols.push(wc.tint);
+    }
     for (const sc of bucket.snowCaps) {
       dummy.position.set(sc.x, sc.y + 0.06, sc.z);
       dummy.rotation.set(0, sc.rotY, 0);
@@ -1038,7 +1246,7 @@ function VegetationChunk({
       dummy.updateMatrix();
       snowCapMats.push(dummy.matrix.clone());
     }
-    for (const b of bucket.broadleafs) {
+    for (const b of bucket.broadleafs.concat(bucket.birches)) {
       dummy.position.set(b.x, b.y, b.z);
       dummy.rotation.set(0, b.rotY, 0);
       dummy.scale.set(b.scale * 1.08, b.scale * 0.95, b.scale * 1.08);
@@ -1072,15 +1280,28 @@ function VegetationChunk({
       cactusMats.push(dummy.matrix.clone());
     }
 
-    const rockMats: THREE.Matrix4[] = [];
-    const rockCols: string[] = [];
+    const rockMats0: THREE.Matrix4[] = [];
+    const rockCols0: string[] = [];
+    const rockMats1: THREE.Matrix4[] = [];
+    const rockCols1: string[] = [];
+    const rockMats2: THREE.Matrix4[] = [];
+    const rockCols2: string[] = [];
     for (const r of bucket.rocks) {
       dummy.position.set(r.x, r.y, r.z);
-      dummy.rotation.set(0.2, r.rot, 0.15);
+      dummy.rotation.set(0.08, r.rot, 0.06);
       dummy.scale.set(r.sx, r.sy, r.sz);
       dummy.updateMatrix();
-      rockMats.push(dummy.matrix.clone());
-      rockCols.push(r.tint);
+      const matC = dummy.matrix.clone();
+      if (r.variant === 0) {
+        rockMats0.push(matC);
+        rockCols0.push(r.tint);
+      } else if (r.variant === 1) {
+        rockMats1.push(matC);
+        rockCols1.push(r.tint);
+      } else {
+        rockMats2.push(matC);
+        rockCols2.push(r.tint);
+      }
     }
 
     const bushMats: THREE.Matrix4[] = [];
@@ -1112,6 +1333,8 @@ function VegetationChunk({
     return {
       trunkMats,
       pineCanopyMats,
+      widePineMats,
+      wideConiferCols,
       coniferCols,
       snowCapMats,
       broadMats,
@@ -1119,8 +1342,12 @@ function VegetationChunk({
       palmTrunkMats,
       palmCrownMats,
       cactusMats,
-      rockMats,
-      rockCols,
+      rockMats0,
+      rockCols0,
+      rockMats1,
+      rockCols1,
+      rockMats2,
+      rockCols2,
       bushMats,
       bushCols,
       grassMats,
@@ -1174,6 +1401,13 @@ function VegetationChunk({
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
+        matrices={built.widePineMats}
+        colors={built.wideConiferCols}
+        geometry={res.widePineGeo}
+        material={res.coniferMat}
+        castShadow={shadowTrees}
+      />
+      <InstancedVegBatch
         matrices={built.snowCapMats}
         geometry={res.snowCapGeo}
         material={res.snowCapMat}
@@ -1204,9 +1438,21 @@ function VegetationChunk({
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
-        matrices={built.rockMats}
-        colors={built.rockCols}
-        geometry={res.rockGeo}
+        matrices={built.rockMats0}
+        colors={built.rockCols0}
+        geometry={res.rockGeo0}
+        material={res.rockMat}
+      />
+      <InstancedVegBatch
+        matrices={built.rockMats1}
+        colors={built.rockCols1}
+        geometry={res.rockGeo1}
+        material={res.rockMat}
+      />
+      <InstancedVegBatch
+        matrices={built.rockMats2}
+        colors={built.rockCols2}
+        geometry={res.rockGeo2}
         material={res.rockMat}
       />
       <InstancedVegBatch

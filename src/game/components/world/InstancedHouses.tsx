@@ -22,6 +22,8 @@ import {
 import { useGameStore } from '../../engine/store';
 import type { Building } from './InstancedBuildings';
 
+export type HouseKind = 'cottage' | 'modern_villa' | 'townhouse' | 'chalet';
+
 export interface HouseSpec {
   x: number;
   y: number;
@@ -30,7 +32,9 @@ export interface HouseSpec {
   h: number;
   d: number;
   rotY: number;
+  kind: HouseKind;
   wallColor: string;
+  trimColor: string;
   roofColor: string;
 }
 
@@ -74,24 +78,24 @@ export function isBoxClearOfAllRoads(
 
 export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
   const out: HouseSpec[] = [];
-  const wallPalette = ['#f8fafc', '#fef3c7', '#e0f2fe', '#fce7f3', '#dcfce7', '#ffedd5', '#f1f5f9'];
-  const roofPalette = ['#dc2626', '#2563eb', '#ea580c', '#15803d', '#475569', '#9333ea', '#b45309'];
+  const wallPalette = ['#f8fafc', '#fef3c7', '#e0f2fe', '#fce7f3', '#dcfce7', '#ffedd5', '#f1f5f9', '#fed7aa'];
+  const roofPalette = ['#b91c1c', '#2563eb', '#c2410c', '#15803d', '#334155', '#7e22ce', '#92400e'];
+  const chaletWalls = ['#78350f', '#92400e', '#5c4033', '#d6d3d1'];
 
   const reservedCenters = [
-    { x: -210, z: -210, r: 62 }, // Civic dome
-    { x: 210, z: 70, r: 58 }, // Mall
-    { x: 70, z: 210, r: 52 }, // Market
-    { x: -210, z: 210, r: 60 }, // Original colony
-    { x: 210, z: -210, r: 62 }, // Park
-    { x: 520, z: 210, r: 78 }, // Amusement park
-    { x: 210, z: -336, r: 70 }, // Stunt ramp
+    { x: -210, z: -210, r: 62 },
+    { x: 210, z: 70, r: 58 },
+    { x: 70, z: 210, r: 52 },
+    { x: -210, z: 210, r: 60 },
+    { x: 210, z: -210, r: 62 },
+    { x: 520, z: 210, r: 78 },
+    { x: 210, z: -336, r: 70 },
   ];
 
-  // Fast coarse grid hash for O(1) house-to-house spacing checks across 800+ roadside homes
   const cellMap = new Map<string, number[]>();
   const CELL = 28;
 
-  const tryAddHouse = (x: number, z: number, rotY: number, seed: number, isCottage = false) => {
+  const tryAddHouse = (x: number, z: number, rotY: number, seed: number, isRural = false) => {
     if (Math.abs(x) > WORLD_HALF_SIZE - 85 || Math.abs(z) > WORLD_HALF_SIZE - 85) return;
     if (reservedCenters.some((rc) => Math.hypot(x - rc.x, z - rc.z) < rc.r)) return;
     if (WORLD_LANDMARKS.some((lm) => Math.hypot(x - lm.x, z - lm.z) < 32)) return;
@@ -109,9 +113,36 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
     if (Math.abs(z - getRiverCenterZ(x)) < getRiverHalfWidth(x) + 15) return;
     if (FOREST_LAKES.some((l) => Math.hypot(x - l.x, z - l.z) < l.radius + 14)) return;
 
-    const w = isCottage ? 9.5 + hashSeed(seed * 3) * 3.5 : 10.5 + hashSeed(seed * 3) * 4.5;
-    const d = isCottage ? 8.8 + hashSeed(seed * 5) * 3.0 : 9.8 + hashSeed(seed * 5) * 4.0;
-    const h = isCottage ? 4.8 + hashSeed(seed * 7) * 1.4 : 5.4 + hashSeed(seed * 7) * 2.6;
+    const biome = getBiomeAt(x, z);
+    if (biome === 'desert' && seed % 3 !== 0) return;
+
+    let kind: HouseKind = 'cottage';
+    if (biome === 'snow' || biome === 'hill' || (biome === 'forest' && seed % 2 === 0)) {
+      kind = 'chalet';
+    } else if (seed % 4 === 1) {
+      kind = 'modern_villa';
+    } else if (!isRural && seed % 4 === 2) {
+      kind = 'townhouse';
+    }
+
+    const w =
+      kind === 'modern_villa'
+        ? 12.2 + hashSeed(seed * 3) * 4.0
+        : kind === 'townhouse'
+          ? 8.8 + hashSeed(seed * 3) * 2.8
+          : 9.8 + hashSeed(seed * 3) * 3.8;
+    const d =
+      kind === 'modern_villa'
+        ? 10.6 + hashSeed(seed * 5) * 3.4
+        : 8.8 + hashSeed(seed * 5) * 3.4;
+    const h =
+      kind === 'townhouse'
+        ? 7.8 + hashSeed(seed * 7) * 3.2
+        : kind === 'modern_villa'
+          ? 4.6 + hashSeed(seed * 7) * 1.6
+          : kind === 'chalet'
+            ? 5.2 + hashSeed(seed * 7) * 2.0
+            : 4.8 + hashSeed(seed * 7) * 1.6;
 
     if (!isBoxClearOfAllRoads(x, z, w * 0.5 + 2.2, d * 0.5 + 2.2, rotY, 3.2)) return;
 
@@ -144,9 +175,6 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
     );
     if (slopeMax > 1.55) return;
 
-    const biome = getBiomeAt(x, z);
-    if (biome === 'desert' && seed % 3 !== 0) return;
-
     const newIdx = out.length;
     out.push({
       x,
@@ -156,8 +184,25 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
       h,
       d,
       rotY,
-      wallColor: wallPalette[seed % wallPalette.length],
-      roofColor: biome === 'snow' ? '#475569' : roofPalette[(seed * 5) % roofPalette.length],
+      kind,
+      wallColor:
+        kind === 'chalet'
+          ? chaletWalls[seed % chaletWalls.length]
+          : kind === 'modern_villa'
+            ? '#f8fafc'
+            : wallPalette[seed % wallPalette.length],
+      trimColor:
+        kind === 'modern_villa'
+          ? '#a16207'
+          : kind === 'chalet'
+            ? '#451a03'
+            : '#cbd5e1',
+      roofColor:
+        biome === 'snow'
+          ? '#e2e8f0'
+          : kind === 'townhouse'
+            ? '#334155'
+            : roofPalette[(seed * 5) % roofPalette.length],
     });
     const ck = `${gx},${gz}`;
     const list = cellMap.get(ck);
@@ -167,21 +212,20 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
 
   let s = 10;
 
-  // 1. Continuous Roadside Houses lining every ground highway, countryside road, & coastal avenue
+  // 1. Continuous Diverse Roadside Houses lining highways, country avenues, & coastal lanes
   const splines = getRoadSplineCache();
   for (const entry of splines) {
     const { seg, frames } = entry;
     if (seg.elevated || seg.kind === 'bridge' || seg.kind === 'tunnel' || seg.kind === 'drag') continue;
     const isDenseCityEdge = seg.kind === 'city' || seg.kind === 'highway';
-    const frameStep = isDenseCityEdge ? 2 : 3; // every ~24m-36m along roads
+    const frameStep = isDenseCityEdge ? 2 : 3;
     for (let fi = 0; fi < frames.length; fi += frameStep) {
       const f = frames[fi];
       for (const side of [-1, 1]) {
         s++;
         const rVal = hashSeed(s);
-        // Leave occasional gaps in deep forests/deserts so clusters feel natural
         const biome = getBiomeAt(f.x, f.z);
-        if (biome === 'city' && Math.abs(f.x) < 300 && Math.abs(f.z) < 300) continue; // downtown tower core
+        if (biome === 'city' && Math.abs(f.x) < 300 && Math.abs(f.z) < 300) continue;
         if (biome === 'industrial' && rVal > 0.35) continue;
         if (biome === 'forest' && rVal > 0.6) continue;
         if (biome === 'snow' && rVal > 0.45) continue;
@@ -189,27 +233,19 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
         const setback = seg.width * 0.5 + 14.5 + rVal * 5.0;
         const hx = f.x + f.rx * side * setback;
         const hz = f.z + f.rz * side * setback;
-        // Front porch faces straight toward the road centerline
         const faceRot = Math.atan2(-side * f.rx, -side * f.rz);
         tryAddHouse(hx, hz, faceRot, s, biome !== 'city');
 
-        // Second-tier backyard street house in rural/coastal/suburban villages
         if (rVal > 0.45 && (biome === 'countryside' || biome === 'coastal' || biome === 'city')) {
           s++;
           const setback2 = setback + 24 + hashSeed(s * 3) * 5;
-          tryAddHouse(
-            f.x + f.rx * side * setback2,
-            f.z + f.rz * side * setback2,
-            faceRot,
-            s,
-            true
-          );
+          tryAddHouse(f.x + f.rx * side * setback2, f.z + f.rz * side * setback2, faceRot, s, true);
         }
       }
     }
   }
 
-  // 2. Dense Suburban Residential Colonies flanking North, West, South & East City Ring
+  // 2. Dense Suburban Colonies
   const suburbanNeighborhoods: Array<[number, number, number]> = [
     [-210, -355, 0],
     [-70, -355, 0],
@@ -245,7 +281,7 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
     }
   }
 
-  // 4. Coastal Beachfront Cottages
+  // 4. Coastal Beachfront Villas & Cottages
   for (let z = -320; z <= 1160; z += 42) {
     for (const xBase of [1335, 1425, 1525, 1665]) {
       s++;
@@ -259,7 +295,7 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
     }
   }
 
-  // 5. Sunvalley Countryside Village & Farm Cottages
+  // 5. Countryside Village & Farm Cottages
   for (let x = -2280; x <= -1180; x += 56) {
     for (let z = -420; z <= 360; z += 56) {
       s++;
@@ -276,9 +312,50 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
   return out;
 }
 
+interface HBox {
+  m: THREE.Matrix4;
+  c: string;
+}
+
+function HouseBatch({
+  items,
+  geom = 'box',
+  shadow = false,
+  ...matProps
+}: { items: HBox[]; geom?: 'box' | 'roof'; shadow?: boolean } & Record<string, unknown>) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh || items.length === 0) return;
+    const col = new THREE.Color();
+    items.forEach((it, i) => {
+      mesh.setMatrixAt(i, it.m);
+      mesh.setColorAt(i, col.set(it.c));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [items]);
+
+  if (items.length === 0) return null;
+  return (
+    <instancedMesh
+      key={`${items.length}-${geom}`}
+      ref={ref}
+      args={[undefined, undefined, items.length]}
+      castShadow={shadow}
+      receiveShadow
+      frustumCulled
+    >
+      {geom === 'roof' ? <coneGeometry args={[1, 1, 4]} /> : <boxGeometry />}
+      <meshStandardMaterial {...matProps} />
+    </instancedMesh>
+  );
+}
+
 /**
- * Dense instanced roadside & neighborhood houses facing every road cleanly across all biomes.
- * Only 4 instanced draw calls total + active-chunk physics colliders for 100+ FPS.
+ * Multi-style architectural houses (cottages, modern villas, 2-3 story townhouses & alpine chalets)
+ * facing roads cleanly across all neighborhoods with chunk-culled physics colliders.
  */
 export function InstancedHouses({
   buildings,
@@ -292,62 +369,87 @@ export function InstancedHouses({
   const isNight = useGameStore((s) => s.timeOfDay < 6.2 || s.timeOfDay > 18.5);
   const houses = useMemo(() => generateHouses(buildings), [buildings]);
 
-  const wallRef = useRef<THREE.InstancedMesh>(null);
-  const roofRef = useRef<THREE.InstancedMesh>(null);
-  const porchRef = useRef<THREE.InstancedMesh>(null);
-  const winRef = useRef<THREE.InstancedMesh>(null);
+  const { wallItems, pitchedRoofItems, flatDeckItems, upperTierItems, trimItems, winItems } =
+    useMemo(() => {
+      const wArr: HBox[] = [];
+      const pRoofArr: HBox[] = [];
+      const fDeckArr: HBox[] = [];
+      const uTierArr: HBox[] = [];
+      const trimArr: HBox[] = [];
+      const winArr: HBox[] = [];
+      const d = new THREE.Object3D();
 
-  useLayoutEffect(() => {
-    const walls = wallRef.current;
-    const roofs = roofRef.current;
-    const porches = porchRef.current;
-    const wins = winRef.current;
-    if (!walls || !roofs || !porches || !wins || houses.length === 0) return;
+      for (const h of houses) {
+        // Main house body (anchored -0.45m below ground so hillsides never expose foundation bottom)
+        d.position.set(h.x, h.y + h.h * 0.5 - 0.25, h.z);
+        d.rotation.set(0, h.rotY, 0);
+        d.scale.set(h.w, h.h + 0.5, h.d);
+        d.updateMatrix();
+        wArr.push({ m: d.matrix.clone(), c: h.wallColor });
 
-    const dummy = new THREE.Object3D();
-    const col = new THREE.Color();
+        if (h.kind === 'modern_villa') {
+          // Flat cantilevered roof terrace + asymmetric offset 2nd story lounge
+          d.position.set(h.x, h.y + h.h + 0.16, h.z);
+          d.rotation.set(0, h.rotY, 0);
+          d.scale.set(h.w + 1.4, 0.38, h.d + 1.4);
+          d.updateMatrix();
+          fDeckArr.push({ m: d.matrix.clone(), c: '#334155' });
 
-    houses.forEach((h, i) => {
-      dummy.position.set(h.x, h.y + h.h * 0.5, h.z);
-      dummy.rotation.set(0, h.rotY, 0);
-      dummy.scale.set(h.w, h.h, h.d);
-      dummy.updateMatrix();
-      walls.setMatrixAt(i, dummy.matrix);
-      walls.setColorAt(i, col.set(h.wallColor));
+          d.position.set(
+            h.x - Math.cos(h.rotY) * h.w * 0.16,
+            h.y + h.h + 1.5,
+            h.z + Math.sin(h.rotY) * h.w * 0.16
+          );
+          d.rotation.set(0, h.rotY, 0);
+          d.scale.set(h.w * 0.58, 2.7, h.d * 0.72);
+          d.updateMatrix();
+          uTierArr.push({ m: d.matrix.clone(), c: h.trimColor });
+        } else {
+          // Pitched gable/chalet/townhouse roof with chimney
+          const roofDiag = Math.max(h.w, h.d) * (h.kind === 'chalet' ? 0.88 : 0.78);
+          const roofH = Math.max(2.5, h.h * (h.kind === 'chalet' ? 0.72 : 0.52));
+          d.position.set(h.x, h.y + h.h + roofH * 0.5 - 0.08, h.z);
+          d.rotation.set(0, h.rotY + Math.PI / 4, 0);
+          d.scale.set(roofDiag, roofH, roofDiag);
+          d.updateMatrix();
+          pRoofArr.push({ m: d.matrix.clone(), c: h.roofColor });
 
-      const roofDiag = Math.max(h.w, h.d) * 0.78;
-      const roofH = Math.max(2.6, h.h * 0.56);
-      dummy.position.set(h.x, h.y + h.h + roofH * 0.5 - 0.08, h.z);
-      dummy.rotation.set(0, h.rotY + Math.PI / 4, 0);
-      dummy.scale.set(roofDiag, roofH, roofDiag);
-      dummy.updateMatrix();
-      roofs.setMatrixAt(i, dummy.matrix);
-      roofs.setColorAt(i, col.set(h.roofColor));
+          // Brick/stone chimney beside roof ridge
+          d.position.set(
+            h.x + Math.cos(h.rotY) * h.w * 0.24,
+            h.y + h.h + roofH * 0.65,
+            h.z - Math.sin(h.rotY) * h.w * 0.24
+          );
+          d.rotation.set(0, h.rotY, 0);
+          d.scale.set(1.1, roofH * 0.75, 1.1);
+          d.updateMatrix();
+          fDeckArr.push({ m: d.matrix.clone(), c: '#7c2d12' });
+        }
 
-      dummy.position.set(h.x, h.y + 0.2, h.z);
-      dummy.rotation.set(0, h.rotY, 0);
-      dummy.scale.set(h.w + 2.0, 0.4, h.d + 2.2);
-      dummy.updateMatrix();
-      porches.setMatrixAt(i, dummy.matrix);
+        // Foundation porch & balcony trim
+        d.position.set(h.x, h.y + 0.16, h.z);
+        d.rotation.set(0, h.rotY, 0);
+        d.scale.set(h.w + 2.0, 0.44, h.d + 2.2);
+        d.updateMatrix();
+        trimArr.push({ m: d.matrix.clone(), c: '#94a3b8' });
 
-      dummy.position.set(h.x, h.y + h.h * 0.58, h.z);
-      dummy.rotation.set(0, h.rotY, 0);
-      dummy.scale.set(h.w + 0.12, h.h * 0.28, h.d + 0.12);
-      dummy.updateMatrix();
-      wins.setMatrixAt(i, dummy.matrix);
-    });
+        // Warm facade windows
+        d.position.set(h.x, h.y + h.h * 0.56, h.z);
+        d.rotation.set(0, h.rotY, 0);
+        d.scale.set(h.w + 0.14, h.h * 0.26, h.d + 0.14);
+        d.updateMatrix();
+        winArr.push({ m: d.matrix.clone(), c: isNight ? '#fde68a' : '#334155' });
+      }
 
-    walls.instanceMatrix.needsUpdate = true;
-    if (walls.instanceColor) walls.instanceColor.needsUpdate = true;
-    roofs.instanceMatrix.needsUpdate = true;
-    if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
-    porches.instanceMatrix.needsUpdate = true;
-    wins.instanceMatrix.needsUpdate = true;
-    walls.computeBoundingSphere();
-    roofs.computeBoundingSphere();
-    porches.computeBoundingSphere();
-    wins.computeBoundingSphere();
-  }, [houses]);
+      return {
+        wallItems: wArr,
+        pitchedRoofItems: pRoofArr,
+        flatDeckItems: fDeckArr,
+        upperTierItems: uTierArr,
+        trimItems: trimArr,
+        winItems: winArr,
+      };
+    }, [houses, isNight]);
 
   const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
   const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
@@ -375,28 +477,18 @@ export function InstancedHouses({
         ))}
       </RigidBody>
 
-      <instancedMesh ref={wallRef} args={[undefined, undefined, houses.length]} receiveShadow frustumCulled>
-        <boxGeometry />
-        <meshStandardMaterial roughness={0.82} />
-      </instancedMesh>
-      <instancedMesh ref={roofRef} args={[undefined, undefined, houses.length]} receiveShadow frustumCulled>
-        <coneGeometry args={[1, 1, 4]} />
-        <meshStandardMaterial roughness={0.76} />
-      </instancedMesh>
-      <instancedMesh ref={porchRef} args={[undefined, undefined, houses.length]} receiveShadow frustumCulled>
-        <boxGeometry />
-        <meshStandardMaterial color="#cbd5e1" roughness={0.88} />
-      </instancedMesh>
-      <instancedMesh ref={winRef} args={[undefined, undefined, houses.length]} frustumCulled>
-        <meshStandardMaterial
-          color={isNight ? '#fde68a' : '#334155'}
-          emissive={isNight ? '#f59e0b' : '#000000'}
-          emissiveIntensity={isNight ? 0.95 : 0}
-          roughness={0.22}
-          metalness={0.6}
-        />
-        <boxGeometry />
-      </instancedMesh>
+      <HouseBatch items={wallItems} roughness={0.82} />
+      <HouseBatch items={pitchedRoofItems} geom="roof" roughness={0.76} />
+      <HouseBatch items={flatDeckItems} roughness={0.68} metalness={0.22} />
+      <HouseBatch items={upperTierItems} roughness={0.74} />
+      <HouseBatch items={trimItems} roughness={0.88} />
+      <HouseBatch
+        items={winItems}
+        emissive={isNight ? '#f59e0b' : '#000000'}
+        emissiveIntensity={isNight ? 0.95 : 0}
+        roughness={0.22}
+        metalness={0.6}
+      />
     </>
   );
 }

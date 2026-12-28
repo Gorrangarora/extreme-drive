@@ -22,6 +22,7 @@ import {
   TUNNELS,
   WATER_LEVEL,
   WORLD_LANDMARKS,
+  getBiomeAt,
   getClosestRoad,
   getRoadSplineCache,
   getTerrainHeight,
@@ -141,6 +142,8 @@ describe('AAA Procedural World Systems', () => {
 
     const houses = generateHouses([]);
     expect(houses.length).toBeGreaterThanOrEqual(500);
+    const houseKinds = new Set(houses.map((h) => h.kind));
+    expect(houseKinds.size).toBeGreaterThanOrEqual(4);
     for (const h of houses) {
       expect(isBoxClearOfAllRoads(h.x, h.z, h.w * 0.5, h.d * 0.5, h.rotY, 2.0)).toBe(true);
       expect(getTerrainHeight(h.x, h.z)).toBeGreaterThan(WATER_LEVEL + 0.5);
@@ -151,10 +154,13 @@ describe('AAA Procedural World Systems', () => {
     const roadBucket = getOrCreateChunkBucket(3, 9);
     expect(forestBucket.trees.length + forestBucket.palms.length).toBeGreaterThan(150);
     expect(roadBucket.trees.length + forestBucket.trees.length).toBeGreaterThan(220);
+    expect(forestBucket.wideConifers.length).toBeGreaterThan(0);
+    expect(new Set(forestBucket.rocks.map((r) => r.variant)).size).toBe(3);
   });
 
-  it('eliminates tunnels, northern road overlaps, and defaults entire game to Golden color mode', () => {
+  it('eliminates tunnels, starts in snow biome, avoids north road overlaps, and uses Golden color mode', () => {
     expect(TUNNELS.length).toBe(0);
+    expect(getBiomeAt(-40, -1395)).toBe('snow');
 
     const cache = getRoadSplineCache();
     for (let i = 0; i < cache.length; i++) {

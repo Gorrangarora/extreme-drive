@@ -2,8 +2,13 @@
 
 import { useMemo } from 'react';
 import * as THREE from 'three';
+import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import {
+  BRIDGES,
+  CHUNK_SIZE,
   ROAD_NETWORK,
+  STUNT_RAMPS,
+  WORLD_HALF_SIZE,
   WORLD_LANDMARKS,
   getClosestRoad,
   getRoadSplineCache,
@@ -11,14 +16,27 @@ import {
 } from '../../world/worldMap';
 
 /**
- * Highway delineator reflector posts + spline-aligned steel W-beam guardrails
- * along curved highways, mountain hairpins, and alpine passes. All instanced for 60 FPS.
+ * Highway delineator reflector posts + solid spline-aligned steel W-beam guardrails
+ * along curved highways, mountain hairpins, and alpine passes — keeping bridge exits open to ground.
  */
-export function RoadScenery() {
-  const { posts, railPosts, railBeams } = useMemo(() => {
+export function RoadScenery({
+  playerChunkX = 9,
+  playerChunkZ = 9,
+}: {
+  playerChunkX?: number;
+  playerChunkZ?: number;
+}) {
+  const { posts, railPosts, railBeams, railColliders } = useMemo(() => {
     const postsOut: THREE.Vector3[] = [];
     const railPostMats: THREE.Matrix4[] = [];
     const railBeamMats: THREE.Matrix4[] = [];
+    const collidersOut: Array<{
+      cx: number;
+      cz: number;
+      pos: [number, number, number];
+      quat: [number, number, number, number];
+      halfLen: number;
+    }> = [];
 
     for (const seg of ROAD_NETWORK) {
       if (seg.elevated || (seg.kind !== 'highway' && seg.kind !== 'drag')) continue;
@@ -68,13 +86,29 @@ export function RoadScenery() {
           const wx = f.x + f.rx * side * off;
           const wz = f.z + f.rz * side * off;
 
-          // Never block intersections, crossovers, or garages
-          const nearest = getClosestRoad(wx, wz, true);
-          if (nearest && nearest.distance < nearest.width * 0.5 + 0.35) {
+          // Keep open ground access right after bridges (105m exit apron) and before bridge entries (50m)
+          if (
+            BRIDGES.some(
+              (br) =>
+                Math.hypot(wx - br.start.x, wz - br.start.z) < 50 ||
+                Math.hypot(wx - br.end.x, wz - br.end.z) < 105
+            )
+          ) {
             prevRailPt = null;
             continue;
           }
-          if (WORLD_LANDMARKS.some((lm) => Math.hypot(wx - lm.x, wz - lm.z) < 26)) {
+
+          // Never block intersections, crossovers, garages, or stunt runways
+          const nearest = getClosestRoad(wx, wz, true);
+          if (nearest && nearest.distance < nearest.width * 0.5 + 1.0) {
+            prevRailPt = null;
+            continue;
+          }
+          if (WORLD_LANDMARKS.some((lm) => Math.hypot(wx - lm.x, wz - lm.z) < 28)) {
+            prevRailPt = null;
+            continue;
+          }
+          if (STUNT_RAMPS.some((rmp) => Math.hypot(wx - rmp.x, wz - rmp.z) < 32)) {
             prevRailPt = null;
             continue;
           }
@@ -90,17 +124,25 @@ export function RoadScenery() {
           );
           railPostMats.push(postM);
 
-          // Corrugated horizontal steel rail spanning from prevRailPt -> pt
+          // Corrugated horizontal steel rail spanning from prevRailPt -> pt + physical collider
           if (prevRailPt) {
             const delta = pt.clone().sub(prevRailPt);
             const dist = delta.length();
             if (dist > 0.5 && dist < 24) {
               const mid = prevRailPt.clone().lerp(pt, 0.5);
-              mid.y += 0.68;
+              const beamPos = mid.clone();
+              beamPos.y += 0.68;
               const q = new THREE.Quaternion().setFromUnitVectors(zFwd, delta.clone().normalize());
               railBeamMats.push(
-                new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, dist + 0.25))
+                new THREE.Matrix4().compose(beamPos, q, new THREE.Vector3(1, 1, dist + 0.25))
               );
+              collidersOut.push({
+                cx: mid.x,
+                cz: mid.z,
+                pos: [mid.x, mid.y + 0.72, mid.z],
+                quat: [q.x, q.y, q.z, q.w],
+                halfLen: dist * 0.5 + 0.16,
+              });
             }
           }
           prevRailPt = pt;
@@ -109,8 +151,24 @@ export function RoadScenery() {
       }
     }
 
-    return { posts: postsOut, railPosts: railPostMats, railBeams: railBeamMats };
+    return {
+      posts: postsOut,
+      railPosts: railPostMats,
+      railBeams: railBeamMats,
+      railColliders: collidersOut,
+    };
   }, []);
+
+  const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
+  const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
+  const activeRailColliders = useMemo(
+    () =>
+      railColliders.filter(
+        (rc) =>
+          Math.abs(rc.cx - chunkCenterX) <= 360 && Math.abs(rc.cz - chunkCenterZ) <= 360
+      ),
+    [railColliders, chunkCenterX, chunkCenterZ]
+  );
 
   const placePosts = (height: number) => (mesh: THREE.InstancedMesh | null) => {
     if (!mesh) return;
@@ -157,6 +215,24 @@ export function RoadScenery() {
           <boxGeometry args={[0.12, 0.28, 1]} />
           <meshStandardMaterial color="#cbd5e1" metalness={0.78} roughness={0.32} />
         </instancedMesh>
+      )}
+      {activeRailColliders.length > 0 && (
+        <RigidBody
+          name="road-barrier"
+          type="fixed"
+          colliders={false}
+          friction={0.04}
+          restitution={0.14}
+        >
+          {activeRailColliders.map((rc, idx) => (
+            <CuboidCollider
+              key={`rbc-${idx}`}
+              position={rc.pos}
+              quaternion={rc.quat}
+              args={[0.35, 0.95, rc.halfLen]}
+            />
+          ))}
+        </RigidBody>
       )}
     </>
   );

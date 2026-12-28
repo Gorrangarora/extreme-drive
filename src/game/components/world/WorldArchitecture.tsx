@@ -19,6 +19,7 @@ import {
 } from '../../world/worldMap';
 import { sampleRoadFrames } from '../../world/roadSplines';
 import {
+  getApartmentFacadeTexture,
   getAsphaltTexture,
   getBrickFacadeTexture,
   getContainerTexture,
@@ -311,6 +312,7 @@ export function WorldArchitecture({
   const sidewalkTex = useMemo(() => getSidewalkTexture(), []);
   const windowTex0 = useMemo(() => getSkyscraperWindowTexture(isNight, 0), [isNight]);
   const windowTex1 = useMemo(() => getSkyscraperWindowTexture(isNight, 1), [isNight]);
+  const apartmentTex = useMemo(() => getApartmentFacadeTexture(isNight), [isNight]);
   const brickTex = useMemo(() => getBrickFacadeTexture(), []);
   const containerTexRed = useMemo(() => getContainerTexture('#7f1d1d'), []);
   const containerTexBlue = useMemo(() => getContainerTexture('#1e3a8a'), []);
@@ -428,7 +430,7 @@ export function WorldArchitecture({
     };
   }, [elevatedBridgeMeshes]);
 
-  // Vibrant Stylised Commercial & Downtown Buildings (excludes dedicated Civic, Park, Colony, Mall & Market zones)
+  // Diverse Architectural City Skyline & Apartment Districts (varies silhouettes, facades, roofs & heights)
   const buildings = useMemo(() => {
     const items: Array<{
       x: number;
@@ -437,12 +439,24 @@ export function WorldArchitecture({
       h: number;
       d: number;
       style: number;
+      roofKind: 'gable' | 'garden' | 'stepped' | 'spire';
+      roofColor: string;
       hasSpire: boolean;
       podiumTint: string;
       towerTint: string;
     }> = [];
-    const podiumTints = ['#e2e8f0', '#f1f5f9', '#cbd5e1', '#fef3c7'];
-    const towerTints = ['#f8fafc', '#bae6fd', '#fde68a', '#fbcfe8', '#e9d5ff', '#cbd5e1'];
+    const podiumTints = ['#e2e8f0', '#f1f5f9', '#d6d3d1', '#fef3c7', '#e5e7eb'];
+    const towerTints = [
+      '#f8fafc',
+      '#bae6fd',
+      '#fde68a',
+      '#fed7aa',
+      '#e2e8f0',
+      '#d1fae5',
+      '#e7e5e4',
+      '#fbcfe8',
+    ];
+    const roofColors = ['#991b1b', '#b45309', '#475569', '#334155', '#3f6212'];
     const reservedDistricts = [
       { x: 0, z: 0, r: 44 },
       { x: 22, z: -68, r: 28 }, // Downtown roadside garage + apron
@@ -476,10 +490,10 @@ export function WorldArchitecture({
 
         for (const [ox, oz] of cornerOffsets) {
           seed++;
-          const x = bx + ox;
-          const z = bz + oz;
-          const w = 30 + Math.round(seededRand(seed * 7) * 6);
-          const d = 30 + Math.round(seededRand(seed * 11) * 6);
+          const x = bx + ox + (seededRand(seed * 3) - 0.5) * 4;
+          const z = bz + oz + (seededRand(seed * 5) - 0.5) * 4;
+          const w = 24 + Math.round(seededRand(seed * 7) * 12);
+          const d = 24 + Math.round(seededRand(seed * 11) * 12);
 
           if (
             reservedDistricts.some(
@@ -499,15 +513,23 @@ export function WorldArchitecture({
           if (!isBoxClearOfAllRoads(x, z, w * 0.5 + 3.2, d * 0.5 + 3.2, 0, 2.2)) continue;
 
           const distCenter = Math.hypot(x, z);
-          const style = distCenter < 210 ? seed % 2 : seed % 3;
+          const style = distCenter < 200 ? seed % 3 : seed % 4;
           const h =
-            style === 2
-              ? 22 + seededRand(seed * 13) * 18
+            style === 2 || style === 3
+              ? 18 + seededRand(seed * 13) * 26
               : distCenter < 185
-                ? 50 + seededRand(seed * 13) * 62
+                ? 48 + seededRand(seed * 13) * 62
                 : distCenter < 310
-                  ? 32 + seededRand(seed * 13) * 40
-                  : 20 + seededRand(seed * 13) * 24;
+                  ? 30 + seededRand(seed * 13) * 38
+                  : 18 + seededRand(seed * 13) * 24;
+          const roofKind: 'gable' | 'garden' | 'stepped' | 'spire' =
+            style === 2 && h < 34
+              ? 'gable'
+              : style === 3 && seed % 2 === 0
+                ? 'garden'
+                : h > 78 && seed % 2 === 0
+                  ? 'spire'
+                  : 'stepped';
 
           items.push({
             x,
@@ -516,7 +538,9 @@ export function WorldArchitecture({
             h,
             d,
             style,
-            hasSpire: h > 82 && seed % 2 === 0,
+            roofKind,
+            roofColor: roofColors[seed % roofColors.length],
+            hasSpire: roofKind === 'spire',
             podiumTint: podiumTints[seed % podiumTints.length],
             towerTint: towerTints[seed % towerTints.length],
           });
@@ -1176,6 +1200,7 @@ export function WorldArchitecture({
         brick={brickTex}
         win0={windowTex0}
         win1={windowTex1}
+        apartment={apartmentTex}
         sidewalk={sidewalkTex}
         playerChunkX={playerChunkX}
         playerChunkZ={playerChunkZ}

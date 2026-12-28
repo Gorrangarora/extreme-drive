@@ -118,11 +118,13 @@ export default function GameCanvas() {
         heading: sp0.heading,
       };
     }
-    // Open world downtown center hub
-    const { height } = getDriveableSurfaceHeight(0, 42);
+    // Open world starts cleanly in the Frostpeak Snow Biome along Alpine Circuit
+    const snowX = -40;
+    const snowZ = -1395;
+    const { height } = getDriveableSurfaceHeight(snowX, snowZ);
     return {
-      pos: [0, height + 0.18, 42] as [number, number, number],
-      heading: Math.PI,
+      pos: [snowX, height + 0.18, snowZ] as [number, number, number],
+      heading: Math.atan2(0.985, -0.173),
     };
   }, [mode, selectedTrackId, selectedArenaId]);
 
@@ -196,7 +198,10 @@ export default function GameCanvas() {
                 viewRadius={preset.chunkViewRadius}
               />
               <WetRoadReflection />
-              <RoadScenery />
+              <RoadScenery
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+              />
               <Landmarks />
               <StuntParks />
               <ZoneDressing />

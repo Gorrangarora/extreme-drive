@@ -127,13 +127,13 @@ export interface LiveTelemetry {
 }
 
 const initialTelemetry = (): LiveTelemetry => ({
-  x: 0,
-  y: 2.8,
-  z: 40,
+  x: -40,
+  y: 42.3,
+  z: -1395,
   vx: 0,
   vy: 0,
   vz: 0,
-  heading: Math.PI,
+  heading: Math.atan2(0.985, -0.173),
   speedKmh: 0,
   rpm: 950,
   gear: 'N',
@@ -142,8 +142,8 @@ const initialTelemetry = (): LiveTelemetry => ({
   isDrifting: false,
   isNitroActive: false,
   steerAngle: 0,
-  biome: 'city',
-  surface: 'asphalt',
+  biome: 'snow',
+  surface: 'ice',
   fps: 60,
   destination: null,
   trafficBlips: [],
