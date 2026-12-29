@@ -12,6 +12,7 @@ import { CoastZone } from './world/CoastZone';
 import { ExhaustBackfire } from './world/ExhaustBackfire';
 import { ZoneDressing } from './world/ZoneDressing';
 import { StuntParks } from './world/StuntParks';
+import { RepairGarages } from './world/RepairGarages';
 import { SurfaceDetail } from './rendering/SurfaceDetail';
 import { PostFX } from './rendering/PostFX';
 import {
@@ -169,92 +170,93 @@ export default function GameCanvas() {
         camera={{ fov: 58, near: 0.4, far: preset.farClip }}
         className="h-full w-full select-none"
       >
-      <Suspense fallback={null}>
-        <SceneReady />
-        {mode !== 'combat' ? <SkyAndWeather /> : null}
+        <Suspense fallback={null}>
+          <SceneReady />
+          {mode !== 'combat' ? <SkyAndWeather /> : null}
 
-        <Physics
-          gravity={[0, -20, 0]}
-          timeStep={1 / 60}
-          interpolate
-          numSolverIterations={6}
-          numInternalPgsIterations={2}
-          paused={paused}
-        >
-          {mode !== 'combat' ? (
-            <>
-              <WorldChunkTracker
-                key={spawnKey}
-                initialChunk={spawnChunk}
-                onChunkChange={(cx, cz) => setTrackedChunk({ cx, cz, forSpawnKey: spawnKey })}
+          <Physics
+            gravity={[0, -20, 0]}
+            timeStep={1 / 60}
+            interpolate
+            numSolverIterations={6}
+            numInternalPgsIterations={2}
+            paused={paused}
+          >
+            {mode !== 'combat' ? (
+              <>
+                <WorldChunkTracker
+                  key={spawnKey}
+                  initialChunk={spawnChunk}
+                  onChunkChange={(cx, cz) => setTrackedChunk({ cx, cz, forSpawnKey: spawnKey })}
+                />
+                <TerrainChunks
+                  playerChunkX={playerChunk.cx}
+                  playerChunkZ={playerChunk.cz}
+                  viewRadius={preset.chunkViewRadius}
+                />
+                <VegetationSystem
+                  playerChunkX={playerChunk.cx}
+                  playerChunkZ={playerChunk.cz}
+                  viewRadius={preset.chunkViewRadius}
+                />
+                <WetRoadReflection />
+                <RoadScenery
+                  playerChunkX={playerChunk.cx}
+                  playerChunkZ={playerChunk.cz}
+                />
+                <Landmarks />
+                <StuntParks />
+                <ZoneDressing />
+                <CoastZone />
+                <ExhaustBackfire />
+                <ArticulatedIKProps />
+                <RepairGarages />
+                <WorldArchitecture
+                  playerChunkX={playerChunk.cx}
+                  playerChunkZ={playerChunk.cz}
+                />
+              </>
+            ) : (
+              <CombatArenaScene
+                arenaId={selectedArenaId}
+                pickupCooldownsRef={pickupCooldownsRef}
               />
-              <TerrainChunks
-                playerChunkX={playerChunk.cx}
-                playerChunkZ={playerChunk.cz}
-                viewRadius={preset.chunkViewRadius}
-              />
-              <VegetationSystem
-                playerChunkX={playerChunk.cx}
-                playerChunkZ={playerChunk.cz}
-                viewRadius={preset.chunkViewRadius}
-              />
-              <WetRoadReflection />
-              <RoadScenery
-                playerChunkX={playerChunk.cx}
-                playerChunkZ={playerChunk.cz}
-              />
-              <Landmarks />
-              <StuntParks />
-              <ZoneDressing />
-              <CoastZone />
-              <ExhaustBackfire />
-              <ArticulatedIKProps />
-              <WorldArchitecture
-                playerChunkX={playerChunk.cx}
-                playerChunkZ={playerChunk.cz}
-              />
-            </>
-          ) : (
-            <CombatArenaScene
-              arenaId={selectedArenaId}
-              pickupCooldownsRef={pickupCooldownsRef}
+            )}
+
+            <PlayerCar
+              spawnPosition={spawn.pos}
+              spawnHeading={spawn.heading}
+              controlsLocked={controlsLocked}
+              targetCandidatesRef={targetCandidatesRef}
+              onPlayerFireNetwork={(weapon, payload) => {
+                multiplayerClient.sendWeaponFire(weapon, payload);
+              }}
             />
-          )}
 
-          <PlayerCar
-            spawnPosition={spawn.pos}
-            spawnHeading={spawn.heading}
-            controlsLocked={controlsLocked}
-            targetCandidatesRef={targetCandidatesRef}
-            onPlayerFireNetwork={(weapon, payload) => {
-              multiplayerClient.sendWeaponFire(weapon, payload);
-            }}
-          />
+            <TrafficAndCombatManager
+              targetCandidatesRef={targetCandidatesRef}
+              pickupCooldownsRef={pickupCooldownsRef}
+              onRemoteHit={(targetSessionId, damage) => {
+                multiplayerClient.sendRemoteHit(targetSessionId, damage);
+              }}
+            />
 
-          <TrafficAndCombatManager
-            targetCandidatesRef={targetCandidatesRef}
-            pickupCooldownsRef={pickupCooldownsRef}
-            onRemoteHit={(targetSessionId, damage) => {
-              multiplayerClient.sendRemoteHit(targetSessionId, damage);
-            }}
-          />
+            <RacingManager
+              onSendRaceProgress={(lap, cp, finished, finishTimeMs) => {
+                multiplayerClient.sendRaceProgress(lap, cp, finished, finishTimeMs);
+              }}
+            />
 
-          <RacingManager
-            onSendRaceProgress={(lap, cp, finished, finishTimeMs) => {
-              multiplayerClient.sendRaceProgress(lap, cp, finished, finishTimeMs);
-            }}
-          />
+            <CombatVFXRenderer />
+            <QualityGovernor />
+          </Physics>
 
-          <CombatVFXRenderer />
-          <QualityGovernor />
-        </Physics>
+          <PostFX />
+          <SurfaceDetail />
 
-        <PostFX />
-        <SurfaceDetail />
-
-        <LiveMirrorsRenderer />
-      </Suspense>
-    </Canvas>
+          <LiveMirrorsRenderer />
+        </Suspense>
+      </Canvas>
     </div>
   );
 }

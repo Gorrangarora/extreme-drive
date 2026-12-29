@@ -614,17 +614,18 @@ export function stepRapierVehicleBody(params: {
   simState.pitchVisual = dynamics.pitchVisual;
   simState.rollVisual = dynamics.rollVisual;
 
+  // ABS-style: keep more steering grip while braking hard
+  const absGrip = input.throttle < -0.5 && forwardSpeed > 10 && !input.handbrake ? 1.18 : 1;
   const driveImpX =
-    (fwdX * dynamics.forwardAccel + rightX * dynamics.lateralForce) * actualMass * dt;
+    (fwdX * dynamics.forwardAccel + rightX * dynamics.lateralForce * absGrip) * actualMass * dt;
   const driveImpZ =
-    (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce) * actualMass * dt;
+    (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce * absGrip) * actualMass * dt;
   body.applyImpulse({ x: driveImpX, y: 0, z: driveImpZ }, true);
 
   // Aerodynamic downforce grows with speed squared (up to 4 m/s^2), only while wheels touch ground
-  if (groundedCount > 0) {
-    const downforce = Math.min((forwardSpeed / 70) ** 2, 1) * 4;
-    body.applyImpulse({ x: 0, y: -downforce * actualMass * dt, z: 0 }, true);
-  }
+  // In the air, pull down harder so the car does not float
+  const downforce = groundedCount > 0 ? 1.5 + Math.min((forwardSpeed / 60) ** 2, 1) * 6 : 7;
+  body.applyImpulse({ x: 0, y: -downforce * actualMass * dt, z: 0 }, true);
 
   const nextVel = body.linvel();
   const hSpeed = Math.hypot(nextVel.x, nextVel.z);

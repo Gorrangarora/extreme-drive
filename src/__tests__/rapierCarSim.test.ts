@@ -110,7 +110,7 @@ describe('Rapier WASM Vehicle Simulation Stability', () => {
       expect(Math.abs(carBody.linvel().y)).toBeLessThan(0.55);
       const speedMs = Math.hypot(carBody.linvel().x, carBody.linvel().z);
       const displayKmh = computeDisplaySpeedKmh(speedMs, stats);
-      expect(displayKmh).toBeLessThanOrEqual(150);
+      expect(displayKmh).toBe(Math.round(Math.abs(speedMs) * 3.6));
       world.free();
     }
   });

@@ -294,6 +294,14 @@ export function GaragePanel() {
             {(tool === 'Paint' || (tool === 'Wheels' && car.category !== 'bike')) && (
               <>
                 <h2>{colorName(custom[swatch])}</h2>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  Custom colour
+                  <input
+                    type="color"
+                    value={custom[swatch]}
+                    onChange={(e) => patch({ [swatch]: e.target.value })}
+                  />
+                </label>
                 <div className="swatches">
                   {colors.map((c) => (
                     <button

@@ -959,11 +959,11 @@ export function computeEffectiveStats(
   return {
     ...base.stats,
     // Fast real physics top speed while keeping speedometer readout realistic (<= 150 km/h)
-    topSpeedKmh: Math.round(base.stats.topSpeedKmh * (1 + u.engine * 0.03)),
+    topSpeedKmh: Math.round(base.stats.topSpeedKmh * (1 + u.engine * 0.04)),
     displayMaxKmh: Math.min(150, Math.round(base.stats.displayMaxKmh * (1 + u.engine * 0.02))),
-    acceleration: base.stats.acceleration * (1 + u.engine * 0.065),
-    handling: base.stats.handling * (1 + u.handling * 0.05),
-    braking: base.stats.braking * (1 + u.brakes * 0.06),
+    acceleration: base.stats.acceleration * (1 + u.engine * 0.09),
+    handling: base.stats.handling * (1 + u.handling * 0.07),
+    braking: base.stats.braking * (1 + u.brakes * 0.09),
     nitroCapacity: base.stats.nitroCapacity * (1 + u.nitro * 0.08),
     nitroPower: Math.min(1.45, base.stats.nitroPower + u.nitro * 0.025),
     maxHealth: Math.round(base.stats.maxHealth * (1 + u.armor * 0.08)),
@@ -975,9 +975,7 @@ export function computeEffectiveStats(
  * Scales real physical velocity (m/s) down proportionally into the realistic 0..150 km/h HUD gauge
  * without sacrificing snappy real-world car speed!
  */
-export function computeDisplaySpeedKmh(realSpeedMs: number, stats: VehicleStats): number {
-  const realKmh = Math.abs(realSpeedMs) * 3.6;
-  const maxPhysicsKmh = Math.max(120, stats.topSpeedKmh);
-  const ratio = Math.min(1.06, realKmh / maxPhysicsKmh);
-  return Math.min(150, Math.round(ratio * stats.displayMaxKmh));
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- callers still pass stats
+export function computeDisplaySpeedKmh(realSpeedMs: number, _stats?: VehicleStats): number {
+  return Math.round(Math.abs(realSpeedMs) * 3.6);
 }

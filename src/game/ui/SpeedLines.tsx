@@ -12,13 +12,12 @@ export function SpeedLines() {
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
-    let tick = 0;
+
     const loop = () => {
       const el = ref.current;
       if (el) {
         const k = Math.min(Math.max((liveTelemetry.speedKmh - 130) / 120, 0), 1);
         el.style.opacity = String(k * 0.55);
-        if (k > 0 && tick++ % 3 === 0) el.style.transform = `rotate(${Math.random() * 6}deg) scale(1.15)`;
       }
       frame = requestAnimationFrame(loop);
     };
@@ -35,6 +34,7 @@ export function SpeedLines() {
         className="h-full w-full opacity-0"
         style={{
           background: 'repeating-conic-gradient(from 0deg, transparent 0deg 3.4deg, rgba(255,255,255,0.7) 3.7deg, transparent 4deg 7deg)',
+          willChange: 'opacity',
           maskImage: mask,
           WebkitMaskImage: mask,
         }}

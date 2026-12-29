@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { getAsphaltMaps } from '../../engine/asphaltMaps';
+import { liveTelemetry } from '../../engine/telemetry';
 import { useGameStore } from '../../engine/store';
 
 /**
@@ -16,7 +17,7 @@ export function SurfaceDetail() {
 
   useFrame(({ scene }, delta) => {
     wait.current -= delta;
-    if (wait.current > 0 || useGameStore.getState().graphicsQuality === 'LOW') return;
+    if (wait.current > 0 || liveTelemetry.speedKmh > 150 || useGameStore.getState().graphicsQuality === 'LOW') return;
     wait.current = 2.5;
     const { normalMap } = getAsphaltMaps();
     const seen = checkedMats.current;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { damageHits } from '../engine/damage';
 import * as THREE from 'three';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
@@ -47,6 +48,7 @@ interface VehicleModelProps {
   showWeapons?: boolean;
   isInteriorView?: boolean;
   damagePct?: number;
+  directionalDamage?: boolean;
   teamBadgeColor?: string;
   castShadow?: boolean;
   neon?: boolean;
@@ -245,6 +247,7 @@ export function VehicleModel({
   showWeapons = true,
   isInteriorView = false,
   damagePct = 0,
+  directionalDamage = false,
   teamBadgeColor,
   castShadow = true,
   neon = true,
@@ -427,7 +430,7 @@ export function VehicleModel({
       }
 
       // Visible progressive structural crash damage (crumpled bumper, skewed plate, buckled trim)
-      if (damagePct > 0.18 && !isInteriorView) {
+      if (damagePct > 0.18 && !isInteriorView && !directionalDamage) {
         const sev = clamp((damagePct - 0.18) / 0.82, 0, 1);
         if (obj.name === 'Body_bumper') {
           obj.rotation.z += sev * 0.08;
@@ -587,7 +590,7 @@ export function VehicleModel({
       }
     };
   }, [
-    clonedScene,
+    directionalDamage, clonedScene,
     paintColor,
     finish,
     wheelColor,
@@ -604,6 +607,58 @@ export function VehicleModel({
     carbonTex,
     rotorTex,
   ]);
+
+  // Crash dents appear where the car was actually hit
+  const dentKey = Math.round(damagePct * 100);
+  useEffect(() => {
+    if (dentKey <= 0 || !directionalDamage) return;
+    clonedScene.updateWorldMatrix(true, true);
+    const toRoot = clonedScene.matrixWorld.clone().invert();
+    const parts: Array<{ mesh: THREE.Mesh; rel: THREE.Matrix4 }> = [];
+    const box = new THREE.Box3();
+    clonedScene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.name.startsWith('Body_')) return;
+      const rel = toRoot.clone().multiply(mesh.matrixWorld);
+      mesh.geometry.computeBoundingBox();
+      box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(rel));
+      parts.push({ mesh, rel });
+    });
+    if (!parts.length) return;
+    const mid = box.getCenter(new THREE.Vector3());
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const severity = Math.min(1, 0.35 + dentKey / 100);
+    const v = new THREE.Vector3();
+    const dented = parts.map(({ mesh, rel }) => {
+      const original = mesh.geometry; // shared with the model cache, so never edit it
+      const geo = original.clone();
+      const src = original.attributes.position;
+      const back = rel.clone().invert();
+      const out = new Float32Array(src.count * 3);
+      for (let n = 0; n < src.count; n++) {
+        v.fromBufferAttribute(src, n).applyMatrix4(rel);
+        const nx = (v.x - mid.x) / half.x;
+        const nz = (v.z - mid.z) / half.z;
+        let w = 0;
+        for (const hit of damageHits) w = Math.max(w, 1 - Math.hypot(nx - hit.x, nz - hit.z) / 0.9);
+        const crumple = 0.7 + 0.3 * Math.sin(v.x * 19 + v.y * 23 + v.z * 17);
+        const push = w * w * severity * crumple * 0.28;
+        v.x += (mid.x - v.x) * push;
+        v.z += (mid.z - v.z) * push;
+        v.applyMatrix4(back).toArray(out, n * 3);
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+      geo.computeVertexNormals();
+      mesh.geometry = geo;
+      return [mesh, original] as const;
+    });
+    return () => {
+      for (const [mesh, original] of dented) {
+        mesh.geometry.dispose();
+        mesh.geometry = original;
+      }
+    };
+  }, [clonedScene, dentKey, directionalDamage]);
 
   useFrame((state, delta) => {
     const spin = wheelSpinRef?.current ?? 0;

@@ -13,6 +13,7 @@ import {
 } from '@react-three/rapier';
 import { computeDisplaySpeedKmh, computeEffectiveStats, getVehicleById } from '../vehicles/catalog';
 import { useGameStore } from '../engine/store';
+import { addDamageHit, damageHits } from '../engine/damage';
 import { liveTelemetry } from '../engine/telemetry';
 import { audioEngine } from '../engine/audio';
 import {
@@ -179,6 +180,7 @@ export function PlayerCar({
   const nearMissCdRef = useRef(0);
   const stuntBannerClearRef = useRef(0);
   const prevHorizSpeedMsRef = useRef(0);
+  const prevVelRef = useRef({ x: 0, z: 0 });
   const crashDamageCdRef = useRef(0);
   const prevHeadingRef = useRef(spawnHeading);
   const accumSpinRadRef = useRef(0);
@@ -712,6 +714,10 @@ export function PlayerCar({
     crashShakeRef.current = Math.max(0, crashShakeRef.current - dt * 2.2);
     const speedDropMs = prevHorizSpeedMsRef.current - horizSpeedMs;
     prevHorizSpeedMsRef.current = horizSpeedMs;
+    const vel = body.linvel();
+    const dvx = vel.x - prevVelRef.current.x;
+    const dvz = vel.z - prevVelRef.current.z;
+    prevVelRef.current = { x: vel.x, z: vel.z };
     if (
       speedDropMs > 7.8 &&
       crashDamageCdRef.current <= 0 &&
@@ -719,6 +725,9 @@ export function PlayerCar({
       !controlsLocked
     ) {
       crashDamageCdRef.current = 0.42;
+      // The struck side faces opposite to the sudden change in velocity
+      const h = liveTelemetry.heading;
+      addDamageHit(-(dvx * Math.cos(h) - dvz * Math.sin(h)), -(dvx * Math.sin(h) + dvz * Math.cos(h)));
       const impactStrength = clamp(speedDropMs / 24, 0.35, 1.0);
       crashShakeRef.current = Math.max(crashShakeRef.current, impactStrength);
       liveTelemetry.lastCrashAt = performance.now();
@@ -1296,7 +1305,12 @@ export function PlayerCar({
     }
   });
 
-  const damagePct = clamp(1 - health / Math.max(1, maxHealth), 0, 1);
+  const armor = useGameStore((s) => s.armor);
+  const maxArmor = useGameStore((s) => s.maxArmor);
+  const damagePct = clamp(1 - (health + armor) / Math.max(1, maxHealth + maxArmor), 0, 1);
+  useEffect(() => {
+    if (damagePct === 0) damageHits.length = 0; // repaired
+  }, [damagePct]);
 
   return (
     <RigidBody
@@ -1359,6 +1373,7 @@ export function PlayerCar({
           showWeapons={showWeapons && mode !== 'racing'}
           isInteriorView={cameraStyle === 'cockpit'}
           damagePct={damagePct}
+          directionalDamage
         />
 
         <spotLight

@@ -42,6 +42,7 @@ class SpeedHazeEffect extends Effect {
         }
         vec2 c = uv - 0.5;
         vec2 d = c * dot(c, c) * blur;
+        if (blur < 0.001 && haze < 0.5) { outputColor = inputColor; return; }
         vec4 sum = vec4(0.0);
         for (int i = 0; i < 4; i++) sum += texture2D(inputBuffer, p - d * (float(i) * 0.25));
         outputColor = sum * 0.25;

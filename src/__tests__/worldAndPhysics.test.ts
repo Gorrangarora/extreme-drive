@@ -145,7 +145,7 @@ describe('Vehicles, Upgrades & Driving Physics', () => {
       maxed.upgrades.armor = 5;
       const upgraded = computeEffectiveStats(v, maxed);
       expect(upgraded.displayMaxKmh).toBeLessThanOrEqual(150);
-      expect(computeDisplaySpeedKmh(upgraded.topSpeedKmh / 3.6, upgraded)).toBeLessThanOrEqual(150);
+      expect(computeDisplaySpeedKmh(upgraded.topSpeedKmh / 3.6, upgraded)).toBe(upgraded.topSpeedKmh);
       expect(upgraded.maxArmor).toBeGreaterThan(v.stats.maxArmor);
     }
   });
