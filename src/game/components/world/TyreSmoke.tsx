@@ -23,7 +23,7 @@ export function TyreSmoke() {
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const { x, y, z, heading, speedKmh } = liveTelemetry;
+    const { x, y, z, heading, speedKmh, isDrifting, tyreContact } = liveTelemetry;
     const l = last.current;
     const dx = x - l.x;
     const dz = z - l.z;
@@ -33,8 +33,14 @@ export function TyreSmoke() {
     l.x = x;
     l.z = z;
     l.wait -= dt;
-    if (speedKmh > 30 && moved < 5 && along < 0.94 && l.wait <= 0) {
-      l.wait = 0.035;
+    if (
+      tyreContact &&
+      speedKmh > 22 &&
+      moved < 5 &&
+      (isDrifting || along < 0.95) &&
+      l.wait <= 0
+    ) {
+      l.wait = 0.032;
       const p = puffs[l.next++ % COUNT];
       p.age = 0;
       const side = l.next % 2 ? 0.8 : -0.8;

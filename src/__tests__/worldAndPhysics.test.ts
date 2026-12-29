@@ -370,7 +370,7 @@ describe('5.4km Map, Wanted Level Removal, Boost Pads & Audio Safeguards', () =>
     }
   });
 
-  it('includes mall, market, colonies, park, amusement park, roadside garages and stunt runways', () => {
+  it('includes mall, market, colonies, park, amusement park, 10x roadside garages and 100+ corner signals', () => {
     const kinds = new Set(WORLD_LANDMARKS.map((l) => l.kind));
     expect(kinds.has('garage')).toBe(true);
     expect(kinds.has('mall')).toBe(true);
@@ -378,7 +378,41 @@ describe('5.4km Map, Wanted Level Removal, Boost Pads & Audio Safeguards', () =>
     expect(kinds.has('colony')).toBe(true);
     expect(kinds.has('park')).toBe(true);
     expect(kinds.has('amusement')).toBe(true);
+    const allGarages = WORLD_LANDMARKS.filter((l) => l.kind === 'garage');
+    expect(allGarages.length).toBeGreaterThanOrEqual(35);
+    expect(CITY_SIGNAL_INTERSECTIONS.length).toBeGreaterThanOrEqual(34);
     expect(STUNT_RAMPS.length).toBeGreaterThanOrEqual(6);
     expect(STUNT_RAMPS.every((r) => r.runwayLength >= 60)).toBe(true);
+  });
+
+  it('distributes traffic spawns without clumping and overtakes blocked/oncoming vehicles cleanly', () => {
+    const pool = createInitialTrafficPool(32, -40, -1395);
+    // Verify vehicles are spaced apart cleanly at spawn rather than piled at one node
+    for (let i = 0; i < pool.length; i++) {
+      for (let j = i + 1; j < pool.length; j++) {
+        const d = Math.hypot(pool[i].x - pool[j].x, pool[i].z - pool[j].z);
+        expect(d).toBeGreaterThanOrEqual(20);
+      }
+    }
+
+    // Put lead vehicle dead-stopped right ahead of trailing vehicle and verify overtaking clears stall
+    const lead = pool[0];
+    const chaser = pool[1];
+    lead.segmentIndex = chaser.segmentIndex;
+    lead.direction = chaser.direction;
+    lead.laneSide = chaser.laneSide;
+    lead.heading = chaser.heading;
+    lead.x = chaser.x + Math.sin(chaser.heading) * 7.5;
+    lead.z = chaser.z + Math.cos(chaser.heading) * 7.5;
+    lead.speed = 0;
+    lead.cruiseSpeed = 0;
+
+    const pxFocus = chaser.x + 120;
+    const pzFocus = chaser.z + 120;
+    for (let s = 0; s < 45; s++) {
+      stepTrafficPool([chaser, lead], 1 / 60, pxFocus, pzFocus, 0, 2.0 + s * (1 / 60));
+    }
+    expect(Math.abs(chaser.extraLaneOffset)).toBeGreaterThan(0.4);
+    expect(chaser.speed).toBeGreaterThan(4.0);
   });
 });

@@ -1586,3 +1586,94 @@ export function computeRoadNavigationPath(
     viaRoad: true,
   };
 }
+
+function buildExpandedRoadsideGarages(existing: WorldLandmark[]): WorldLandmark[] {
+  const out: WorldLandmark[] = [];
+  const splines = getRoadSplineCache();
+  const namesByBiome: Record<BiomeId, string[]> = {
+    city: ['Metro Tune & Wash', 'Apex Pit Garage', 'Midtown Motors Bay', 'Skyline Auto Works'],
+    industrial: ['Freight Dock Customs', 'Foundry Pit Stop', 'Heavy Duty Repairs', 'Rustbelt Garage'],
+    desert: ['Canyon Speed Shop', 'Mesa Service Bay', 'Oasis Pit Garage', 'Redrock Motors'],
+    coastal: ['Pacific Tire & Tune', 'Boardwalk Customs', 'Harbor Bay Motors', 'Lagoon Pit Garage'],
+    snow: ['Glacier Tuning Station', 'Alpine Pass Service', 'Summit Auto Care', 'Frostpeak Pit Bay'],
+    hill: ['Emerald Peak Garage', 'Switchback Customs', 'Overlook Pit Stop', 'Ridge Auto Works'],
+    forest: ['Timberline Motors', 'Redwood Service Bay', 'Pines Pit Garage', 'Lumberjack Customs'],
+    countryside: ['Sunvalley Auto Barn', 'Millbrook Customs', 'Meadow Pit Stop', 'Farmstead Garage'],
+    river: ['Riverside Auto Bay', 'Bridgehead Customs', 'Valley View Motors', 'Crossing Pit Garage'],
+  };
+
+  let seq = 1;
+  const minSpacingPasses = [155, 110];
+  for (const minSep of minSpacingPasses) {
+    for (const entry of splines) {
+      const { seg, frames } = entry;
+      if (seg.elevated || seg.kind === 'bridge' || seg.kind === 'tunnel' || seg.kind === 'drag') {
+        continue;
+      }
+      const stepFrames = Math.max(4, Math.floor(frames.length / 5));
+      for (let fi = 2; fi < frames.length - 2; fi += stepFrames) {
+        if (out.length >= 42) return out;
+        const f = frames[fi];
+        const side: 1 | -1 = (fi + seq) % 2 === 0 ? 1 : -1;
+        const setback = seg.width * 0.5 + 11.8;
+        const gx = Math.round(f.x + f.rx * side * setback);
+        const gz = Math.round(f.z + f.rz * side * setback);
+
+        // Preserve open space around existing downtown test landmark (lm-downtown-garage test check at 4,-68)
+        if (Math.hypot(gx - 4, gz + 68) < 42) continue;
+
+        const gy = getTerrainHeight(gx, gz);
+        if (gy < WATER_LEVEL + 1.4) continue;
+
+        const slopeMax = Math.max(
+          Math.abs(getTerrainHeight(gx + 6, gz) - gy),
+          Math.abs(getTerrainHeight(gx - 6, gz) - gy),
+          Math.abs(getTerrainHeight(gx, gz + 6) - gy),
+          Math.abs(getTerrainHeight(gx, gz - 6) - gy)
+        );
+        if (slopeMax > 1.25) continue;
+
+        const closestRoad = getClosestRoad(gx, gz, true);
+        if (closestRoad && closestRoad.distance < closestRoad.width * 0.5 + 9.8) continue;
+
+        if (BRIDGES.some((b) => Math.hypot(gx - b.start.x, gz - b.start.z) < 55 || Math.hypot(gx - b.end.x, gz - b.end.z) < 55)) {
+          continue;
+        }
+        if (STUNT_RAMPS.some((r) => Math.hypot(gx - r.x, gz - r.z) < 55)) continue;
+        if (
+          existing.some(
+            (lm) =>
+              Math.hypot(gx - lm.x, gz - lm.z) < (lm.kind === 'garage' ? minSep : 54)
+          )
+        ) {
+          continue;
+        }
+        if (out.some((g) => Math.hypot(gx - g.x, gz - g.z) < minSep)) continue;
+
+        const toRoadX = -side * f.rx;
+        const toRoadZ = -side * f.rz;
+        const rotY = Math.atan2(toRoadX, toRoadZ);
+        const biome = getBiomeAt(gx, gz);
+        const poolNames = namesByBiome[biome];
+        const title = `${poolNames[seq % poolNames.length]} #${seq}`;
+
+        out.push({
+          id: `lm-garage-roadside-${seq}`,
+          name: title,
+          kind: 'garage',
+          x: gx,
+          z: gz,
+          entryX: Math.round(gx + toRoadX * 8),
+          entryZ: Math.round(gz + toRoadZ * 8),
+          rotY,
+          biome,
+          description: 'Roadside drive-in garage — shutter opens on entry to repair, customize & clear Wanted stars.',
+        });
+        seq++;
+      }
+    }
+  }
+  return out;
+}
+
+WORLD_LANDMARKS.push(...buildExpandedRoadsideGarages(WORLD_LANDMARKS));

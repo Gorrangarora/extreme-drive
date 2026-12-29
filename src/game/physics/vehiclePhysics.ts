@@ -267,14 +267,14 @@ export function solveVehicleDynamics(params: {
   const driftTurnBoost = input.handbrake ? 1.38 : 1.0;
   const yawRate = grounded
     ? input.steer *
-      sensitivity *
-      2.45 *
-      stats.handling *
-      lowSpeedCurve *
-      highSpeedDamp *
-      trailBrakeBoost *
-      driftTurnBoost *
-      reverseSign
+    sensitivity *
+    2.45 *
+    stats.handling *
+    lowSpeedCurve *
+    highSpeedDamp *
+    trailBrakeBoost *
+    driftTurnBoost *
+    reverseSign
     : input.steer * 0.35;
 
   const isDrifting =
@@ -446,9 +446,9 @@ export function stepRapierVehicleBody(params: {
       const bridgeOnWheel = isBridgeDeckActive(pos.y, wTerrY, surf);
       const roadLift =
         !bridgeOnWheel &&
-        surf.road &&
-        !surf.road.segment.elevated &&
-        surf.road.distance <= surf.road.width * 0.54
+          surf.road &&
+          !surf.road.segment.elevated &&
+          surf.road.distance <= surf.road.width * 0.54
           ? 0.075
           : 0.015;
       const smoothFloor = (bridgeOnWheel ? surf.height : wTerrY) + roadLift;
@@ -614,18 +614,19 @@ export function stepRapierVehicleBody(params: {
   simState.pitchVisual = dynamics.pitchVisual;
   simState.rollVisual = dynamics.rollVisual;
 
-  // ABS-style: keep more steering grip while braking hard
-  const absGrip = input.throttle < -0.5 && forwardSpeed > 10 && !input.handbrake ? 1.18 : 1;
+  // ABS-style: preserve steering bite under trail-braking
+  const absGrip = input.throttle < -0.5 && forwardSpeed > 10 && !input.handbrake ? 1.08 : 1;
   const driveImpX =
     (fwdX * dynamics.forwardAccel + rightX * dynamics.lateralForce * absGrip) * actualMass * dt;
   const driveImpZ =
     (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce * absGrip) * actualMass * dt;
   body.applyImpulse({ x: driveImpX, y: 0, z: driveImpZ }, true);
 
-  // Aerodynamic downforce grows with speed squared (up to 4 m/s^2), only while wheels touch ground
-  // In the air, pull down harder so the car does not float
-  const downforce = groundedCount > 0 ? 1.5 + Math.min((forwardSpeed / 60) ** 2, 1) * 6 : 7;
-  body.applyImpulse({ x: 0, y: -downforce * actualMass * dt, z: 0 }, true);
+  // Subtle high-speed grounded aero trim only above 122 km/h (never slams suspension or air jumps)
+  if (groundedCount > 0 && Math.abs(forwardSpeed) > 34) {
+    const aeroTrim = clamp(((Math.abs(forwardSpeed) - 34) / 45) ** 2, 0, 1) * 1.15;
+    body.applyImpulse({ x: 0, y: -aeroTrim * actualMass * dt, z: 0 }, true);
+  }
 
   const nextVel = body.linvel();
   const hSpeed = Math.hypot(nextVel.x, nextVel.z);
@@ -705,9 +706,9 @@ export function enforceVehiclePostStepGroundGuard(params: {
     const surfaceInfo = getDriveableSurfaceHeight(pos.x, pos.z);
     const roadLift =
       !isBridgeDeckActive(pos.y, terrainY, surfaceInfo) &&
-      surfaceInfo.road &&
-      !surfaceInfo.road.segment.elevated &&
-      surfaceInfo.road.distance <= surfaceInfo.road.width * 0.54
+        surfaceInfo.road &&
+        !surfaceInfo.road.segment.elevated &&
+        surfaceInfo.road.distance <= surfaceInfo.road.width * 0.54
         ? 0.075
         : 0.015;
     minSafeFloorY = isBridgeDeckActive(pos.y, terrainY, surfaceInfo)
@@ -733,9 +734,9 @@ export function enforceVehiclePostStepGroundGuard(params: {
       const bridgeOnWheel = isBridgeDeckActive(pos.y, cTerrain, cSurf);
       const roadLift =
         !bridgeOnWheel &&
-        cSurf.road &&
-        !cSurf.road.segment.elevated &&
-        cSurf.road.distance <= cSurf.road.width * 0.54
+          cSurf.road &&
+          !cSurf.road.segment.elevated &&
+          cSurf.road.distance <= cSurf.road.width * 0.54
           ? 0.075
           : 0.015;
       cornerFloorY = bridgeOnWheel ? cSurf.height : cTerrain + roadLift;

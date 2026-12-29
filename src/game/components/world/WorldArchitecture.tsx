@@ -198,8 +198,10 @@ function getIntersectionApronTexture(): THREE.CanvasTexture {
 
 function AnimatedServiceGarage({
   landmark,
+  isPhysicsActive,
 }: {
   landmark: (typeof WORLD_LANDMARKS)[number];
+  isPhysicsActive: boolean;
 }) {
   const shutterRef = useRef<THREE.Mesh>(null);
   const shutterBodyRef = useRef<RapierRigidBody>(null);
@@ -216,6 +218,7 @@ function AnimatedServiceGarage({
   const worldShutterBaseZ = landmark.z + Math.cos(rotY) * 5.45;
 
   useFrame((_, delta) => {
+    if (!isPhysicsActive) return;
     const dt = Math.min(delta, 0.05);
     const prox = getGarageProximity(liveTelemetry.x, liveTelemetry.z);
     const isNearThis = Boolean(prox && prox.landmark.id === landmark.id);
@@ -252,16 +255,18 @@ function AnimatedServiceGarage({
 
   return (
     <>
-      <RigidBody
-        ref={shutterBodyRef}
-        name="garage-shutter"
-        type="kinematicPosition"
-        colliders={false}
-        position={[worldShutterBaseX, gy + 2.25, worldShutterBaseZ]}
-        rotation={[0, rotY, 0]}
-      >
-        <CuboidCollider args={[5.4, 2.2, 0.48]} />
-      </RigidBody>
+      {isPhysicsActive && (
+        <RigidBody
+          ref={shutterBodyRef}
+          name="garage-shutter"
+          type="kinematicPosition"
+          colliders={false}
+          position={[worldShutterBaseX, gy + 2.25, worldShutterBaseZ]}
+          rotation={[0, rotY, 0]}
+        >
+          <CuboidCollider args={[5.4, 2.2, 0.48]} />
+        </RigidBody>
+      )}
       <group position={[landmark.x, gy, landmark.z]} rotation={[0, rotY, 0]}>
         {/* Smooth Flush Roadside Drive-In Apron Pad leading off Highway (with hillside foundation skirt) */}
         <mesh position={[0, -0.74, 5.5]} receiveShadow>
@@ -293,25 +298,44 @@ function AnimatedServiceGarage({
         </mesh>
 
         {/* Open-Bay Garage Structure: Left, Right & Rear Solid Walls (Front Bay is Open Behind Shutter!) */}
-        <RigidBody type="fixed" position={[-6.2, 3.2, -1]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[1.4, 6.4, 13]} />
-            <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
-          </mesh>
-        </RigidBody>
-        <RigidBody type="fixed" position={[6.2, 3.2, -1]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[1.4, 6.4, 13]} />
-            <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
-          </mesh>
-        </RigidBody>
-        <RigidBody type="fixed" position={[0, 3.2, -7.2]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[13.8, 6.4, 1.2]} />
-            <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.4} />
-          </mesh>
-        </RigidBody>
-        {/* Garage Roof Deck + Neon Signboard Canopy */}
+        {isPhysicsActive ? (
+          <>
+            <RigidBody type="fixed" position={[-6.2, 3.2, -1]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[1.4, 6.4, 13]} />
+                <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
+              </mesh>
+            </RigidBody>
+            <RigidBody type="fixed" position={[6.2, 3.2, -1]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[1.4, 6.4, 13]} />
+                <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
+              </mesh>
+            </RigidBody>
+            <RigidBody type="fixed" position={[0, 3.2, -7.2]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[13.8, 6.4, 1.2]} />
+                <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.4} />
+              </mesh>
+            </RigidBody>
+          </>
+        ) : (
+          <>
+            <mesh position={[-6.2, 3.2, -1]}>
+              <boxGeometry args={[1.4, 6.4, 13]} />
+              <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
+            </mesh>
+            <mesh position={[6.2, 3.2, -1]}>
+              <boxGeometry args={[1.4, 6.4, 13]} />
+              <meshStandardMaterial color="#1f2937" roughness={0.58} metalness={0.45} />
+            </mesh>
+            <mesh position={[0, 3.2, -7.2]}>
+              <boxGeometry args={[13.8, 6.4, 1.2]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.6} metalness={0.4} />
+            </mesh>
+          </>
+        )}
+        {/* Garage Roof Deck + Neon Signboard Canopy + Emerald Skyline Beacon */}
         <mesh position={[0, 6.65, -0.5]} castShadow receiveShadow>
           <boxGeometry args={[14.2, 0.9, 14.5]} />
           <meshStandardMaterial color="#0f172a" roughness={0.48} metalness={0.55} />
@@ -323,6 +347,10 @@ function AnimatedServiceGarage({
         <mesh position={[0, 5.4, -1]} rotation={[Math.PI / 2, 0, 0]}>
           <planeGeometry args={[8.5, 1.6]} />
           <meshBasicMaterial color="#e0f2fe" />
+        </mesh>
+        <mesh position={[0, 22, -0.5]}>
+          <cylinderGeometry args={[0.26, 0.26, 30, 6]} />
+          <meshBasicMaterial color="#10b981" transparent opacity={0.28} depthWrite={false} />
         </mesh>
 
         {/* Interior Diagnostic Tool Cabinets */}
@@ -701,7 +729,13 @@ export function WorldArchitecture({
   const streetLampPostRef = useRef<THREE.InstancedMesh>(null);
   const streetLampArmRef = useRef<THREE.InstancedMesh>(null);
   const streetLampBulbRef = useRef<THREE.InstancedMesh>(null);
-  const trafficSignalGroupRef = useRef<THREE.Group>(null);
+  const signalPoleRef = useRef<THREE.InstancedMesh>(null);
+  const signalArmRef = useRef<THREE.InstancedMesh>(null);
+  const signalHeadRef = useRef<THREE.InstancedMesh>(null);
+  const signalNsBulbRef = useRef<THREE.InstancedMesh>(null);
+  const signalEwBulbRef = useRef<THREE.InstancedMesh>(null);
+  const crosswalkRef = useRef<THREE.InstancedMesh>(null);
+  const lastSignalColorSyncRef = useRef(-1);
   const windmillBladeRef = useRef<THREE.Group>(null);
   const windmillBlade2Ref = useRef<THREE.Group>(null);
   const ferrisWheelRef = useRef<THREE.Group>(null);
@@ -749,25 +783,57 @@ export function WorldArchitecture({
   );
 
   const gpsBeaconRef = useRef<THREE.Mesh>(null);
-  const pedestrianInstRef = useRef<THREE.InstancedMesh>(null);
   const coneInstRef = useRef<THREE.InstancedMesh>(null);
   const propDummyRef = useRef(new THREE.Object3D());
 
-  const pedestrians = useMemo(
+  // 136 Instanced Corner Traffic Light Poles & Heads across 34 Intersections (only 5 draw calls!)
+  const signalMasts = useMemo(() => {
+    const out: Array<{ intIdx: number; x: number; y: number; z: number; rotY: number }> = [];
+    const corners: Array<[number, number, number]> = [
+      [13.8, 13.8, 0],
+      [-13.8, 13.8, Math.PI / 2],
+      [-13.8, -13.8, Math.PI],
+      [13.8, -13.8, -Math.PI / 2],
+    ];
+    CITY_SIGNAL_INTERSECTIONS.forEach((inter, intIdx) => {
+      for (const [ox, oz, rotY] of corners) {
+        const sx = inter.x + ox;
+        const sz = inter.z + oz;
+        out.push({ intIdx, x: sx, y: getTerrainHeight(sx, sz), z: sz, rotY });
+      }
+    });
+    return out;
+  }, []);
+
+  const crosswalkStripes = useMemo(() => {
+    const out: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+    for (const inter of CITY_SIGNAL_INTERSECTIONS) {
+      const y = getTerrainHeight(inter.x, inter.z) + 0.11;
+      for (const off of [-12, 12]) {
+        for (const s of [-5, -2.5, 0, 2.5, 5]) {
+          out.push({ x: inter.x + s, y, z: inter.z + off, rotY: 0 });
+          out.push({ x: inter.x + off, y: y + 0.015, z: inter.z + s, rotY: Math.PI / 2 });
+        }
+      }
+    }
+    return out;
+  }, []);
+
+  const activeSignalColliders = useMemo(
     () =>
-      Array.from({ length: 48 }).map((_, i) => {
-        const alongX = i % 2 === 0;
-        const lane = i % 4 === 0 ? -13.5 : i % 4 === 1 ? 13.5 : i % 4 === 2 ? -153.5 : 153.5;
-        const pos = -260 + ((i * 37) % 520);
-        return {
-          x: alongX ? pos : lane,
-          z: alongX ? lane : pos,
-          vx: alongX ? (i % 2 === 0 ? 1.3 : -1.3) : 0,
-          vz: alongX ? 0 : i % 2 === 0 ? 1.3 : -1.3,
-          phase: i * 0.65,
-        };
-      }),
-    []
+      signalMasts.filter(
+        (m) => Math.abs(m.x - chunkCenterX) <= 440 && Math.abs(m.z - chunkCenterZ) <= 440
+      ),
+    [signalMasts, chunkCenterX, chunkCenterZ]
+  );
+
+  const visibleGarages = useMemo(
+    () =>
+      WORLD_LANDMARKS.filter((lm) => lm.kind === 'garage').map((lm) => ({
+        lm,
+        dist: Math.hypot(lm.x - chunkCenterX, lm.z - chunkCenterZ),
+      })),
+    [chunkCenterX, chunkCenterZ]
   );
 
   const trafficCones = useMemo(
@@ -814,7 +880,65 @@ export function WorldArchitecture({
       streetLampArmRef.current.instanceMatrix.needsUpdate = true;
       streetLampBulbRef.current.instanceMatrix.needsUpdate = true;
     }
-  }, [streetLampPositions]);
+
+    if (
+      signalPoleRef.current &&
+      signalArmRef.current &&
+      signalHeadRef.current &&
+      signalNsBulbRef.current &&
+      signalEwBulbRef.current
+    ) {
+      const initCol = new THREE.Color();
+      signalMasts.forEach((m, idx) => {
+        const c = Math.cos(m.rotY);
+        const s = Math.sin(m.rotY);
+        dummy.position.set(m.x, m.y + 4.2, m.z);
+        dummy.rotation.set(0, m.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        signalPoleRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        // Cantilever arm reaching inward (-2.6 X local)
+        dummy.position.set(m.x - 2.6 * c, m.y + 7.8, m.z + 2.6 * s);
+        dummy.rotation.set(0, m.rotY, Math.PI / 2);
+        dummy.updateMatrix();
+        signalArmRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(m.x - 3.0 * c, m.y + 7.45, m.z + 3.0 * s);
+        dummy.rotation.set(0, m.rotY, 0);
+        dummy.updateMatrix();
+        signalHeadRef.current!.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(m.x - 4.0 * c, m.y + 7.1, m.z + 4.0 * s);
+        dummy.updateMatrix();
+        signalNsBulbRef.current!.setMatrixAt(idx, dummy.matrix);
+        signalNsBulbRef.current!.setColorAt(idx, initCol.set('#16a34a'));
+
+        dummy.position.set(m.x - 2.0 * c, m.y + 7.1, m.z + 2.0 * s);
+        dummy.updateMatrix();
+        signalEwBulbRef.current!.setMatrixAt(idx, dummy.matrix);
+        signalEwBulbRef.current!.setColorAt(idx, initCol.set('#dc2626'));
+      });
+      signalPoleRef.current.instanceMatrix.needsUpdate = true;
+      signalArmRef.current.instanceMatrix.needsUpdate = true;
+      signalHeadRef.current.instanceMatrix.needsUpdate = true;
+      signalNsBulbRef.current.instanceMatrix.needsUpdate = true;
+      signalEwBulbRef.current.instanceMatrix.needsUpdate = true;
+      if (signalNsBulbRef.current.instanceColor) signalNsBulbRef.current.instanceColor.needsUpdate = true;
+      if (signalEwBulbRef.current.instanceColor) signalEwBulbRef.current.instanceColor.needsUpdate = true;
+    }
+
+    if (crosswalkRef.current) {
+      crosswalkStripes.forEach((st, idx) => {
+        dummy.position.set(st.x, st.y, st.z);
+        dummy.rotation.set(-Math.PI / 2, 0, st.rotY);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        crosswalkRef.current!.setMatrixAt(idx, dummy.matrix);
+      });
+      crosswalkRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, [streetLampPositions, signalMasts, crosswalkStripes]);
 
   useFrame((state, delta) => {
     if (windmillBladeRef.current) windmillBladeRef.current.rotation.z += delta * 0.9;
@@ -822,23 +946,26 @@ export function WorldArchitecture({
     if (ferrisWheelRef.current) ferrisWheelRef.current.rotation.z += delta * 0.28;
     if (carouselRef.current) carouselRef.current.rotation.y += delta * 0.9;
 
-    if (trafficSignalGroupRef.current) {
-      const children = trafficSignalGroupRef.current.children;
-      for (let i = 0; i < children.length; i++) {
-        const sig = getTrafficSignalState(state.clock.elapsedTime, i);
-        const nsBulb = children[i].getObjectByName('ns_lamp') as THREE.Mesh | undefined;
-        const ewBulb = children[i].getObjectByName('ew_lamp') as THREE.Mesh | undefined;
-        if (nsBulb) {
-          (nsBulb.material as THREE.MeshBasicMaterial).color.set(
-            sig.ns === 'green' ? '#16a34a' : sig.ns === 'yellow' ? '#d97706' : '#dc2626'
-          );
-        }
-        if (ewBulb) {
-          (ewBulb.material as THREE.MeshBasicMaterial).color.set(
-            sig.ew === 'green' ? '#16a34a' : sig.ew === 'yellow' ? '#d97706' : '#dc2626'
-          );
-        }
+    if (
+      signalNsBulbRef.current &&
+      signalEwBulbRef.current &&
+      Math.abs(state.clock.elapsedTime - lastSignalColorSyncRef.current) > 0.25
+    ) {
+      lastSignalColorSyncRef.current = state.clock.elapsedTime;
+      const c = new THREE.Color();
+      for (let i = 0; i < signalMasts.length; i++) {
+        const sig = getTrafficSignalState(state.clock.elapsedTime, signalMasts[i].intIdx);
+        signalNsBulbRef.current.setColorAt(
+          i,
+          c.set(sig.ns === 'green' ? '#16a34a' : sig.ns === 'yellow' ? '#d97706' : '#dc2626')
+        );
+        signalEwBulbRef.current.setColorAt(
+          i,
+          c.set(sig.ew === 'green' ? '#16a34a' : sig.ew === 'yellow' ? '#d97706' : '#dc2626')
+        );
       }
+      if (signalNsBulbRef.current.instanceColor) signalNsBulbRef.current.instanceColor.needsUpdate = true;
+      if (signalEwBulbRef.current.instanceColor) signalEwBulbRef.current.instanceColor.needsUpdate = true;
     }
 
     if (streetLampBulbRef.current) {
@@ -858,34 +985,6 @@ export function WorldArchitecture({
       } else {
         gpsBeaconRef.current.visible = false;
       }
-    }
-
-    // Animate ambient sidewalk pedestrians (scatter when player drives close)
-    if (pedestrianInstRef.current) {
-      const dummy = propDummyRef.current;
-      const tNow = state.clock.elapsedTime;
-      for (let i = 0; i < pedestrians.length; i++) {
-        const p = pedestrians[i];
-        const dx = p.x - liveTelemetry.x;
-        const dz = p.z - liveTelemetry.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < 10 && dist > 0.1) {
-          p.x += (dx / dist) * delta * 5.2;
-          p.z += (dz / dist) * delta * 5.2;
-        } else {
-          p.x += p.vx * delta;
-          p.z += p.vz * delta;
-          if (Math.abs(p.x) > 290) p.vx = -p.vx;
-          if (Math.abs(p.z) > 290) p.vz = -p.vz;
-        }
-        const bob = Math.abs(Math.sin(tNow * 6 + p.phase)) * 0.12;
-        dummy.position.set(p.x, 2.95 + bob, p.z);
-        dummy.rotation.set(0, Math.atan2(p.vx, p.vz), 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        pedestrianInstRef.current.setMatrixAt(i, dummy.matrix);
-      }
-      pedestrianInstRef.current.instanceMatrix.needsUpdate = true;
     }
 
     // Animate knockable traffic cones around stunt runways
@@ -1186,89 +1285,42 @@ export function WorldArchitecture({
       {/* 4. DEPTH-AWARE GERSTNER WATER SHADER */}
       <WaterSystem />
 
-      {/* 6. TRAFFIC SIGNAL GANTRIES WITH REAL PHYSICAL POLES + ZEBRA CROSSWALKS */}
-      <group ref={trafficSignalGroupRef}>
-        {CITY_SIGNAL_INTERSECTIONS.map((inter) => (
-          <group key={inter.id} position={[inter.x, 2.0, inter.z]}>
-            {/* Multi-bar 4-Way Zebra Crosswalk */}
-            {[-12, 12].map((off, ci) =>
-              [-5, -2.5, 0, 2.5, 5].map((stripeX, si) => (
-                <mesh
-                  key={`ns-${ci}-${si}`}
-                  position={[stripeX, 0.1, off]}
-                  rotation={[-Math.PI / 2, 0, 0]}
-                  renderOrder={30}
-                >
-                  <planeGeometry args={[1.1, 2.6]} />
-                  <meshStandardMaterial
-                    color="#e2e8f0"
-                    roughness={0.85}
-                    polygonOffset
-                    polygonOffsetFactor={-1}
-                    polygonOffsetUnits={-100}
-                  />
-                </mesh>
-              ))
-            )}
-            {[-12, 12].map((off, ci) =>
-              [-5, -2.5, 0, 2.5, 5].map((stripeZ, si) => (
-                <mesh
-                  key={`ew-${ci}-${si}`}
-                  position={[off, 0.25, stripeZ]}
-                  rotation={[-Math.PI / 2, 0, 0]}
-                  renderOrder={30}
-                >
-                  <planeGeometry args={[2.6, 1.1]} />
-                  <meshStandardMaterial
-                    color="#e2e8f0"
-                    roughness={0.85}
-                    polygonOffset
-                    polygonOffsetFactor={-30}
-                    polygonOffsetUnits={-12}
-                  />
-                </mesh>
-              ))
-            )}
-            {/* Corner Red Phone Booth & Bus Shelter Glass Bench cleanly on Sidewalks */}
-            <mesh position={[-17.2, 1.35, -17.2]} castShadow>
-              <boxGeometry args={[1.1, 2.7, 1.1]} />
-              <meshStandardMaterial color="#dc2626" roughness={0.45} />
-            </mesh>
-            <mesh position={[-17.2, 1.4, 17.4]} castShadow>
-              <boxGeometry args={[3.4, 2.6, 1.5]} />
-              <meshStandardMaterial color="#38bdf8" transparent opacity={0.38} roughness={0.15} />
-            </mesh>
-            <mesh position={[-17.2, 2.75, 17.4]} castShadow>
-              <boxGeometry args={[3.8, 0.22, 1.9]} />
-              <meshStandardMaterial color="#334155" roughness={0.6} />
-            </mesh>
-            {/* Physical Steel Signal Pole firmly behind Curb */}
-            <RigidBody type="fixed" position={[13.8, 4.2, 13.8]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.2, 0.26, 8.4, 10]} />
-                <meshStandardMaterial color="#1f2937" metalness={0.75} roughness={0.35} />
-              </mesh>
-            </RigidBody>
-            {/* Mast Arm & Signal Head */}
-            <mesh position={[11.2, 7.8, 13.8]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.1, 0.12, 5.4, 8]} />
-              <meshStandardMaterial color="#1f2937" metalness={0.75} roughness={0.35} />
-            </mesh>
-            <mesh position={[10.8, 7.45, 13.8]}>
-              <boxGeometry args={[3.4, 0.65, 0.55]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.6} />
-            </mesh>
-            <mesh name="ns_lamp" position={[9.8, 7.1, 13.8]}>
-              <sphereGeometry args={[0.35, 10, 10]} />
-              <meshBasicMaterial color="#16a34a" />
-            </mesh>
-            <mesh name="ew_lamp" position={[11.8, 7.1, 13.8]}>
-              <sphereGeometry args={[0.35, 10, 10]} />
-              <meshBasicMaterial color="#dc2626" />
-            </mesh>
-          </group>
+      {/* 6. 136 INSTANCED TRAFFIC SIGNAL GANTRIES + CHUNK-CULLED POLES + ZEBRA CROSSWALKS */}
+      <RigidBody type="fixed" colliders={false}>
+        {activeSignalColliders.map((m, idx) => (
+          <CuboidCollider key={`sig-col-${idx}`} position={[m.x, m.y + 4.2, m.z]} args={[0.26, 4.2, 0.26]} />
         ))}
-      </group>
+      </RigidBody>
+      <instancedMesh ref={signalPoleRef} args={[undefined, undefined, signalMasts.length]} castShadow>
+        <cylinderGeometry args={[0.2, 0.26, 8.4, 8]} />
+        <meshStandardMaterial color="#1f2937" metalness={0.75} roughness={0.35} />
+      </instancedMesh>
+      <instancedMesh ref={signalArmRef} args={[undefined, undefined, signalMasts.length]}>
+        <cylinderGeometry args={[0.1, 0.12, 5.4, 6]} />
+        <meshStandardMaterial color="#1f2937" metalness={0.75} roughness={0.35} />
+      </instancedMesh>
+      <instancedMesh ref={signalHeadRef} args={[undefined, undefined, signalMasts.length]}>
+        <boxGeometry args={[3.4, 0.65, 0.55]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.6} />
+      </instancedMesh>
+      <instancedMesh ref={signalNsBulbRef} args={[undefined, undefined, signalMasts.length]}>
+        <sphereGeometry args={[0.35, 8, 8]} />
+        <meshBasicMaterial />
+      </instancedMesh>
+      <instancedMesh ref={signalEwBulbRef} args={[undefined, undefined, signalMasts.length]}>
+        <sphereGeometry args={[0.35, 8, 8]} />
+        <meshBasicMaterial />
+      </instancedMesh>
+      <instancedMesh ref={crosswalkRef} args={[undefined, undefined, crosswalkStripes.length]} renderOrder={30}>
+        <planeGeometry args={[1.1, 2.6]} />
+        <meshStandardMaterial
+          color="#e2e8f0"
+          roughness={0.85}
+          polygonOffset
+          polygonOffsetFactor={-1}
+          polygonOffsetUnits={-100}
+        />
+      </instancedMesh>
 
       {/* PHYSICAL STREET LIGHT POLES + CANTILEVER ARMS + BULBS (Chunk-Culled Colliders) */}
       <RigidBody type="fixed" colliders={false}>
@@ -1760,10 +1812,12 @@ export function WorldArchitecture({
         </RigidBody>
       </group>
 
-      {/* Roadside Animated-Shutter Service Garages (Flush beside Highways for Easy Repair & Modify) */}
-      {WORLD_LANDMARKS.filter((lm) => lm.kind === 'garage').map((gLm) => (
-        <AnimatedServiceGarage key={gLm.id} landmark={gLm} />
-      ))}
+      {/* Roadside Animated-Shutter Service Garages (10x Coverage Across All 9 Biomes) */}
+      {visibleGarages.map(({ lm, dist }) =>
+        dist <= 950 ? (
+          <AnimatedServiceGarage key={lm.id} landmark={lm} isPhysicsActive={dist <= 450} />
+        ) : null
+      )}
 
       {/* 7. INDUSTRIAL FACTORIES (PITCHED ROOFS, VENTS), STORAGE TANKS, PIPELINES & POWER PYLONS */}
       {industrialStructures.map((ind, idx) => (
@@ -2075,11 +2129,7 @@ export function WorldArchitecture({
         <meshBasicMaterial color="#fbbf24" transparent opacity={0.38} side={THREE.DoubleSide} />
       </mesh>
 
-      {/* Ambient Sidewalk Pedestrians & Knockable Stunt Traffic Cones */}
-      <instancedMesh ref={pedestrianInstRef} args={[undefined, undefined, pedestrians.length]}>
-        <capsuleGeometry args={[0.26, 1.05, 4, 8]} />
-        <meshStandardMaterial color="#38bdf8" roughness={0.75} />
-      </instancedMesh>
+      {/* Knockable Stunt Traffic Cones (Pedestrians & Signal Police handled by CrowdAndPolice) */}
       <instancedMesh ref={coneInstRef} args={[undefined, undefined, trafficCones.length]} castShadow>
         <coneGeometry args={[0.28, 0.85, 8]} />
         <meshStandardMaterial color="#f97316" roughness={0.55} />

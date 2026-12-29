@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { WetRoadReflection } from './world/WetRoadReflection';
+import { TyreSmoke } from './world/TyreSmoke';
 import { RoadScenery } from './world/RoadScenery';
 import { QualityGovernor } from './QualityGovernor';
 import { Landmarks } from './world/Landmarks';
@@ -12,7 +13,7 @@ import { CoastZone } from './world/CoastZone';
 import { ExhaustBackfire } from './world/ExhaustBackfire';
 import { ZoneDressing } from './world/ZoneDressing';
 import { StuntParks } from './world/StuntParks';
-import { RepairGarages } from './world/RepairGarages';
+import { CrowdAndPolice } from './world/CrowdAndPolice';
 import { SurfaceDetail } from './rendering/SurfaceDetail';
 import { PostFX } from './rendering/PostFX';
 import {
@@ -210,7 +211,7 @@ export default function GameCanvas() {
                 <CoastZone />
                 <ExhaustBackfire />
                 <ArticulatedIKProps />
-                <RepairGarages />
+                <CrowdAndPolice />
                 <WorldArchitecture
                   playerChunkX={playerChunk.cx}
                   playerChunkZ={playerChunk.cz}
@@ -248,6 +249,7 @@ export default function GameCanvas() {
             />
 
             <CombatVFXRenderer />
+            <TyreSmoke />
             <QualityGovernor />
           </Physics>
 

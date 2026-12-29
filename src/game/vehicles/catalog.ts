@@ -959,11 +959,11 @@ export function computeEffectiveStats(
   return {
     ...base.stats,
     // Fast real physics top speed while keeping speedometer readout realistic (<= 150 km/h)
-    topSpeedKmh: Math.round(base.stats.topSpeedKmh * (1 + u.engine * 0.04)),
+    topSpeedKmh: Math.round(base.stats.topSpeedKmh * (1 + u.engine * 0.03)),
     displayMaxKmh: Math.min(150, Math.round(base.stats.displayMaxKmh * (1 + u.engine * 0.02))),
-    acceleration: base.stats.acceleration * (1 + u.engine * 0.09),
-    handling: base.stats.handling * (1 + u.handling * 0.07),
-    braking: base.stats.braking * (1 + u.brakes * 0.09),
+    acceleration: base.stats.acceleration * (1 + u.engine * 0.07),
+    handling: base.stats.handling * (1 + u.handling * 0.055),
+    braking: base.stats.braking * (1 + u.brakes * 0.06),
     nitroCapacity: base.stats.nitroCapacity * (1 + u.nitro * 0.08),
     nitroPower: Math.min(1.45, base.stats.nitroPower + u.nitro * 0.025),
     maxHealth: Math.round(base.stats.maxHealth * (1 + u.armor * 0.08)),

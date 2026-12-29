@@ -182,6 +182,7 @@ export function PlayerCar({
   const prevHorizSpeedMsRef = useRef(0);
   const prevVelRef = useRef({ x: 0, z: 0 });
   const crashDamageCdRef = useRef(0);
+  const lastColliderHitAtRef = useRef(0);
   const prevHeadingRef = useRef(spawnHeading);
   const accumSpinRadRef = useRef(0);
   const airRollRef = useRef(0);
@@ -718,8 +719,14 @@ export function PlayerCar({
     const dvx = vel.x - prevVelRef.current.x;
     const dvz = vel.z - prevVelRef.current.z;
     prevVelRef.current = { x: vel.x, z: vel.z };
+    const isBrakingOrHandbrake =
+      latestInputRef.current.handbrake || latestInputRef.current.throttle < -0.1;
+    const recentRealCollider = performance.now() - lastColliderHitAtRef.current < 180;
+    const decelRate = speedDropMs / Math.max(dt, 0.016);
     if (
-      speedDropMs > 7.8 &&
+      speedDropMs > 8.4 &&
+      (!isBrakingOrHandbrake || recentRealCollider) &&
+      (recentRealCollider || decelRate > 140) &&
       crashDamageCdRef.current <= 0 &&
       !isDead &&
       !controlsLocked
@@ -788,8 +795,9 @@ export function PlayerCar({
     skidTickRef.current += dt;
     const isOffroadDust =
       (surfaceInfo.surface === 'dirt' || surfaceInfo.surface === 'sand') && speedKmh > 35;
+    const isHandbrakeSlide = latestInputRef.current.handbrake && horizSpeedMs > 5.0;
 
-    if (dryContact && (sim.isDrifting || isOffroadDust) && smokeTickRef.current > 0.05) {
+    if (dryContact && (sim.isDrifting || isHandbrakeSlide || isOffroadDust) && smokeTickRef.current > 0.04) {
       smokeTickRef.current = 0;
       const rearX = pos.x - fwdX * def.dimensions.wheelBase;
       const rearZ = pos.z - fwdZ * def.dimensions.wheelBase;
@@ -797,17 +805,17 @@ export function PlayerCar({
         rearX + rightX * def.dimensions.trackWidth,
         pos.y,
         rearZ + rightZ * def.dimensions.trackWidth,
-        isOffroadDust && !sim.isDrifting
+        isOffroadDust && !sim.isDrifting && !isHandbrakeSlide
       );
       spawnTireSmoke(
         rearX - rightX * def.dimensions.trackWidth,
         pos.y,
         rearZ - rightZ * def.dimensions.trackWidth,
-        isOffroadDust && !sim.isDrifting
+        isOffroadDust && !sim.isDrifting && !isHandbrakeSlide
       );
     }
 
-    if (dryContact && sim.isDrifting && skidTickRef.current > 0.04) {
+    if (dryContact && (sim.isDrifting || isHandbrakeSlide) && skidTickRef.current > 0.035) {
       skidTickRef.current = 0;
       const rearX = pos.x - fwdX * def.dimensions.wheelBase;
       const rearZ = pos.z - fwdZ * def.dimensions.wheelBase;
@@ -1329,12 +1337,17 @@ export function PlayerCar({
           otherName === 'terrain-chunk' ||
           otherName === 'bridge-deck' ||
           otherName === 'road-surface' ||
-          otherName === 'stunt-ramp'
+          otherName === 'stunt-ramp' ||
+          otherName === 'garage-apron'
         ) {
           return;
         }
+        lastColliderHitAtRef.current = performance.now();
         const speed = Math.max(liveTelemetry.speedKmh, peakRecentSpeedKmhRef.current);
-        if (speed > 38) {
+        if (speed > 38 && !latestInputRef.current.handbrake) {
+          audioEngine.playImpact(clamp(speed / 160, 0.2, 1));
+          spawnCollisionSparks(liveTelemetry.x, liveTelemetry.y + 0.6, liveTelemetry.z, 10);
+        } else if (speed > 55 && payload.other.rigidBodyObject?.name) {
           audioEngine.playImpact(clamp(speed / 160, 0.2, 1));
           spawnCollisionSparks(liveTelemetry.x, liveTelemetry.y + 0.6, liveTelemetry.z, 10);
         }

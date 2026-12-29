@@ -27,6 +27,8 @@ export interface TrafficVehicleState {
   direction: 1 | -1;
   laneSide: 1 | -1;
   extraLaneOffset: number;
+  blockedTimer: number;
+  overtakeSide: 1 | -1;
   x: number;
   y: number;
   z: number;
@@ -55,15 +57,24 @@ export interface TrafficIntersection {
 }
 
 export const CITY_SIGNAL_INTERSECTIONS: TrafficIntersection[] = [
-  { id: 'int-0-0', x: 0, z: 0 },
-  { id: 'int-140-0', x: 140, z: 0 },
-  { id: 'int-n140-0', x: -140, z: 0 },
-  { id: 'int-0-140', x: 0, z: 140 },
-  { id: 'int-0-n140', x: 0, z: -140 },
-  { id: 'int-140-140', x: 140, z: 140 },
-  { id: 'int-n140-140', x: -140, z: 140 },
-  { id: 'int-140-n140', x: 140, z: -140 },
-  { id: 'int-n140-n140', x: -140, z: -140 },
+  // Full 5x5 Downtown & Beltway Urban Signal Grid (25 intersections x 4 corners = 100 corner signals)
+  ...[-280, -140, 0, 140, 280].flatMap((x) =>
+    [-280, -140, 0, 140, 280].map((z) => ({
+      id: `int-${x < 0 ? `n${Math.abs(x)}` : x}-${z < 0 ? `n${Math.abs(z)}` : z}`,
+      x,
+      z,
+    }))
+  ),
+  // Midtown, Market, Amusement, Industrial & Coastal Highway Signals (9 more x 4 corners = +36 signals -> 136 total!)
+  { id: 'int-n380-n140', x: -380, z: -140 },
+  { id: 'int-380-n140', x: 380, z: -140 },
+  { id: 'int-n380-140', x: -380, z: 140 },
+  { id: 'int-520-144', x: 520, z: 144 },
+  { id: 'int-820-0', x: 820, z: 0 },
+  { id: 'int-1120-0', x: 1120, z: 0 },
+  { id: 'int-1280-0', x: 1280, z: 0 },
+  { id: 'int-1280-320', x: 1280, z: 320 },
+  { id: 'int-n780-0', x: -780, z: 0 },
 ];
 
 export type LightColor = 'green' | 'yellow' | 'red';
@@ -79,18 +90,24 @@ export function getTrafficSignalState(
   return { ns: 'red', ew: 'yellow' };
 }
 
-// Realistic automotive paint colors (muted metallics, grays, whites, dark blues, burgundy)
+// Vibrant + Realistic automotive finish palette across new GLB traffic cars & bikes
 const REALISTIC_CAR_COLORS = [
-  '#e4e4e7', // Pearl White
+  '#f1f5f9', // Alpine Pearl White
+  '#be191e', // Solaris Crimson
+  '#0284c7', // Miami Cobalt
   '#1f2937', // Graphite Gray
-  '#475569', // Metallic Slate
-  '#1e3a8a', // Deep Navy
-  '#7f1d1d', // Burgundy Metallic
-  '#0f172a', // Obsidian Black
+  '#eab308', // Solar Yellow
+  '#ea580c', // Apex Orange
+  '#124e3a', // British Racing Green
+  '#7c3aed', // Phantom Violet
+  '#06b6d4', // Cyber Cyan
   '#94a3b8', // Silver Metallic
-  '#14532d', // British Racing Green
-  '#78350f', // Bronze Metallic
-  '#374151', // Gunmetal
+  '#69121e', // Royal Maroon
+  '#28aa2d', // Venom Green
+  '#d4a028', // Champagne Gold
+  '#334155', // Slate Metallic
+  '#db2777', // Magenta Pulse
+  '#1e3a8a', // Deep Navy
 ];
 
 export function getTrafficMass(kind: TrafficVehicleKind): number {
@@ -128,38 +145,38 @@ export function getTrafficSlotSpec(idx: number): {
   const mod = idx % 16;
   if (mod === 0 || mod === 11) kind = 'police';
   else if (mod === 3) kind = 'bus';
-  else if (mod === 6 || mod === 14) kind = 'truck';
+  else if (mod === 6) kind = 'truck';
   else if (mod === 4 || mod === 12) kind = 'delivery';
   else if (mod === 2) kind = 'suv';
-  else if (mod === 8) kind = 'jeep';
-  else if (mod === 15) kind = 'bike';
+  else if (mod === 8 || mod === 14) kind = 'jeep';
+  else if (mod === 9 || mod === 15) kind = 'bike';
   else if (mod === 5 || mod === 13) kind = 'coupe';
   else if (mod === 7 || mod === 10) kind = 'compact';
 
-  const color = REALISTIC_CAR_COLORS[idx % REALISTIC_CAR_COLORS.length];
+  const color = REALISTIC_CAR_COLORS[(idx * 5) % REALISTIC_CAR_COLORS.length];
 
   switch (kind) {
     case 'bus':
-      return { kind, color: '#cbd5e1', w: 2.38, h: 2.65, l: 8.8 };
+      return { kind, color, w: 2.2, h: 1.88, l: 5.15 };
     case 'truck':
-      return { kind, color: '#9a3412', w: 2.4, h: 2.55, l: 7.4 };
+      return { kind, color, w: 2.22, h: 1.94, l: 5.23 };
     case 'delivery':
-      return { kind, color: '#e2e8f0', w: 2.12, h: 2.15, l: 5.4 };
+      return { kind, color, w: 2.15, h: 1.84, l: 5.05 };
     case 'jeep':
-      return { kind, color: idx % 3 === 0 ? '#2b5b75' : '#f4f4f5', w: 2.04, h: 1.7, l: 4.55 };
+      return { kind, color, w: 1.82, h: 1.62, l: 3.9 };
     case 'suv':
-      return { kind, color, w: 2.02, h: 1.56, l: 4.6 };
+      return { kind, color, w: 2.12, h: 1.82, l: 4.95 };
     case 'bike':
-      return { kind, color: idx % 2 === 0 ? '#16a34a' : '#dc2626', w: 0.85, h: 1.12, l: 2.25 };
+      return { kind, color, w: 0.96, h: 1.28, l: 2.16 };
     case 'coupe':
-      return { kind, color, w: 1.92, h: 1.16, l: 4.35 };
+      return { kind, color, w: 2.04, h: 1.32, l: 4.65 };
     case 'compact':
-      return { kind, color, w: 1.78, h: 1.32, l: 3.85 };
+      return { kind, color, w: 1.96, h: 1.28, l: 4.42 };
     case 'police':
-      return { kind, color: '#111827', w: 1.94, h: 1.3, l: 4.55 };
+      return { kind, color: '#0f172a', w: 2.05, h: 1.42, l: 4.75 };
     case 'sedan':
     default:
-      return { kind, color, w: 1.88, h: 1.28, l: 4.45 };
+      return { kind, color, w: 2.04, h: 1.4, l: 4.62 };
   }
 }
 
@@ -197,91 +214,163 @@ function getSegmentWaypoint(
   };
 }
 
-function findNearestRoadSpawnNearPlayer(
+function findDistributedRoadSpawn(
   playerX: number,
   playerZ: number,
-  minDist = 85,
-  maxDist = 370
-): { segmentIndex: number; nodeIndex: number; laneSide: 1 | -1 } {
-  const candidates: Array<{ segmentIndex: number; nodeIndex: number }> = [];
+  existingPool: TrafficVehicleState[],
+  minPlayerDist = 95,
+  maxPlayerDist = 420,
+  minVehicleSep = 30
+): {
+  segmentIndex: number;
+  nodeIndex: number;
+  laneSide: 1 | -1;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+} {
+  interface CandidatePoint {
+    segmentIndex: number;
+    nodeIndex: number;
+    laneSide: 1 | -1;
+    x: number;
+    z: number;
+    heading: number;
+    segCount: number;
+    minTrafficDist: number;
+  }
 
+  const segUsage = new Map<number, number>();
+  for (const tv of existingPool) {
+    if (!tv.alive) continue;
+    segUsage.set(tv.segmentIndex, (segUsage.get(tv.segmentIndex) ?? 0) + 1);
+  }
+
+  const candidates: CandidatePoint[] = [];
   for (const entry of ELIGIBLE_TRAFFIC_SEGMENTS) {
     const pts = entry.seg.points;
-    for (let n = 0; n < pts.length; n++) {
-      const d = Math.hypot(pts[n].x - playerX, pts[n].z - playerZ);
-      if (d >= minDist && d <= maxDist) {
-        candidates.push({ segmentIndex: entry.idx, nodeIndex: n });
+    const subCount = entry.seg.closed ? pts.length : pts.length - 1;
+    for (let n = 0; n < subCount; n++) {
+      const a = pts[n];
+      const b = pts[(n + 1) % pts.length];
+      for (const t of [0.22, 0.55, 0.85]) {
+        const px = a.x + (b.x - a.x) * t;
+        const pz = a.z + (b.z - a.z) * t;
+        const pd = Math.hypot(px - playerX, pz - playerZ);
+        if (pd < minPlayerDist || pd > maxPlayerDist) continue;
+
+        const laneSide: 1 | -1 = Math.random() > 0.5 ? 1 : -1;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = -dz / len;
+        const nz = dx / len;
+        const offset = Math.min(4.6, entry.seg.width * 0.24) * laneSide;
+        const sx = px + nx * offset;
+        const sz = pz + nz * offset;
+        const dirX = laneSide === 1 ? dx : -dx;
+        const dirZ = laneSide === 1 ? dz : -dz;
+
+        let minTd = Infinity;
+        for (const tv of existingPool) {
+          if (!tv.alive) continue;
+          const d = Math.hypot(sx - tv.x, sz - tv.z);
+          if (d < minTd) minTd = d;
+        }
+
+        if (minTd >= minVehicleSep) {
+          candidates.push({
+            segmentIndex: entry.idx,
+            nodeIndex: laneSide === 1 ? n : (n + 1) % pts.length,
+            laneSide,
+            x: sx,
+            z: sz,
+            heading: Math.atan2(dirX, dirZ),
+            segCount: segUsage.get(entry.idx) ?? 0,
+            minTrafficDist: minTd,
+          });
+        }
       }
     }
   }
 
   if (candidates.length > 0) {
-    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    // Strongly favor underpopulated road segments so cars never clump on a single street!
+    candidates.sort((c1, c2) => c1.segCount - c2.segCount || c2.minTrafficDist - c1.minTrafficDist);
+    const poolSlice = candidates.slice(0, Math.max(1, Math.min(10, candidates.length)));
+    const pick = poolSlice[Math.floor(Math.random() * poolSlice.length)];
+    const surf = getDriveableSurfaceHeight(pick.x, pick.z);
     return {
       segmentIndex: pick.segmentIndex,
       nodeIndex: pick.nodeIndex,
-      laneSide: Math.random() > 0.5 ? 1 : -1,
+      laneSide: pick.laneSide,
+      x: pick.x,
+      y: surf.height + 0.04,
+      z: pick.z,
+      heading: pick.heading,
     };
   }
 
+  // Fallback across whole map if local range saturated
   const fallback =
     ELIGIBLE_TRAFFIC_SEGMENTS[Math.floor(Math.random() * ELIGIBLE_TRAFFIC_SEGMENTS.length)];
+  const nIdx = Math.floor(Math.random() * fallback.seg.points.length);
+  const laneSide: 1 | -1 = Math.random() > 0.5 ? 1 : -1;
+  const wp = getSegmentWaypoint(fallback.seg, nIdx, laneSide);
+  const surf = getDriveableSurfaceHeight(wp.x, wp.z);
   return {
     segmentIndex: fallback.idx,
-    nodeIndex: Math.floor(Math.random() * fallback.seg.points.length),
-    laneSide: Math.random() > 0.5 ? 1 : -1,
+    nodeIndex: nIdx,
+    laneSide,
+    x: wp.x,
+    y: surf.height + 0.04,
+    z: wp.z,
+    heading: wp.heading,
   };
 }
 
-export function createInitialTrafficPool(count: number): TrafficVehicleState[] {
+export function createInitialTrafficPool(
+  count: number,
+  focusX = 0,
+  focusZ = 0
+): TrafficVehicleState[] {
   const pool: TrafficVehicleState[] = [];
-  const nearbySegments = ELIGIBLE_TRAFFIC_SEGMENTS.filter((e) =>
-    e.seg.points.some((p) => Math.hypot(p.x, p.z) < 540)
-  );
-  const sourceList = nearbySegments.length > 0 ? nearbySegments : ELIGIBLE_TRAFFIC_SEGMENTS;
 
   for (let i = 0; i < count; i++) {
-    const entry = sourceList[i % sourceList.length];
-    const seg = entry.seg;
-    const nodeIndex = Math.floor((i * 2) % seg.points.length);
-    const laneSide: 1 | -1 = i % 2 === 0 ? 1 : -1;
-    const direction: 1 | -1 = laneSide === 1 ? 1 : -1;
-    // Spread along segments so multiple cars don't stack on exact node
-    const wp = getSegmentWaypoint(seg, nodeIndex, laneSide, ((i % 3) - 1) * 0.25);
     const spec = getTrafficSlotSpec(i);
+    const spawn = findDistributedRoadSpawn(focusX, focusZ, pool, 65, 620, 32);
+    const direction: 1 | -1 = spawn.laneSide === 1 ? 1 : -1;
 
     const maxHealth =
-      spec.kind === 'bus' ? 180 : spec.kind === 'truck' ? 170 : spec.kind === 'police' ? 130 : 95;
+      spec.kind === 'bus' ? 165 : spec.kind === 'truck' ? 165 : spec.kind === 'police' ? 130 : 95;
     const cruiseSpeed =
-      spec.kind === 'bus'
-        ? 11.5
-        : spec.kind === 'truck'
-          ? 12.2
-          : spec.kind === 'delivery'
-            ? 14
-            : spec.kind === 'coupe'
-              ? 18
+      spec.kind === 'bus' || spec.kind === 'truck'
+        ? 14.5
+        : spec.kind === 'delivery'
+          ? 15.5
+          : spec.kind === 'coupe'
+            ? 19.5
+            : spec.kind === 'bike'
+              ? 20.5
               : spec.kind === 'police'
                 ? 21
-                : 14.5 + (i % 5) * 1.1;
-
-    const jitterAlong = ((i * 19) % 70) - 35;
-    const x = wp.x + Math.sin(wp.heading) * jitterAlong;
-    const z = wp.z + Math.cos(wp.heading) * jitterAlong;
-    const surf = getDriveableSurfaceHeight(x, z);
+                : 15.5 + (i % 5) * 1.1;
 
     pool.push({
       id: `traffic-${i}`,
-      segmentIndex: entry.idx,
-      nodeIndex,
+      segmentIndex: spawn.segmentIndex,
+      nodeIndex: spawn.nodeIndex,
       direction,
-      laneSide,
+      laneSide: spawn.laneSide,
       extraLaneOffset: 0,
-      x,
-      y: surf.height + 0.04,
-      z,
-      heading: wp.heading,
-      speed: cruiseSpeed * 0.7,
+      blockedTimer: 0,
+      overtakeSide: i % 2 === 0 ? 1 : -1,
+      x: spawn.x,
+      y: spawn.y,
+      z: spawn.z,
+      heading: spawn.heading,
+      speed: cruiseSpeed * 0.72,
       cruiseSpeed,
       kind: spec.kind,
       color: spec.color,
@@ -348,23 +437,23 @@ export function stepTrafficPool(
     if (!v.alive) {
       v.respawnTimer -= safeDt;
       if (v.respawnTimer <= 0) {
-        const spawn = findNearestRoadSpawnNearPlayer(playerX, playerZ, 110, 360);
-        const seg = ROAD_NETWORK[spawn.segmentIndex];
-        const wp = getSegmentWaypoint(seg, spawn.nodeIndex, spawn.laneSide);
+        const spawn = findDistributedRoadSpawn(playerX, playerZ, pool, 120, 440, 32);
         v.segmentIndex = spawn.segmentIndex;
         v.nodeIndex = spawn.nodeIndex;
         v.laneSide = spawn.laneSide;
         v.direction = spawn.laneSide === 1 ? 1 : -1;
-        v.x = wp.x;
-        v.y = wp.y + 0.04;
-        v.z = wp.z;
-        v.heading = wp.heading;
+        v.extraLaneOffset = 0;
+        v.blockedTimer = 0;
+        v.x = spawn.x;
+        v.y = spawn.y;
+        v.z = spawn.z;
+        v.heading = spawn.heading;
         v.health = v.maxHealth;
         v.alive = true;
         v.stunTimer = 0;
         v.knockVx = 0;
         v.knockVz = 0;
-        v.speed = v.cruiseSpeed * 0.6;
+        v.speed = v.cruiseSpeed * 0.65;
         v.chasingPlayer = false;
       }
       continue;
@@ -396,22 +485,20 @@ export function stepTrafficPool(
     const distToPlayer = Math.hypot(playerX - v.x, playerZ - v.z);
     v.chasingPlayer = v.kind === 'police' && wantedLevel > 0 && distToPlayer < 480;
 
-    if (!v.chasingPlayer && distToPlayer > 490) {
-      const spawn = findNearestRoadSpawnNearPlayer(playerX, playerZ, 140, 390);
-      const seg = ROAD_NETWORK[spawn.segmentIndex];
-      const wp = getSegmentWaypoint(seg, spawn.nodeIndex, spawn.laneSide);
-      if (Math.hypot(wp.x - playerX, wp.z - playerZ) > 90) {
-        v.segmentIndex = spawn.segmentIndex;
-        v.nodeIndex = spawn.nodeIndex;
-        v.laneSide = spawn.laneSide;
-        v.direction = spawn.laneSide === 1 ? 1 : -1;
-        v.x = wp.x;
-        v.y = wp.y + 0.04;
-        v.z = wp.z;
-        v.heading = wp.heading;
-        v.speed = v.cruiseSpeed * 0.75;
-        continue;
-      }
+    if (!v.chasingPlayer && distToPlayer > 520) {
+      const spawn = findDistributedRoadSpawn(playerX, playerZ, pool, 140, 440, 34);
+      v.segmentIndex = spawn.segmentIndex;
+      v.nodeIndex = spawn.nodeIndex;
+      v.laneSide = spawn.laneSide;
+      v.direction = spawn.laneSide === 1 ? 1 : -1;
+      v.extraLaneOffset = 0;
+      v.blockedTimer = 0;
+      v.x = spawn.x;
+      v.y = spawn.y;
+      v.z = spawn.z;
+      v.heading = spawn.heading;
+      v.speed = v.cruiseSpeed * 0.75;
+      continue;
     }
 
     let targetX = v.x;
@@ -535,6 +622,7 @@ export function stepTrafficPool(
       }
 
       // Stop at Red/Yellow Signals
+      let atRedSignal = false;
       const fwdX = Math.sin(v.heading);
       const fwdZ = Math.cos(v.heading);
       for (let k = 0; k < CITY_SIGNAL_INTERSECTIONS.length; k++) {
@@ -550,6 +638,7 @@ export function stepTrafficPool(
             const activeLight = isMovingNS ? sig.ns : sig.ew;
             if (activeLight === 'red' || activeLight === 'yellow') {
               desiredSpeed = 0;
+              atRedSignal = true;
               break;
             }
             desiredSpeed = Math.min(desiredSpeed, 11);
@@ -557,38 +646,85 @@ export function stepTrafficPool(
         }
       }
 
-      // Brake for player car ahead
-      if (distToPlayer < 18) {
-        const toPlayerAngle = Math.atan2(playerX - v.x, playerZ - v.z);
-        if (Math.abs(normalizeAngleDiff(toPlayerAngle, v.heading)) < 0.65) {
-          desiredSpeed = distToPlayer < 10 ? 0 : Math.min(desiredSpeed, 6);
+      // Active Overtake & Anti-Stalemate Lane-Shift Logic (no nose-to-nose stalls!)
+      const specV = getTrafficSlotSpec(i);
+      let obstacleAhead = false;
+      let targetExtraOffset = 0;
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+
+      if (!atRedSignal && distToPlayer < 20) {
+        const dxP = playerX - v.x;
+        const dzP = playerZ - v.z;
+        const toPlayerAngle = Math.atan2(dxP, dzP);
+        if (Math.abs(normalizeAngleDiff(toPlayerAngle, v.heading)) < 0.62) {
+          obstacleAhead = true;
+          if (distToPlayer < 16 && v.blockedTimer > 0.45) {
+            // Pull around stationary/slow player car seamlessly
+            const latP = dxP * rightX + dzP * rightZ;
+            targetExtraOffset = (latP >= 0 ? -1 : 1) * clamp(seg.width * 0.24, 2.4, 3.6);
+            desiredSpeed = Math.max(desiredSpeed, v.cruiseSpeed * 0.78);
+          } else {
+            desiredSpeed = distToPlayer < 9.5 ? 1.5 : Math.min(desiredSpeed, 7.5);
+          }
         }
       }
 
-      // Maintain safe distance in lane or subtly overtake on wide 22m+ boulevards
-      v.extraLaneOffset = lerpVal(v.extraLaneOffset, 0, safeDt * 1.8);
-      const specV = getTrafficSlotSpec(i);
       for (let j = 0; j < pool.length; j++) {
         if (i === j || !pool[j].alive) continue;
         const other = pool[j];
         const dx = other.x - v.x;
         const dz = other.z - v.z;
         const d = Math.hypot(dx, dz);
-        if (d < 23) {
-          const angle = Math.atan2(dx, dz);
-          const sameHeading = Math.abs(normalizeAngleDiff(other.heading, v.heading)) < 0.95;
-          if (Math.abs(normalizeAngleDiff(angle, v.heading)) < 0.56 && (sameHeading || d < 9.5)) {
-            const specO = getTrafficSlotSpec(j);
-            const stopDist = (specV.l + specO.l) * 0.5 + 5.2;
-            if (seg.width >= 22 && d > stopDist + 2 && other.speed < v.cruiseSpeed * 0.55 && sameHeading) {
-              v.extraLaneOffset = 1.9;
-            } else {
-              desiredSpeed =
-                d <= stopDist ? 0 : Math.min(desiredSpeed, Math.max(0, other.speed * 0.72));
-            }
+        if (d > 24) continue;
+
+        const angle = Math.atan2(dx, dz);
+        const headingDiff = Math.abs(normalizeAngleDiff(other.heading, v.heading));
+        const sameHeading = headingDiff < 1.15;
+        const inFrontCone = Math.abs(normalizeAngleDiff(angle, v.heading)) < 0.56;
+        if (!inFrontCone && d > 8.5) continue;
+
+        const specO = getTrafficSlotSpec(j);
+        const stopDist = (specV.l + specO.l) * 0.5 + 4.8;
+        const latSigned = dx * rightX + dz * rightZ;
+
+        if (!sameHeading) {
+          // Oncoming car in path: drift cleanly right and keep rolling past each other (zero head-on lock!)
+          if (Math.abs(latSigned) < 4.5) {
+            targetExtraOffset = clamp(seg.width * 0.22, 2.1, 3.2);
           }
+          desiredSpeed = Math.max(desiredSpeed, v.cruiseSpeed * 0.72);
+        } else if (inFrontCone) {
+          obstacleAhead = true;
+          if (!atRedSignal && (v.blockedTimer > 0.42 || (other.speed < 4 && d < stopDist + 6))) {
+            // Pull around slow/stalled lead car cleanly into passing lane
+            const passSign = v.extraLaneOffset !== 0 ? Math.sign(v.extraLaneOffset) : v.overtakeSide;
+            targetExtraOffset = passSign * clamp(seg.width * 0.24, 2.2, 3.6);
+            desiredSpeed = Math.max(
+              d < stopDist * 0.75 ? v.cruiseSpeed * 0.55 : v.cruiseSpeed * 0.92,
+              desiredSpeed
+            );
+          } else {
+            desiredSpeed =
+              d <= stopDist ? Math.min(desiredSpeed, 0) : Math.min(desiredSpeed, Math.max(2, other.speed * 0.75));
+          }
+        } else if (Math.abs(v.extraLaneOffset) > 0.35 && d < 7.5 && (dx * fwdX + dz * fwdZ) > -2.5) {
+          // Hold passing lane offset cleanly while pulling past adjacent vehicle
+          targetExtraOffset = v.extraLaneOffset;
         }
       }
+
+      if (obstacleAhead && !atRedSignal && v.speed < 5.5) {
+        v.blockedTimer += safeDt;
+      } else if (!obstacleAhead) {
+        v.blockedTimer = Math.max(0, v.blockedTimer - safeDt * 1.5);
+      }
+
+      v.extraLaneOffset = lerpVal(
+        v.extraLaneOffset,
+        targetExtraOffset,
+        safeDt * (targetExtraOffset !== 0 ? 4.2 : 1.6)
+      );
     }
 
     const targetHeading = Math.atan2(targetX - v.x, targetZ - v.z);
@@ -666,11 +802,14 @@ export function stepTrafficPool(
       b.x -= nx * push;
       b.z -= nz * push;
 
-      // Brake trailing car instead of pushing lanes sideways into oncoming traffic
-      const dotA = (b.x - a.x) * Math.sin(a.heading) + (b.z - a.z) * Math.cos(a.heading);
-      const dotB = (a.x - b.x) * Math.sin(b.heading) + (a.z - b.z) * Math.cos(b.heading);
-      if (dotA > 0.2) a.speed = Math.min(a.speed, Math.max(0, b.speed * 0.45));
-      if (dotB > 0.2) b.speed = Math.min(b.speed, Math.max(0, a.speed * 0.45));
+      // Brake trailing car ONLY when moving in the same lane direction; let opposing/passing cars slip past smoothly
+      const sameHeading = Math.abs(normalizeAngleDiff(a.heading, b.heading)) < 0.75;
+      if (sameHeading) {
+        const dotA = (b.x - a.x) * Math.sin(a.heading) + (b.z - a.z) * Math.cos(a.heading);
+        const dotB = (a.x - b.x) * Math.sin(b.heading) + (a.z - b.z) * Math.cos(b.heading);
+        if (dotA > 0.25) a.speed = Math.min(a.speed, Math.max(3, b.speed * 0.65));
+        if (dotB > 0.25) b.speed = Math.min(b.speed, Math.max(3, a.speed * 0.65));
+      }
 
       for (const veh of [a, b]) {
         const br = getBridgeCorridorAt(veh.x, veh.z, 5);

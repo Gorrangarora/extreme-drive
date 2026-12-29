@@ -32,7 +32,6 @@ import {
 import { getArenaById } from '../combat/arenas';
 import { VEHICLES } from '../vehicles/catalog';
 import { VehicleModel } from './VehicleModel';
-import { createCarShadowMaterial } from '../engine/carShadowShader';
 import { clamp } from '../world/worldMap';
 
 interface TrafficAndCombatManagerProps {
@@ -67,17 +66,7 @@ interface ArenaBotState {
 
 const FIXED_DT = 1 / 60;
 
-function CommercialShadowPlane({ w, l }: { w: number; l: number }) {
-  const mat = useMemo(() => createCarShadowMaterial(w * 0.5, l * 0.5, false), [w, l]);
-  useEffect(() => () => mat.dispose(), [mat]);
-  return (
-    <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={11} material={mat}>
-      <planeGeometry args={[w * 2.1, l * 1.75]} />
-    </mesh>
-  );
-}
-
-function getTrafficModelId(kind: string, idx: number): string | null {
+function getTrafficModelId(kind: string, idx: number): string {
   switch (kind) {
     case 'compact':
       return ['roadster-red', 'coupe-modern-red', 'buggy-beach-orange', 'car-sierra-red'][idx % 4];
@@ -90,19 +79,25 @@ function getTrafficModelId(kind: string, idx: number): string | null {
         'muscle-hellfire-purple',
       ][idx % 5];
     case 'sedan':
-      return idx % 3 === 0 ? 'gt-fastback-blue' : 'car-sierra-red';
+      return ['car-sierra-red', 'gt-fastback-blue', 'rally-stratos-white', 'coupe-modern-red'][
+        idx % 4
+      ];
     case 'suv':
-      return idx % 3 === 0
-        ? 'cyber-titan-slate'
-        : idx % 2 === 0
-          ? 'suv-bronco-blue-offroad'
-          : 'jeep-willys-olive';
+      return ['suv-bronco-blue-offroad', 'cyber-titan-slate', 'jeep-willys-olive'][idx % 3];
     case 'jeep':
       return ['jeep-willys-olive', 'sandrail-red', 'buggy-beach-orange', 'suv-bronco-blue-offroad'][
         idx % 4
       ];
     case 'bike':
-      return ['bike-hornet-green', 'bike-bullet-black', 'atv-quad-red'][idx % 3];
+      return ['bike-bullet-black', 'bike-hornet-green', 'bike-bullet-black', 'atv-quad-red'][
+        idx % 4
+      ];
+    case 'bus':
+    case 'truck':
+    case 'delivery':
+      return ['cyber-titan-slate', 'suv-bronco-blue-offroad', 'jeep-willys-olive', 'rally-stratos-white'][
+        idx % 4
+      ];
     case 'police':
       return idx % 3 === 0
         ? 'cyber-titan-slate'
@@ -110,7 +105,7 @@ function getTrafficModelId(kind: string, idx: number): string | null {
           ? 'car-sierra-red'
           : 'muscle-hellfire-purple';
     default:
-      return null;
+      return 'car-sierra-red';
   }
 }
 
@@ -167,7 +162,11 @@ export function TrafficAndCombatManager({
 
   useEffect(() => {
     if (mode === 'open_world') {
-      trafficPoolRef.current = createInitialTrafficPool(preset.trafficCount);
+      trafficPoolRef.current = createInitialTrafficPool(
+        preset.trafficCount,
+        liveTelemetry.x,
+        liveTelemetry.z
+      );
     } else {
       trafficPoolRef.current = [];
     }
@@ -1020,13 +1019,11 @@ export function TrafficAndCombatManager({
 
   return (
     <group>
-      {/* REAL RAPIER COLLIDING MULTI-CATEGORY TRAFFIC POOL */}
+      {/* REAL RAPIER COLLIDING MULTI-CATEGORY TRAFFIC POOL (100% NEW GLB MODELS & BIKES/BULLETS) */}
       {mode === 'open_world' &&
         Array.from({ length: maxTrafficSlots }).map((_, idx) => {
           const spec = getTrafficSlotSpec(idx);
           const trafficModelId = getTrafficModelId(spec.kind, idx);
-          const wheelX = spec.w * 0.48;
-          const wheelZ = spec.l * 0.31;
 
           return (
             <RigidBody
@@ -1049,140 +1046,35 @@ export function TrafficAndCombatManager({
                   trafficVisualsRef.current[idx] = g;
                 }}
               >
-                {trafficModelId ? (
-                  <>
-                    <VehicleModel
-                      vehicleId={trafficModelId}
-                      paintColorOverride={
-                        spec.kind === 'police'
-                          ? '#0f172a'
-                          : spec.kind === 'jeep' || spec.kind === 'bike'
-                            ? undefined
-                            : spec.color
-                      }
-                      showWeapons={false}
-                      castShadow={false}
-                      neon={false}
-                    />
-                    {spec.kind === 'police' && (
-                      <group
-                        name="police_lightbar"
-                        position={[
-                          0,
-                          trafficModelId.startsWith('suv-bronco')
-                            ? 1.98
-                            : trafficModelId.startsWith('gt-fastback')
-                              ? 1.42
-                              : 1.46,
-                          -0.1,
-                        ]}
-                      >
-                        <mesh position={[-0.34, 0, 0]}>
-                          <boxGeometry args={[0.5, 0.12, 0.24]} />
-                          <meshBasicMaterial color="#ef4444" />
-                        </mesh>
-                        <mesh position={[0.34, 0, 0]}>
-                          <boxGeometry args={[0.5, 0.12, 0.24]} />
-                          <meshBasicMaterial color="#3b82f6" />
-                        </mesh>
-                      </group>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {/* Commercial Transit Bus / Cargo Semi Truck / Delivery Van */}
-                    <mesh position={[0, spec.h * 0.44 + 0.14, 0]}>
-                      <boxGeometry
-                        args={[
-                          spec.w,
-                          spec.kind === 'truck' ? spec.h * 0.42 : spec.h * 0.56,
-                          spec.kind === 'truck' ? spec.l * 0.94 : spec.l,
-                        ]}
-                      />
-                      <meshPhysicalMaterial
-                        color={spec.color}
-                        roughness={0.28}
-                        metalness={0.55}
-                        clearcoat={0.75}
-                      />
+                <VehicleModel
+                  vehicleId={trafficModelId}
+                  paintColorOverride={spec.kind === 'police' ? '#0f172a' : spec.color}
+                  showWeapons={false}
+                  castShadow={false}
+                  neon={false}
+                />
+                {spec.kind === 'police' && (
+                  <group
+                    name="police_lightbar"
+                    position={[
+                      0,
+                      trafficModelId.startsWith('cyber-titan')
+                        ? 1.92
+                        : trafficModelId.startsWith('muscle-hellfire')
+                          ? 1.44
+                          : 1.46,
+                      -0.1,
+                    ]}
+                  >
+                    <mesh position={[-0.34, 0, 0]}>
+                      <boxGeometry args={[0.5, 0.12, 0.24]} />
+                      <meshBasicMaterial color="#ef4444" />
                     </mesh>
-                    <mesh position={[0, spec.h * 0.25, spec.l * 0.5 + 0.04]}>
-                      <boxGeometry args={[spec.w * 1.01, 0.22, 0.14]} />
-                      <meshStandardMaterial color="#18181b" roughness={0.55} />
+                    <mesh position={[0.34, 0, 0]}>
+                      <boxGeometry args={[0.5, 0.12, 0.24]} />
+                      <meshBasicMaterial color="#3b82f6" />
                     </mesh>
-                    <mesh position={[0, spec.h * 0.25, -spec.l * 0.5 - 0.04]}>
-                      <boxGeometry args={[spec.w * 1.01, 0.22, 0.14]} />
-                      <meshStandardMaterial color="#18181b" roughness={0.55} />
-                    </mesh>
-                    {spec.kind === 'truck' ? (
-                      <>
-                        <mesh position={[0, spec.h * 0.72, -spec.l * 0.14]}>
-                          <boxGeometry args={[spec.w * 0.96, spec.h * 0.72, spec.l * 0.66]} />
-                          <meshStandardMaterial color="#cbd5e1" roughness={0.65} metalness={0.3} />
-                        </mesh>
-                        <mesh position={[0, spec.h * 0.64, spec.l * 0.32]}>
-                          <boxGeometry args={[spec.w * 0.9, spec.h * 0.58, spec.l * 0.24]} />
-                          <meshPhysicalMaterial color={spec.color} roughness={0.3} metalness={0.6} clearcoat={0.7} />
-                        </mesh>
-                      </>
-                    ) : (
-                      <mesh position={[0, spec.h * 0.76, -0.15]}>
-                        <boxGeometry
-                          args={[
-                            spec.w * 0.94,
-                            spec.h * 0.54,
-                            spec.kind === 'bus' ? spec.l * 0.92 : spec.l * 0.54,
-                          ]}
-                        />
-                        <meshPhysicalMaterial
-                          color={spec.color}
-                          roughness={0.45}
-                          metalness={0.25}
-                          clearcoat={1}
-                        />
-                      </mesh>
-                    )}
-                    {spec.kind === 'bus' && (
-                      <mesh position={[0, spec.h * 0.78, 0]}>
-                        <boxGeometry args={[spec.w * 0.96, 0.7, spec.l * 0.86]} />
-                        <meshStandardMaterial color="#0f172a" roughness={0.1} metalness={0.85} />
-                      </mesh>
-                    )}
-                    <mesh position={[0, 0.48, spec.l * 0.5 + 0.01]}>
-                      <boxGeometry args={[spec.w * 0.52, 0.22, 0.05]} />
-                      <meshStandardMaterial color="#09090b" roughness={0.5} />
-                    </mesh>
-                    {[
-                      [wheelX, 0.36, wheelZ],
-                      [-wheelX, 0.36, wheelZ],
-                      [wheelX, 0.36, -wheelZ],
-                      [-wheelX, 0.36, -wheelZ],
-                    ].map(([wx, wy, wz], wi) => (
-                      <group key={wi} position={[wx, wy, wz]}>
-                        <mesh rotation={[0, 0, Math.PI / 2]}>
-                          <cylinderGeometry args={[0.36, 0.36, 0.24, 14]} />
-                          <meshStandardMaterial color="#141519" roughness={0.85} />
-                        </mesh>
-                        <mesh rotation={[0, 0, Math.PI / 2]}>
-                          <cylinderGeometry args={[0.21, 0.21, 0.25, 10]} />
-                          <meshStandardMaterial color="#cbd5e1" roughness={0.25} metalness={0.85} />
-                        </mesh>
-                      </group>
-                    ))}
-                    <mesh position={[-spec.w * 0.34, 0.56, spec.l * 0.5 + 0.02]}>
-                      <boxGeometry args={[0.32, 0.14, 0.06]} />
-                      <meshBasicMaterial color="#fef9c3" />
-                    </mesh>
-                    <mesh position={[spec.w * 0.34, 0.56, spec.l * 0.5 + 0.02]}>
-                      <boxGeometry args={[0.32, 0.14, 0.06]} />
-                      <meshBasicMaterial color="#fef9c3" />
-                    </mesh>
-                    <mesh name="traffic_brakelights" position={[0, 0.62, -spec.l * 0.5 - 0.02]}>
-                      <boxGeometry args={[spec.w * 0.72, 0.14, 0.06]} />
-                      <meshBasicMaterial color="#7f1d1d" />
-                    </mesh>
-                    <CommercialShadowPlane w={spec.w} l={spec.l} />
-                  </>
+                  </group>
                 )}
               </group>
             </RigidBody>

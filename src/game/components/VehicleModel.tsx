@@ -265,6 +265,7 @@ export function VehicleModel({
   const rpmGaugeFillRef = useRef<THREE.Mesh>(null);
   const mgBarrelsLeftRef = useRef<THREE.Group>(null);
   const mgBarrelsRightRef = useRef<THREE.Group>(null);
+  const occupantHeadRef = useRef<THREE.Group>(null);
 
   const carbonTex = useMemo(() => (typeof document !== 'undefined' ? getCarbonFiberTexture() : null), []);
   const rotorTex = useMemo(() => (typeof document !== 'undefined' ? getBrakeRotorTexture() : null), []);
@@ -698,6 +699,9 @@ export function VehicleModel({
     if (steeringWheelRef.current) {
       steeringWheelRef.current.rotation.z = -steer * (def.category === 'bike' ? 0.45 : 2.1);
     }
+    if (occupantHeadRef.current) {
+      occupantHeadRef.current.rotation.y = steer * 0.28;
+    }
 
     if (wiperRef.current) {
       wiperRef.current.rotation.z =
@@ -888,6 +892,17 @@ export function VehicleModel({
     def.cockpitAnchor?.dashZ ?? (def.category === 'bike' ? 0.42 : isBronco ? 1.18 : 0.88);
   const driverSideX =
     def.cockpitAnchor?.driverX ?? (def.category === 'bike' ? 0 : isBronco ? 0.36 : 0.3);
+  const isBulletBike = def.id.startsWith('bike-bullet');
+  const isAtvQuad = def.id.startsWith('atv-quad');
+  const driverEyeY = def.cockpitAnchor?.eyeY ?? clamp(def.dimensions.height * 0.72, 0.96, 1.48);
+  const driverEyeZ = def.cockpitAnchor?.eyeZ ?? 0.02;
+  const jacketColor = isBulletBike
+    ? '#451a03'
+    : def.category === 'bike'
+      ? '#1e293b'
+      : paintColor === '#0f172a'
+        ? '#1d4ed8'
+        : '#1f2937';
 
   const [mgX, mgY, mgZ] = def.weaponMount.mgOffset;
   const [msX, msY, msZ] = def.weaponMount.missileOffset;
@@ -896,6 +911,140 @@ export function VehicleModel({
     <group>
       <group ref={bodyTiltGroupRef}>
         <primitive object={clonedScene} />
+
+        {/* Articulated Human Motorcycle / Bullet / ATV Rider or Seated Car Driver */}
+        {!isInteriorView && isAtvOrBike && (
+          <group
+            name="motorcycle_rider"
+            position={[
+              0,
+              isAtvQuad ? 0.68 : isBulletBike ? 0.72 : 0.77,
+              isAtvQuad ? -0.18 : isBulletBike ? -0.2 : -0.15,
+            ]}
+          >
+            {/* Pelvis & Riding Boots on Pegs */}
+            <mesh position={[0, 0, 0]} castShadow={castShadow}>
+              <boxGeometry args={[0.26, 0.14, 0.24]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.85} />
+            </mesh>
+            {[-1, 1].map((side) => {
+              const hipX = side * (isAtvQuad ? 0.19 : 0.13);
+              return (
+                <group key={`leg-${side}`}>
+                  <mesh
+                    position={[hipX, -0.12, 0.14]}
+                    rotation={[0.92, side * -0.12, side * -0.14]}
+                    castShadow={castShadow}
+                  >
+                    <capsuleGeometry args={[0.068, 0.22, 4, 8]} />
+                    <meshStandardMaterial color="#1e3a5f" roughness={0.88} />
+                  </mesh>
+                  <mesh
+                    position={[hipX * 1.32, -0.32, 0.1]}
+                    rotation={[-0.26, 0, 0]}
+                    castShadow={castShadow}
+                  >
+                    <capsuleGeometry args={[0.056, 0.24, 4, 8]} />
+                    <meshStandardMaterial color="#111827" roughness={0.75} />
+                  </mesh>
+                  <mesh position={[hipX * 1.34, -0.45, 0.16]}>
+                    <boxGeometry args={[0.09, 0.08, 0.18]} />
+                    <meshStandardMaterial color="#09090b" roughness={0.65} />
+                  </mesh>
+                </group>
+              );
+            })}
+
+            {/* Torso Leaning Over Fuel Tank & Extended Arms Gripping Handlebars */}
+            <group position={[0, 0.08, 0.02]} rotation={[isBulletBike ? 0.18 : isAtvQuad ? 0.22 : 0.36, 0, 0]}>
+              <mesh position={[0, 0.22, 0]} castShadow={castShadow}>
+                <capsuleGeometry args={[0.145, 0.28, 4, 8]} />
+                <meshStandardMaterial color={jacketColor} roughness={0.62} />
+              </mesh>
+              <mesh position={[0, 0.34, 0.02]}>
+                <boxGeometry args={[0.38, 0.1, 0.18]} />
+                <meshStandardMaterial color={jacketColor} roughness={0.6} />
+              </mesh>
+              {[-1, 1].map((side) => (
+                <group key={`arm-${side}`} position={[side * 0.2, 0.31, 0.02]}>
+                  <mesh
+                    position={[side * 0.02, -0.04, 0.19]}
+                    rotation={[1.18, 0, side * -0.14]}
+                    castShadow={castShadow}
+                  >
+                    <capsuleGeometry args={[0.046, 0.34, 4, 8]} />
+                    <meshStandardMaterial color={jacketColor} roughness={0.65} />
+                  </mesh>
+                  <mesh position={[side * 0.05, -0.08, 0.38]}>
+                    <sphereGeometry args={[0.045, 8, 8]} />
+                    <meshStandardMaterial color="#18181b" roughness={0.55} />
+                  </mesh>
+                </group>
+              ))}
+
+              {/* Rider Helmet & Tinted Visor (Cruiser Jet Helmet on Bullet, Sport Integral on Hornet) */}
+              <group ref={occupantHeadRef} position={[0, 0.52, 0.03]}>
+                <mesh castShadow={castShadow}>
+                  <sphereGeometry args={[0.135, 14, 12]} />
+                  <meshPhysicalMaterial
+                    color={isBulletBike ? '#18181b' : '#f1f5f9'}
+                    roughness={0.2}
+                    metalness={0.35}
+                    clearcoat={0.9}
+                  />
+                </mesh>
+                <mesh position={[0, 0.015, 0.105]} rotation={[0.1, 0, 0]}>
+                  <boxGeometry args={[0.18, 0.085, 0.08]} />
+                  <meshPhysicalMaterial
+                    color={isBulletBike ? '#b45309' : '#0f172a'}
+                    roughness={0.08}
+                    metalness={0.85}
+                    clearcoat={1}
+                  />
+                </mesh>
+                {!isBulletBike && (
+                  <mesh position={[0, 0.11, -0.05]} rotation={[-0.2, 0, 0]}>
+                    <boxGeometry args={[0.06, 0.03, 0.12]} />
+                    <meshStandardMaterial color={def.accentColor} roughness={0.4} />
+                  </mesh>
+                )}
+              </group>
+            </group>
+          </group>
+        )}
+
+        {!isInteriorView && !isAtvOrBike && (
+          <group name="car_driver" position={[driverSideX, driverEyeY - 0.04, driverEyeZ]}>
+            <group ref={occupantHeadRef} position={[0, 0, 0]}>
+              <mesh castShadow={castShadow}>
+                <sphereGeometry args={[0.105, 12, 10]} />
+                <meshStandardMaterial color="#d4a373" roughness={0.72} />
+              </mesh>
+              <mesh position={[0, 0.04, -0.02]}>
+                <sphereGeometry args={[0.108, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
+                <meshStandardMaterial color="#1f2937" roughness={0.85} />
+              </mesh>
+              <mesh position={[0, 0.015, 0.095]}>
+                <boxGeometry args={[0.13, 0.035, 0.03]} />
+                <meshStandardMaterial color="#09090b" roughness={0.2} metalness={0.8} />
+              </mesh>
+            </group>
+            <mesh position={[0, -0.24, -0.04]} rotation={[0.12, 0, 0]}>
+              <capsuleGeometry args={[0.125, 0.24, 4, 8]} />
+              <meshStandardMaterial color={jacketColor} roughness={0.7} />
+            </mesh>
+            {[-1, 1].map((side) => (
+              <mesh
+                key={`carm-${side}`}
+                position={[side * 0.14, -0.18, 0.12]}
+                rotation={[1.15, 0, side * -0.15]}
+              >
+                <capsuleGeometry args={[0.038, 0.25, 4, 8]} />
+                <meshStandardMaterial color={jacketColor} roughness={0.7} />
+              </mesh>
+            ))}
+          </group>
+        )}
 
         {/* Articulated Mechanical Suspension & Steering Tie-Rod IK Rig (Visual Only) */}
         {def.category !== 'bike' && !isInteriorView && (
