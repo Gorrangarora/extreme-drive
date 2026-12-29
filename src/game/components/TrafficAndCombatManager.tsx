@@ -35,6 +35,7 @@ import { VehicleModel } from './VehicleModel';
 import { clamp } from '../world/worldMap';
 
 interface TrafficAndCombatManagerProps {
+  initialSpawnPos?: [number, number, number];
   targetCandidatesRef: React.MutableRefObject<LockTargetCandidate[]>;
   pickupCooldownsRef: React.MutableRefObject<Record<string, number>>;
   onRemoteHit?: (targetSessionId: string, damage: number) => void;
@@ -75,15 +76,14 @@ function getTrafficModelId(kind: string, idx: number): string {
         'coupe-modern-red',
         'gt-fastback-blue',
         'supercar-wedge-yellow',
-        'hypercar-valkyrie-cyan',
-        'muscle-hellfire-purple',
-      ][idx % 5];
+        'roadster-red',
+      ][idx % 4];
     case 'sedan':
-      return ['car-sierra-red', 'gt-fastback-blue', 'rally-stratos-white', 'coupe-modern-red'][
+      return ['car-sierra-red', 'gt-fastback-blue', 'coupe-modern-red', 'roadster-red'][
         idx % 4
       ];
     case 'suv':
-      return ['suv-bronco-blue-offroad', 'cyber-titan-slate', 'jeep-willys-olive'][idx % 3];
+      return ['suv-bronco-blue-offroad', 'jeep-willys-olive', 'suv-bronco-blue-offroad'][idx % 3];
     case 'jeep':
       return ['jeep-willys-olive', 'sandrail-red', 'buggy-beach-orange', 'suv-bronco-blue-offroad'][
         idx % 4
@@ -95,15 +95,15 @@ function getTrafficModelId(kind: string, idx: number): string {
     case 'bus':
     case 'truck':
     case 'delivery':
-      return ['cyber-titan-slate', 'suv-bronco-blue-offroad', 'jeep-willys-olive', 'rally-stratos-white'][
+      return ['suv-bronco-blue-offroad', 'jeep-willys-olive', 'sandrail-red', 'gt-fastback-blue'][
         idx % 4
       ];
     case 'police':
       return idx % 3 === 0
-        ? 'cyber-titan-slate'
+        ? 'suv-bronco-blue-offroad'
         : idx % 3 === 1
           ? 'car-sierra-red'
-          : 'muscle-hellfire-purple';
+          : 'gt-fastback-blue';
     default:
       return 'car-sierra-red';
   }
@@ -119,6 +119,7 @@ const COMBAT_BOT_VEHICLE_IDS = [
 ] as const;
 
 export function TrafficAndCombatManager({
+  initialSpawnPos,
   targetCandidatesRef,
   pickupCooldownsRef,
   onRemoteHit,
@@ -161,16 +162,29 @@ export function TrafficAndCombatManager({
   const tmpRemotePos = useRef(new THREE.Vector3());
 
   useEffect(() => {
-    if (mode === 'open_world') {
-      trafficPoolRef.current = createInitialTrafficPool(
-        preset.trafficCount,
+    if (mode !== 'open_world') {
+      trafficPoolRef.current = [];
+      return;
+    }
+    const existing = trafficPoolRef.current;
+    if (existing.length === 0) {
+      const fx = initialSpawnPos?.[0] ?? liveTelemetry.x;
+      const fz = initialSpawnPos?.[2] ?? liveTelemetry.z;
+      trafficPoolRef.current = createInitialTrafficPool(preset.trafficCount, fx, fz);
+    } else if (existing.length < preset.trafficCount) {
+      const extra = createInitialTrafficPool(
+        preset.trafficCount - existing.length,
         liveTelemetry.x,
         liveTelemetry.z
       );
-    } else {
-      trafficPoolRef.current = [];
+      extra.forEach((ev, idx) => {
+        ev.id = `traffic-${existing.length + idx}`;
+      });
+      trafficPoolRef.current = [...existing, ...extra];
+    } else if (existing.length > preset.trafficCount) {
+      trafficPoolRef.current = existing.slice(0, preset.trafficCount);
     }
-  }, [mode, preset.trafficCount]);
+  }, [mode, preset.trafficCount, initialSpawnPos]);
 
   useEffect(() => {
     if (mode !== 'combat' || isMultiplayerCombat) {
@@ -1052,17 +1066,14 @@ export function TrafficAndCombatManager({
                   showWeapons={false}
                   castShadow={false}
                   neon={false}
+                  trafficMode
                 />
                 {spec.kind === 'police' && (
                   <group
                     name="police_lightbar"
                     position={[
                       0,
-                      trafficModelId.startsWith('cyber-titan')
-                        ? 1.92
-                        : trafficModelId.startsWith('muscle-hellfire')
-                          ? 1.44
-                          : 1.46,
+                      trafficModelId.startsWith('suv-bronco') ? 1.96 : 1.44,
                       -0.1,
                     ]}
                   >

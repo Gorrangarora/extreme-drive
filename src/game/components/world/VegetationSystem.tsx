@@ -533,8 +533,8 @@ function buildMossyRockVariant(variant: 0 | 1 | 2): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const makeCrag = (radius: number, sx: number, sy: number, sz: number, ox: number, oy: number, oz: number, seed: number) => {
     const g = new THREE.DodecahedronGeometry(radius, 2);
-    const nonIdx = g.toNonIndexed();
-    g.dispose();
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
     const pos = nonIdx.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);

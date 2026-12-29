@@ -24,12 +24,13 @@ declare global {
  * and steps graphics quality down cleanly if sustained < 35 FPS occurs.
  */
 export function QualityGovernor() {
-  const s = useRef({ time: 0, frames: 0, slow: 0, sampleTime: 0, sampleFrames: 0 });
+  const s = useRef({ warmup: 0, time: 0, frames: 0, slow: 0, sampleTime: 0, sampleFrames: 0 });
 
   useFrame(({ gl }, delta) => {
     const { paused, screen, graphicsQuality, preferredQuality } = useGameStore.getState();
     if (paused || screen !== 'playing' || delta > 0.5) return;
     const c = s.current;
+    c.warmup += delta;
 
     c.sampleTime += delta;
     c.sampleFrames += 1;
@@ -52,13 +53,15 @@ export function QualityGovernor() {
       c.sampleFrames = 0;
     }
 
+    // Give shader compilation & initial chunk streaming 12 seconds grace before stepping quality down
+    if (c.warmup < 12) return;
     c.time += delta;
     c.frames += 1;
     if (c.time < 5) return;
-    c.slow = c.frames / c.time < 35 ? c.slow + 1 : 0;
+    c.slow = c.frames / c.time < 26 ? c.slow + 1 : 0;
     c.time = 0;
     c.frames = 0;
-    if (c.slow >= 2 && graphicsQuality !== 'LOW') {
+    if (c.slow >= 3 && graphicsQuality !== 'LOW') {
       useGameStore.setState({
         preferredQuality: preferredQuality ?? graphicsQuality,
         graphicsQuality:

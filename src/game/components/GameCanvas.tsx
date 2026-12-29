@@ -1,7 +1,37 @@
 'use client';
 
-import { Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+
+class CanvasErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch(err: unknown) {
+    console.warn('[EXTREME DRIVE] 3D subsystem recovered cleanly:', err);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex h-full w-full flex-col items-center justify-center bg-slate-950 text-white gap-3">
+          <div className="text-lg font-bold text-amber-300">Graphics Recovery Mode</div>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-bold text-slate-950"
+          >
+            Resume 3D Engine
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { WetRoadReflection } from './world/WetRoadReflection';
@@ -159,9 +189,15 @@ export default function GameCanvas() {
 
   return (
     <div className="h-full w-full" style={colorFilterCss === 'none' ? undefined : { filter: colorFilterCss }}>
+      <CanvasErrorBoundary>
       <Canvas
         shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
         dpr={preset.dpr}
+        onCreated={({ gl }) => {
+          gl.domElement.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+          });
+        }}
         gl={{
           antialias: graphicsQuality !== 'LOW',
           powerPreference: 'high-performance',
@@ -171,59 +207,61 @@ export default function GameCanvas() {
         camera={{ fov: 58, near: 0.4, far: preset.farClip }}
         className="h-full w-full select-none"
       >
-        <Suspense fallback={null}>
-          <SceneReady />
-          {mode !== 'combat' ? <SkyAndWeather /> : null}
+        <SceneReady />
+        {mode !== 'combat' ? <SkyAndWeather /> : null}
 
-          <Physics
-            gravity={[0, -20, 0]}
-            timeStep={1 / 60}
-            interpolate
-            numSolverIterations={6}
-            numInternalPgsIterations={2}
-            paused={paused}
-          >
-            {mode !== 'combat' ? (
-              <>
-                <WorldChunkTracker
-                  key={spawnKey}
-                  initialChunk={spawnChunk}
-                  onChunkChange={(cx, cz) => setTrackedChunk({ cx, cz, forSpawnKey: spawnKey })}
-                />
-                <TerrainChunks
-                  playerChunkX={playerChunk.cx}
-                  playerChunkZ={playerChunk.cz}
-                  viewRadius={preset.chunkViewRadius}
-                />
-                <VegetationSystem
-                  playerChunkX={playerChunk.cx}
-                  playerChunkZ={playerChunk.cz}
-                  viewRadius={preset.chunkViewRadius}
-                />
-                <WetRoadReflection />
-                <RoadScenery
-                  playerChunkX={playerChunk.cx}
-                  playerChunkZ={playerChunk.cz}
-                />
-                <Landmarks />
-                <StuntParks />
-                <ZoneDressing />
-                <CoastZone />
-                <ExhaustBackfire />
-                <ArticulatedIKProps />
-                <CrowdAndPolice />
-                <WorldArchitecture
-                  playerChunkX={playerChunk.cx}
-                  playerChunkZ={playerChunk.cz}
-                />
-              </>
-            ) : (
+        <Physics
+          gravity={[0, -20, 0]}
+          timeStep={1 / 60}
+          interpolate
+          numSolverIterations={6}
+          numInternalPgsIterations={2}
+          paused={paused}
+        >
+          {mode !== 'combat' ? (
+            <>
+              <WorldChunkTracker
+                key={spawnKey}
+                initialChunk={spawnChunk}
+                onChunkChange={(cx, cz) => setTrackedChunk({ cx, cz, forSpawnKey: spawnKey })}
+              />
+              <TerrainChunks
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+                viewRadius={preset.chunkViewRadius}
+              />
+              <VegetationSystem
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+                viewRadius={preset.chunkViewRadius}
+              />
+              <WetRoadReflection />
+              <RoadScenery
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+              />
+              <Landmarks />
+              <StuntParks />
+              <ZoneDressing />
+              <CoastZone />
+              <ExhaustBackfire />
+              <ArticulatedIKProps />
+              <CrowdAndPolice />
+              <WorldArchitecture
+                playerChunkX={playerChunk.cx}
+                playerChunkZ={playerChunk.cz}
+              />
+            </>
+          ) : (
+            <Suspense fallback={null}>
               <CombatArenaScene
                 arenaId={selectedArenaId}
                 pickupCooldownsRef={pickupCooldownsRef}
               />
-            )}
+            </Suspense>
+          )}
 
+          <Suspense fallback={null}>
             <PlayerCar
               spawnPosition={spawn.pos}
               spawnHeading={spawn.heading}
@@ -233,32 +271,36 @@ export default function GameCanvas() {
                 multiplayerClient.sendWeaponFire(weapon, payload);
               }}
             />
+          </Suspense>
 
+          <Suspense fallback={null}>
             <TrafficAndCombatManager
+              initialSpawnPos={spawn.pos}
               targetCandidatesRef={targetCandidatesRef}
               pickupCooldownsRef={pickupCooldownsRef}
               onRemoteHit={(targetSessionId, damage) => {
                 multiplayerClient.sendRemoteHit(targetSessionId, damage);
               }}
             />
+          </Suspense>
 
-            <RacingManager
-              onSendRaceProgress={(lap, cp, finished, finishTimeMs) => {
-                multiplayerClient.sendRaceProgress(lap, cp, finished, finishTimeMs);
-              }}
-            />
+          <RacingManager
+            onSendRaceProgress={(lap, cp, finished, finishTimeMs) => {
+              multiplayerClient.sendRaceProgress(lap, cp, finished, finishTimeMs);
+            }}
+          />
 
-            <CombatVFXRenderer />
-            <TyreSmoke />
-            <QualityGovernor />
-          </Physics>
+          <CombatVFXRenderer />
+          <TyreSmoke />
+          <QualityGovernor />
+        </Physics>
 
-          <PostFX />
-          <SurfaceDetail />
+        <PostFX />
+        <SurfaceDetail />
 
-          <LiveMirrorsRenderer />
-        </Suspense>
+        <LiveMirrorsRenderer />
       </Canvas>
+      </CanvasErrorBoundary>
     </div>
   );
 }

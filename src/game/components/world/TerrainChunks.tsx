@@ -320,7 +320,7 @@ export function TerrainChunks({ playerChunkX, playerChunkZ, viewRadius }: Terrai
         const dist = Math.max(dx, dz);
         if (dist > viewRadius) continue;
         const withPhysics = dist <= 1;
-        const segments = dist <= 1 ? 36 : dist === 2 ? 14 : 8;
+        const segments = dist <= 1 ? 28 : dist === 2 ? 12 : 6;
         list.push({
           id: `${cx}-${cz}-${withPhysics ? 'p' : 'v'}-${segments}`,
           cx,

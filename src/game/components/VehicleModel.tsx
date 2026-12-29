@@ -7,7 +7,6 @@ import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  VEHICLES,
   getVehicleById,
   type VehicleCustomization,
   type SpoilerStyle,
@@ -24,9 +23,25 @@ import { getFlakeMap } from '../engine/asphaltMaps';
 import { alignLinkBetween, solveTwoBoneIK } from '../physics/ikSolver';
 import { createCarShadowMaterial } from '../engine/carShadowShader';
 
-// Preload only the default starter vehicle; remaining GLBs load lazily on demand
-if (VEHICLES.length > 0) {
-  useGLTF.preload(VEHICLES[0].glbPath);
+// Preload starter vehicle plus crisp lightweight traffic GLBs so traffic never suspends the world
+const TRAFFIC_PRELOAD_PATHS = [
+  '/models/cars/hypercar_valkyrie_gt_cyan.glb',
+  '/models/cars/car_sierra_sedan_red.glb',
+  '/models/cars/sports_coupe_modern_red.glb',
+  '/models/cars/sports_gt_fastback_blue.glb',
+  '/models/cars/convertible_roadster_red.glb',
+  '/models/cars/sports_supercar_wedge_yellow.glb',
+  '/models/cars/suv_bronco_blue_offroad.glb',
+  '/models/cars/jeep_open_willys_olive.glb',
+  '/models/cars/buggy_beach_orange.glb',
+  '/models/cars/buggy_dune_sandrail_red.glb',
+  '/models/cars/bike_bullet_classic_black.glb',
+  '/models/cars/bike_hornet_naked_green.glb',
+  '/models/cars/atv_quad_red.glb',
+] as const;
+
+for (const glb of TRAFFIC_PRELOAD_PATHS) {
+  useGLTF.preload(glb);
 }
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
@@ -49,6 +64,7 @@ interface VehicleModelProps {
   isInteriorView?: boolean;
   damagePct?: number;
   directionalDamage?: boolean;
+  trafficMode?: boolean;
   teamBadgeColor?: string;
   castShadow?: boolean;
   neon?: boolean;
@@ -248,6 +264,7 @@ export function VehicleModel({
   isInteriorView = false,
   damagePct = 0,
   directionalDamage = false,
+  trafficMode = false,
   teamBadgeColor,
   castShadow = true,
   neon = true,
@@ -456,27 +473,36 @@ export function VehicleModel({
         mat.envMapIntensity = 0.4;
       } else if (mesh.name === 'Body_paint') {
         const prevMat = mesh.material as THREE.Material;
-        const scratchRough = damagePct > 0.25 ? (damagePct - 0.2) * 0.55 : 0;
-        const isCarbon = finish === 'carbon';
-        mesh.material = new THREE.MeshPhysicalMaterial({
-          color: isCarbon ? new THREE.Color('#ffffff').lerp(basePaint, 0.35) : basePaint,
-          map: isCarbon ? carbonTex : null,
-          roughness: clamp(roughness + scratchRough, 0.05, 0.95),
-          metalness: metalness * (1 - damagePct * 0.45),
-          clearcoat: clearcoat * (1 - damagePct * 0.75),
-          clearcoatRoughness,
-          iridescence: iridescence * (1 - damagePct * 0.8),
-          iridescenceIOR: 1.48,
-          ...({ iridescenceThicknessMinimum: 140, iridescenceThicknessMaximum: 520 } as object),
-          envMapIntensity: finish === 'matte' ? 1.05 : 1.78,
-          side: THREE.DoubleSide,
-        });
-        // Metallic flake sparkle (only where the model has UVs)
-        if (finish === 'metallic' && mesh.geometry.attributes.uv) {
-          const paint = mesh.material as THREE.MeshPhysicalMaterial;
-          paint.normalMap = getFlakeMap();
-          paint.normalScale.set(0.09, 0.09);
-          paint.clearcoatNormalScale.set(0, 0);
+        if (trafficMode) {
+          mesh.material = new THREE.MeshStandardMaterial({
+            color: basePaint,
+            roughness: 0.24,
+            metalness: 0.52,
+            envMapIntensity: 1.25,
+          });
+        } else {
+          const scratchRough = damagePct > 0.25 ? (damagePct - 0.2) * 0.55 : 0;
+          const isCarbon = finish === 'carbon';
+          mesh.material = new THREE.MeshPhysicalMaterial({
+            color: isCarbon ? new THREE.Color('#ffffff').lerp(basePaint, 0.35) : basePaint,
+            map: isCarbon ? carbonTex : null,
+            roughness: clamp(roughness + scratchRough, 0.05, 0.95),
+            metalness: metalness * (1 - damagePct * 0.45),
+            clearcoat: clearcoat * (1 - damagePct * 0.75),
+            clearcoatRoughness,
+            iridescence: iridescence * (1 - damagePct * 0.8),
+            iridescenceIOR: 1.48,
+            ...({ iridescenceThicknessMinimum: 140, iridescenceThicknessMaximum: 520 } as object),
+            envMapIntensity: finish === 'matte' ? 1.05 : 1.78,
+            side: THREE.DoubleSide,
+          });
+          // Metallic flake sparkle (only where the model has UVs)
+          if (finish === 'metallic' && mesh.geometry.attributes.uv) {
+            const paint = mesh.material as THREE.MeshPhysicalMaterial;
+            paint.normalMap = getFlakeMap();
+            paint.normalScale.set(0.09, 0.09);
+            paint.clearcoatNormalScale.set(0, 0);
+          }
         }
         prevMat?.dispose();
       } else if (mesh.name === 'Body_paint2') {
@@ -491,39 +517,48 @@ export function VehicleModel({
           : mat.color
             ? mat.color.clone()
             : new THREE.Color(def.accentColor);
-        mesh.material = new THREE.MeshPhysicalMaterial({
-          color: stripeCol,
-          roughness: clamp(roughness + 0.04, 0.06, 0.9),
-          metalness: metalness * 0.78,
-          clearcoat: clearcoat * (1 - damagePct * 0.6),
-          clearcoatRoughness,
-          envMapIntensity: 1.65,
-          side: THREE.DoubleSide,
-        });
+        mesh.material = trafficMode
+          ? new THREE.MeshStandardMaterial({
+              color: stripeCol,
+              roughness: 0.28,
+              metalness: 0.45,
+            })
+          : new THREE.MeshPhysicalMaterial({
+              color: stripeCol,
+              roughness: clamp(roughness + 0.04, 0.06, 0.9),
+              metalness: metalness * 0.78,
+              clearcoat: clearcoat * (1 - damagePct * 0.6),
+              clearcoatRoughness,
+              envMapIntensity: 1.65,
+              side: THREE.DoubleSide,
+            });
         prevMat?.dispose();
       } else if (mesh.name === 'Body_glass') {
-        const prevMat = mesh.material as THREE.Material;
-        const shattered = damagePct > 0.45;
-        mesh.material = new THREE.MeshPhysicalMaterial({
-          color: shattered ? '#64748b' : '#0f172a',
-          roughness: shattered ? 0.4 : 0.04,
-          metalness: shattered ? 0.08 : 0.22,
-          clearcoat: shattered ? 0.2 : 1.0,
-          clearcoatRoughness: shattered ? 0.35 : 0.02,
-          reflectivity: 0.98,
-          ior: 1.52,
-          envMapIntensity: 1.9,
-          transparent: true,
-          opacity: shattered ? 0.72 : 0.58,
-          side: THREE.DoubleSide,
-        });
-        prevMat?.dispose();
+        if (!trafficMode) {
+          const prevMat = mesh.material as THREE.Material;
+          const shattered = damagePct > 0.45;
+          mesh.material = new THREE.MeshPhysicalMaterial({
+            color: shattered ? '#64748b' : '#0f172a',
+            roughness: shattered ? 0.4 : 0.04,
+            metalness: shattered ? 0.08 : 0.22,
+            clearcoat: shattered ? 0.2 : 1.0,
+            clearcoatRoughness: shattered ? 0.35 : 0.02,
+            reflectivity: 0.98,
+            ior: 1.52,
+            envMapIntensity: 1.9,
+            transparent: true,
+            opacity: shattered ? 0.72 : 0.58,
+            side: THREE.DoubleSide,
+          });
+          prevMat?.dispose();
+        }
       } else if (
+        !trafficMode &&
         is4Wheeler &&
         mesh.name.startsWith('Wheel_') &&
         !mesh.name.includes('_tyre')
       ) {
-        // Hide stock wheel rim/hub meshes on 4-wheelers and replace with custom 3D forged rim & drilled rotor
+        // Hide stock wheel rim/hub meshes on player/hero 4-wheelers and replace with custom forged rims
         mesh.visible = false;
       } else if (
         mesh.name.includes('_alloy') ||
@@ -556,7 +591,7 @@ export function VehicleModel({
       }
     });
 
-    if (is4Wheeler) {
+    if (is4Wheeler && !trafficMode) {
       for (const w of [wheelRefs.fl, wheelRefs.fr, wheelRefs.rl, wheelRefs.rr]) {
         if (!w) continue;
         const overlay = buildCustomRimOverlay(
@@ -591,7 +626,7 @@ export function VehicleModel({
       }
     };
   }, [
-    directionalDamage, clonedScene,
+    directionalDamage, trafficMode, clonedScene,
     paintColor,
     finish,
     wheelColor,
@@ -662,6 +697,8 @@ export function VehicleModel({
   }, [clonedScene, dentKey, directionalDamage]);
 
   useFrame((state, delta) => {
+    if (trafficMode) return;
+
     const spin = wheelSpinRef?.current ?? 0;
     const steer = steerAngleRef?.current ?? 0;
     const isNitro = nitroActiveRef?.current ?? false;
@@ -748,7 +785,7 @@ export function VehicleModel({
     animateWheel(wheelRefs.rr, travel?.[3], 0, -1);
 
     // Solve 2-Bone & Telescoping Strut + Steering Tie-Rod IK for all 4 corners (visual-only)
-    if (def.category !== 'bike') {
+    if (!trafficMode && def.category !== 'bike') {
       const wheelList = [wheelRefs.fl, wheelRefs.fr, wheelRefs.rl, wheelRefs.rr];
       for (let wi = 0; wi < 4; wi++) {
         const w = wheelList[wi];
@@ -1047,7 +1084,7 @@ export function VehicleModel({
         )}
 
         {/* Articulated Mechanical Suspension & Steering Tie-Rod IK Rig (Visual Only) */}
-        {def.category !== 'bike' && !isInteriorView && (
+        {!trafficMode && def.category !== 'bike' && !isInteriorView && (
           <group name="suspension_ik_rig">
             {[0, 1, 2, 3].map((wi) => (
               <group key={`ik-${wi}`}>
@@ -1431,7 +1468,7 @@ export function VehicleModel({
       </group>
 
       {/* Level Ground-Projected Custom GLSL Car Contact & Cast Shadow Shader */}
-      {!isInteriorView && (
+      {!isInteriorView && !trafficMode && (
         <mesh
           ref={shadowMeshRef}
           position={[0, 0.025, 0]}

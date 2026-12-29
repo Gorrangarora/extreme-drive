@@ -1287,8 +1287,8 @@ export function WorldArchitecture({
 
       {/* 6. 136 INSTANCED TRAFFIC SIGNAL GANTRIES + CHUNK-CULLED POLES + ZEBRA CROSSWALKS */}
       <RigidBody type="fixed" colliders={false}>
-        {activeSignalColliders.map((m, idx) => (
-          <CuboidCollider key={`sig-col-${idx}`} position={[m.x, m.y + 4.2, m.z]} args={[0.26, 4.2, 0.26]} />
+        {activeSignalColliders.map((m) => (
+          <CuboidCollider key={`sig-col-${m.x}-${m.z}`} position={[m.x, m.y + 4.2, m.z]} args={[0.26, 4.2, 0.26]} />
         ))}
       </RigidBody>
       <instancedMesh ref={signalPoleRef} args={[undefined, undefined, signalMasts.length]} castShadow>
@@ -1324,8 +1324,8 @@ export function WorldArchitecture({
 
       {/* PHYSICAL STREET LIGHT POLES + CANTILEVER ARMS + BULBS (Chunk-Culled Colliders) */}
       <RigidBody type="fixed" colliders={false}>
-        {activeStreetLampColliders.map((l, idx) => (
-          <CuboidCollider key={`lamp-col-${idx}`} position={[l.x, l.y + 3.8, l.z]} args={[0.26, 3.8, 0.26]} />
+        {activeStreetLampColliders.map((l) => (
+          <CuboidCollider key={`lamp-col-${l.x}-${l.z}`} position={[l.x, l.y + 3.8, l.z]} args={[0.26, 3.8, 0.26]} />
         ))}
       </RigidBody>
       <instancedMesh ref={streetLampPostRef} args={[undefined, undefined, streetLampPositions.length]} castShadow>
@@ -1812,10 +1812,10 @@ export function WorldArchitecture({
         </RigidBody>
       </group>
 
-      {/* Roadside Animated-Shutter Service Garages (10x Coverage Across All 9 Biomes) */}
+      {/* VisibleGarages scoped cleanly with physics active within 420m */}
       {visibleGarages.map(({ lm, dist }) =>
-        dist <= 950 ? (
-          <AnimatedServiceGarage key={lm.id} landmark={lm} isPhysicsActive={dist <= 450} />
+        dist <= 620 ? (
+          <AnimatedServiceGarage key={lm.id} landmark={lm} isPhysicsActive={dist <= 400} />
         ) : null
       )}
 

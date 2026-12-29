@@ -250,16 +250,18 @@ export function InstancedBuildings({
     [buildings, chunkCenterX, chunkCenterZ]
   );
 
-  const glow = (map: THREE.Texture, k: number) =>
-    isNight ? { emissiveMap: map, emissive: '#fde68a', emissiveIntensity: k } : {};
-  const t = isNight ? 'n' : 'd';
+  const glow = (map: THREE.Texture, k: number) => ({
+    emissiveMap: isNight ? map : null,
+    emissive: isNight ? '#fde68a' : '#000000',
+    emissiveIntensity: isNight ? k : 0,
+  });
 
   return (
     <>
       <RigidBody type="fixed" colliders={false}>
-        {activeColliders.map((b, i) => (
+        {activeColliders.map((b) => (
           <CuboidCollider
-            key={`bc-${i}`}
+            key={`bc-${b.x}-${b.z}`}
             position={[b.x, 2 + b.h * 0.5, b.z]}
             args={[b.w * 0.5 + 0.9, b.h * 0.5, b.d * 0.5 + 0.9]}
           />
@@ -268,7 +270,6 @@ export function InstancedBuildings({
       <Batch items={pads} shadow={false} map={sidewalk} roughness={0.86} />
       <Batch items={hedges} shadow={false} roughness={0.9} />
       <Batch
-        key={`pb${t}`}
         items={podiumsBrick}
         map={brick}
         onBeforeCompile={parallax}
@@ -276,7 +277,6 @@ export function InstancedBuildings({
         roughness={0.8}
       />
       <Batch
-        key={`pg${t}`}
         items={podiumsGlass}
         map={win1}
         {...glow(win1, 0.45)}
@@ -284,7 +284,6 @@ export function InstancedBuildings({
         metalness={0.3}
       />
       <Batch
-        key={`tb${t}`}
         items={towersBrick}
         shadow
         map={brick}
@@ -292,7 +291,6 @@ export function InstancedBuildings({
         roughness={0.82}
       />
       <Batch
-        key={`ta${t}`}
         items={towersApt}
         shadow
         map={aptTex}
@@ -300,7 +298,6 @@ export function InstancedBuildings({
         roughness={0.68}
       />
       <Batch
-        key={`t0${t}`}
         shadow
         items={towersGlass0}
         map={win0}
@@ -310,7 +307,6 @@ export function InstancedBuildings({
         envMapIntensity={1.3}
       />
       <Batch
-        key={`t1${t}`}
         shadow
         items={towersGlass1}
         map={win1}
@@ -320,7 +316,6 @@ export function InstancedBuildings({
         envMapIntensity={1.2}
       />
       <Batch
-        key={`sb${t}`}
         items={setbacks}
         shadow
         map={win0}
