@@ -63,7 +63,7 @@ function makeTileTexture(
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 8;
+  tex.anisotropy = 2;
   tex.needsUpdate = true;
   return tex;
 }
@@ -168,12 +168,14 @@ export function getTerrainSplatTextures(): TerrainSplatTextures {
  */
 export function applyTerrainSplatMaterial(
   mat: THREE.MeshStandardMaterial,
-  textures: TerrainSplatTextures
+  textures: TerrainSplatTextures,
+  useDetailNormals = false
 ): void {
   mat.userData.skipSurfaceDetail = true;
-  mat.normalMap = textures.detailNormalMap;
+  mat.normalMap = useDetailNormals ? textures.detailNormalMap : null;
   mat.normalScale.set(0.72, 0.72);
-  mat.customProgramCacheKey = () => 'extreme-drive-terrain-splat-v2';
+  mat.customProgramCacheKey = () =>
+    useDetailNormals ? 'extreme-drive-terrain-splat-v2-norm' : 'extreme-drive-terrain-splat-v2-fast';
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrassMap = { value: textures.grassMap };
@@ -236,21 +238,39 @@ export function applyTerrainSplatMaterial(
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        vec4 tGrass = sampleAntiTile(uGrassMap, vTerrainWorldPos.xz, 0.048, 0.013);
-        vec4 tRock  = sampleTriplanar(uRockMap, vTerrainWorldPos, vTerrainWorldNormal, 0.036);
-        vec4 tSand  = sampleAntiTile(uSandMap, vTerrainWorldPos.xz, 0.055, 0.016);
-        vec4 tSnow  = sampleAntiTile(uSnowMap, vTerrainWorldPos.xz, 0.042, 0.011);
-
-        // Normalize core splat weights
+        // Normalize core splat weights first so inactive biome textures are skipped cleanly
         vec4 w0 = max(vSplat0, vec4(0.0));
         float wSum = max(w0.x + w0.y + w0.z + w0.w, 1e-4);
         w0 /= wSum;
 
-        vec3 layerAlbedo =
-          tGrass.rgb * w0.x +
-          tRock.rgb  * w0.y +
-          tSand.rgb  * w0.z +
-          tSnow.rgb  * w0.w;
+        float mudMask = clamp(vSplat1.y, 0.0, 1.0);
+        float gravelMask = clamp(vSplat1.x, 0.0, 1.0);
+        float roadMask = clamp(vSplat1.w, 0.0, 1.0);
+
+        vec3 layerAlbedo = vec3(0.0);
+        float splatRough = 0.0;
+        vec4 tRock = vec4(0.35, 0.36, 0.38, 0.85);
+
+        if (w0.x > 0.005) {
+          vec4 tGrass = sampleAntiTile(uGrassMap, vTerrainWorldPos.xz, 0.048, 0.013);
+          layerAlbedo += tGrass.rgb * w0.x;
+          splatRough += tGrass.a * w0.x;
+        }
+        if (w0.y > 0.005 || mudMask > 0.01 || gravelMask > 0.01) {
+          tRock = sampleTriplanar(uRockMap, vTerrainWorldPos, vTerrainWorldNormal, 0.036);
+          layerAlbedo += tRock.rgb * w0.y;
+          splatRough += tRock.a * w0.y;
+        }
+        if (w0.z > 0.005) {
+          vec4 tSand = sampleAntiTile(uSandMap, vTerrainWorldPos.xz, 0.055, 0.016);
+          layerAlbedo += tSand.rgb * w0.z;
+          splatRough += tSand.a * w0.z;
+        }
+        if (w0.w > 0.005) {
+          vec4 tSnow = sampleAntiTile(uSnowMap, vTerrainWorldPos.xz, 0.042, 0.011);
+          layerAlbedo += tSnow.rgb * w0.w;
+          splatRough += tSnow.a * w0.w;
+        }
 
         // Balanced macro biome tinting without over-exposing meadows into flat mint
         float macroTintStrength = clamp(vSplat1.z, 0.0, 1.0);
@@ -258,36 +278,36 @@ export function applyTerrainSplatMaterial(
         layerAlbedo *= targetMacro;
 
         // Dark moist mud & pebble shoreline band near river / lakes
-        float mudMask = clamp(vSplat1.y, 0.0, 1.0);
-        vec3 mudCol = mix(tRock.rgb * 0.45, vec3(0.24, 0.19, 0.14), 0.65);
-        layerAlbedo = mix(layerAlbedo, mudCol, mudMask * 0.72);
+        if (mudMask > 0.01) {
+          vec3 mudCol = mix(tRock.rgb * 0.45, vec3(0.24, 0.19, 0.14), 0.65);
+          layerAlbedo = mix(layerAlbedo, mudCol, mudMask * 0.72);
+        }
 
         // Gravel shoulder + dark compacted roadbed beneath road splines
-        float gravelMask = clamp(vSplat1.x, 0.0, 1.0);
-        float roadMask = clamp(vSplat1.w, 0.0, 1.0);
-        vec3 gravelCol = tRock.rgb * vec3(0.84, 0.81, 0.76);
-        layerAlbedo = mix(layerAlbedo, gravelCol, gravelMask * 0.68);
-        layerAlbedo = mix(layerAlbedo, vec3(0.16, 0.17, 0.2), roadMask * 0.85);
+        if (gravelMask > 0.01) {
+          vec3 gravelCol = tRock.rgb * vec3(0.84, 0.81, 0.76);
+          layerAlbedo = mix(layerAlbedo, gravelCol, gravelMask * 0.68);
+        }
+        if (roadMask > 0.01) {
+          layerAlbedo = mix(layerAlbedo, vec3(0.16, 0.17, 0.2), roadMask * 0.85);
+        }
 
         diffuseColor.rgb = layerAlbedo;`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        float splatRough =
-          tGrass.a * w0.x +
-          tRock.a  * w0.y +
-          tSand.a  * w0.z +
-          tSnow.a  * w0.w;
         roughnessFactor = clamp(splatRough * mix(1.0, 0.45, mudMask * 0.65), 0.28, 0.98);`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        vec3 rockN = sampleTriplanar(uRockNormal, vTerrainWorldPos, vTerrainWorldNormal, 0.045).xyz * 2.0 - 1.0;
-        vec3 viewRockN = normalize((viewMatrix * vec4(rockN.x, rockN.y * 0.35, rockN.z, 0.0)).xyz);
         float rockInfluence = clamp(w0.y * 0.95 + gravelMask * 0.35, 0.0, 1.0);
-        normal = normalize(normal + viewRockN * rockInfluence * 0.26);`
+        if (rockInfluence > 0.02) {
+          vec3 rockN = sampleTriplanar(uRockNormal, vTerrainWorldPos, vTerrainWorldNormal, 0.045).xyz * 2.0 - 1.0;
+          vec3 viewRockN = normalize((viewMatrix * vec4(rockN.x, rockN.y * 0.35, rockN.z, 0.0)).xyz);
+          normal = normalize(normal + viewRockN * rockInfluence * 0.26);
+        }`
       );
   };
 }

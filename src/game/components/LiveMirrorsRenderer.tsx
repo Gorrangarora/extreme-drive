@@ -9,11 +9,17 @@ import { getVehicleById } from '../vehicles/catalog';
 
 /**
  * Renders live Dr. Driving style Back Mirror + Left/Right Side Mirrors directly on the WebGL viewport
- * when enabled via store.showMirrors, without causing GPU readback stalls or extra React renders.
+ * only when enabled via store.showMirrors, keeping default backbuffer rendering untouched otherwise.
  */
 export function LiveMirrorsRenderer() {
-  const { gl, scene, size } = useThree();
   const showMirrors = useGameStore((s) => s.showMirrors);
+  if (!showMirrors) return null;
+  return <ActiveMirrorsRenderer />;
+}
+
+function ActiveMirrorsRenderer() {
+  const { gl, scene, camera, size } = useThree();
+  const quality = useGameStore((s) => s.graphicsQuality);
   const selectedVehicleId = useGameStore((s) => s.selectedVehicleId);
   const def = useMemo(() => getVehicleById(selectedVehicleId), [selectedVehicleId]);
 
@@ -83,16 +89,21 @@ export function LiveMirrorsRenderer() {
 
   const nextCapture = useRef(0);
   useFrame(({ clock }) => {
-    if (!showMirrors) return;
     const state = useGameStore.getState();
-    if (state.paused || state.screen !== 'playing') return;
+    if (state.paused || state.screen !== 'playing') {
+      if (quality !== 'ULTRA') {
+        gl.setRenderTarget(null);
+        gl.render(scene, camera);
+      }
+      return;
+    }
 
     const prevTarget = gl.getRenderTarget();
     const prevAutoClear = gl.autoClear;
     const prevShadowEnabled = gl.shadowMap.enabled;
 
     if (clock.elapsedTime >= nextCapture.current) {
-      nextCapture.current = clock.elapsedTime + 1 / 30 - 0.001;
+      nextCapture.current = clock.elapsedTime + 1 / 24 - 0.001;
       const px = liveTelemetry.x;
       const py = liveTelemetry.y;
       const pz = liveTelemetry.z;
@@ -158,6 +169,15 @@ export function LiveMirrorsRenderer() {
       gl.setRenderTarget(resources.rtRight);
       gl.clear();
       gl.render(scene, resources.camRight);
+    }
+
+    if (quality !== 'ULTRA') {
+      gl.shadowMap.enabled = prevShadowEnabled;
+      gl.setRenderTarget(null);
+      gl.autoClear = true;
+      gl.setViewport(0, 0, size.width, size.height);
+      gl.setScissorTest(false);
+      gl.render(scene, camera);
     }
 
     gl.setRenderTarget(null);

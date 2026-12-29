@@ -196,20 +196,21 @@ export function spawnTireSmoke(x: number, y: number, z: number, isDust = false):
   });
 }
 
-export function spawnCollisionSparks(x: number, y: number, z: number, count = 10): void {
-  if (combatVFXState.sparks.length > 120) return;
-  for (let i = 0; i < count; i++) {
+export function spawnCollisionSparks(x: number, y: number, z: number, count = 8): void {
+  if (combatVFXState.sparks.length > 48) return;
+  const n = Math.min(count, 10);
+  for (let i = 0; i < n; i++) {
     const angle = Math.random() * Math.PI * 2;
-    const speed = 6 + Math.random() * 14;
+    const speed = 5 + Math.random() * 10;
     combatVFXState.sparks.push({
       x,
       y,
       z,
       vx: Math.cos(angle) * speed,
-      vy: 4 + Math.random() * 8,
+      vy: 3 + Math.random() * 5.5,
       vz: Math.sin(angle) * speed,
       age: 0,
-      maxAge: 0.35 + Math.random() * 0.25,
+      maxAge: 0.22 + Math.random() * 0.16,
     });
   }
 }
@@ -462,7 +463,7 @@ export function CombatVFXRenderer() {
 
       {/* Collision Sparks */}
       <instancedMesh ref={sparkInstRef} args={[undefined, undefined, 120]} frustumCulled={false}>
-        <boxGeometry args={[0.07, 0.07, 0.65]} />
+        <boxGeometry args={[0.025, 0.025, 0.24]} />
         <meshBasicMaterial color="#fbbf24" />
       </instancedMesh>
 

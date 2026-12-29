@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { HeightfieldCollider, RigidBody } from '@react-three/rapier';
 import {
@@ -20,6 +20,7 @@ import {
 } from '../../world/worldMap';
 import { domainWarpedFbm2D } from '../../world/noise';
 import { applyTerrainSplatMaterial, getTerrainSplatTextures } from '../../engine/terrainSplat';
+import { useGameStore } from '../../engine/store';
 
 function biomeMacroTint(
   biome: BiomeId,
@@ -178,80 +179,130 @@ interface ChunkProps {
   material: THREE.MeshStandardMaterial;
 }
 
+interface CachedTerrainChunk {
+  geometry: THREE.BufferGeometry;
+  heightMatrix: number[] | null;
+}
+
+const TERRAIN_CHUNK_CACHE = new Map<string, CachedTerrainChunk>();
+const MAX_TERRAIN_CACHE = 64;
+
+export function getVisualTerrainHeight(wx: number, wz: number, analyticalY = getTerrainHeight(wx, wz)): number {
+  const rd = getClosestRoad(wx, wz, false);
+  if (!rd) return analyticalY;
+  const inner = rd.width * 0.5 + 5.4;
+  const outer = rd.width * 0.5 + 11.2;
+  if (rd.distance >= outer) return analyticalY;
+  // Tuck visual terrain slightly underneath the asphalt bed & -0.16m skirt so concave curve chords never poke through road lanes
+  const t = clamp((rd.distance - inner) / (outer - inner), 0, 1);
+  const tuck = (1 - t * t * (3 - 2 * t)) * 0.28;
+  return analyticalY - tuck;
+}
+
+function getOrBuildChunkData(
+  cx: number,
+  cz: number,
+  centerX: number,
+  centerZ: number,
+  segments: number,
+  withPhysics: boolean
+): CachedTerrainChunk {
+  const key = `${cx}:${cz}:${segments}:${withPhysics ? 1 : 0}`;
+  const hit = TERRAIN_CHUNK_CACHE.get(key);
+  if (hit) {
+    TERRAIN_CHUNK_CACHE.delete(key);
+    TERRAIN_CHUNK_CACHE.set(key, hit);
+    return hit;
+  }
+
+  const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segments, segments);
+  geo.rotateX(-Math.PI / 2);
+
+  const pos = geo.attributes.position;
+  const count = pos.count;
+  const colors = new Float32Array(count * 3);
+  const splat0 = new Float32Array(count * 4);
+  const splat1 = new Float32Array(count * 4);
+
+  const cols = segments + 1;
+  const hMat: number[] | null = withPhysics ? new Array<number>(cols * cols) : null;
+
+  if (hMat) {
+    const half = CHUNK_SIZE * 0.5;
+    for (let ix = 0; ix < cols; ix++) {
+      const lx = -half + (ix / segments) * CHUNK_SIZE;
+      const wx = centerX + lx;
+      for (let iz = 0; iz < cols; iz++) {
+        const lz = -half + (iz / segments) * CHUNK_SIZE;
+        const wz = centerZ + lz;
+        hMat[ix * cols + iz] = getTerrainHeight(wx, wz);
+      }
+    }
+  }
+
+  for (let i = 0; i < count; i++) {
+    const wx = centerX + pos.getX(i);
+    const wz = centerZ + pos.getZ(i);
+    const yH = hMat
+      ? hMat[
+          Math.round(((pos.getX(i) + CHUNK_SIZE * 0.5) / CHUNK_SIZE) * segments) * cols +
+            Math.round(((pos.getZ(i) + CHUNK_SIZE * 0.5) / CHUNK_SIZE) * segments)
+        ]
+      : getTerrainHeight(wx, wz);
+    pos.setY(i, getVisualTerrainHeight(wx, wz, yH));
+  }
+
+  geo.computeVertexNormals();
+  const norms = geo.attributes.normal;
+
+  for (let i = 0; i < count; i++) {
+    const wx = centerX + pos.getX(i);
+    const wz = centerZ + pos.getZ(i);
+    const y = pos.getY(i);
+    const slope = 1 - norms.getY(i);
+    const biome = getBiomeAt(wx, wz);
+    const [r, g, b] = biomeMacroTint(biome, y, slope);
+    colors[i * 3] = r;
+    colors[i * 3 + 1] = g;
+    colors[i * 3 + 2] = b;
+
+    const s = computeVertexSplatWeights(wx, wz, y, slope, biome);
+    splat0[i * 4] = s[0];
+    splat0[i * 4 + 1] = s[1];
+    splat0[i * 4 + 2] = s[2];
+    splat0[i * 4 + 3] = s[3];
+    splat1[i * 4] = s[4];
+    splat1[i * 4 + 1] = s[5];
+    splat1[i * 4 + 2] = s[6];
+    splat1[i * 4 + 3] = s[7];
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aSplat0', new THREE.BufferAttribute(splat0, 4));
+  geo.setAttribute('aSplat1', new THREE.BufferAttribute(splat1, 4));
+  geo.computeBoundingSphere();
+
+  const built = { geometry: geo, heightMatrix: hMat };
+  TERRAIN_CHUNK_CACHE.set(key, built);
+  if (TERRAIN_CHUNK_CACHE.size > MAX_TERRAIN_CACHE) {
+    const oldestKey = TERRAIN_CHUNK_CACHE.keys().next().value;
+    if (oldestKey) {
+      const oldest = TERRAIN_CHUNK_CACHE.get(oldestKey);
+      oldest?.geometry.dispose();
+      TERRAIN_CHUNK_CACHE.delete(oldestKey);
+    }
+  }
+  return built;
+}
+
 function TerrainChunk({ cx, cz, withPhysics, segments, material }: ChunkProps) {
   const centerX = -WORLD_HALF_SIZE + (cx + 0.5) * CHUNK_SIZE;
   const centerZ = -WORLD_HALF_SIZE + (cz + 0.5) * CHUNK_SIZE;
 
-  const { geometry, heightMatrix } = useMemo(() => {
-    const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segments, segments);
-    geo.rotateX(-Math.PI / 2);
-
-    const pos = geo.attributes.position;
-    const count = pos.count;
-    const colors = new Float32Array(count * 3);
-    const splat0 = new Float32Array(count * 4);
-    const splat1 = new Float32Array(count * 4);
-
-    const cols = segments + 1;
-    const hMat: number[] | null = withPhysics ? new Array<number>(cols * cols) : null;
-
-    if (hMat) {
-      const half = CHUNK_SIZE * 0.5;
-      for (let ix = 0; ix < cols; ix++) {
-        const lx = -half + (ix / segments) * CHUNK_SIZE;
-        const wx = centerX + lx;
-        for (let iz = 0; iz < cols; iz++) {
-          const lz = -half + (iz / segments) * CHUNK_SIZE;
-          const wz = centerZ + lz;
-          hMat[ix * cols + iz] = getTerrainHeight(wx, wz);
-        }
-      }
-    }
-
-    for (let i = 0; i < count; i++) {
-      const wx = centerX + pos.getX(i);
-      const wz = centerZ + pos.getZ(i);
-      pos.setY(i, getTerrainHeight(wx, wz));
-    }
-
-    geo.computeVertexNormals();
-    const norms = geo.attributes.normal;
-
-    for (let i = 0; i < count; i++) {
-      const wx = centerX + pos.getX(i);
-      const wz = centerZ + pos.getZ(i);
-      const y = pos.getY(i);
-      const slope = 1 - norms.getY(i);
-      const biome = getBiomeAt(wx, wz);
-      const [r, g, b] = biomeMacroTint(biome, y, slope);
-      colors[i * 3] = r;
-      colors[i * 3 + 1] = g;
-      colors[i * 3 + 2] = b;
-
-      const s = computeVertexSplatWeights(wx, wz, y, slope, biome);
-      splat0[i * 4] = s[0];
-      splat0[i * 4 + 1] = s[1];
-      splat0[i * 4 + 2] = s[2];
-      splat0[i * 4 + 3] = s[3];
-      splat1[i * 4] = s[4];
-      splat1[i * 4 + 1] = s[5];
-      splat1[i * 4 + 2] = s[6];
-      splat1[i * 4 + 3] = s[7];
-    }
-
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.setAttribute('aSplat0', new THREE.BufferAttribute(splat0, 4));
-    geo.setAttribute('aSplat1', new THREE.BufferAttribute(splat1, 4));
-    geo.computeBoundingSphere();
-
-    return { geometry: geo, heightMatrix: hMat };
-  }, [centerX, centerZ, segments, withPhysics]);
-
-  useEffect(() => {
-    return () => {
-      geometry.dispose();
-    };
-  }, [geometry]);
+  const { geometry, heightMatrix } = useMemo(
+    () => getOrBuildChunkData(cx, cz, centerX, centerZ, segments, withPhysics),
+    [cx, cz, centerX, centerZ, segments, withPhysics]
+  );
 
   const mesh = <mesh geometry={geometry} material={material} receiveShadow />;
 
@@ -283,6 +334,7 @@ interface TerrainChunksProps {
 }
 
 export function TerrainChunks({ playerChunkX, playerChunkZ, viewRadius }: TerrainChunksProps) {
+  const isUltra = useGameStore((s) => s.graphicsQuality === 'ULTRA');
   const terrainMaterial = useMemo(() => {
     const tex = getTerrainSplatTextures();
     const mat = new THREE.MeshStandardMaterial({
@@ -293,9 +345,9 @@ export function TerrainChunks({ playerChunkX, playerChunkZ, viewRadius }: Terrai
       polygonOffsetFactor: 2,
       polygonOffsetUnits: 4,
     });
-    applyTerrainSplatMaterial(mat, tex);
+    applyTerrainSplatMaterial(mat, tex, isUltra);
     return mat;
-  }, []);
+  }, [isUltra]);
 
   useEffect(() => {
     return () => {
@@ -320,7 +372,7 @@ export function TerrainChunks({ playerChunkX, playerChunkZ, viewRadius }: Terrai
         const dist = Math.max(dx, dz);
         if (dist > viewRadius) continue;
         const withPhysics = dist <= 1;
-        const segments = dist <= 1 ? 28 : dist === 2 ? 12 : 6;
+        const segments = dist <= 1 ? 44 : dist === 2 ? 16 : 8;
         list.push({
           id: `${cx}-${cz}-${withPhysics ? 'p' : 'v'}-${segments}`,
           cx,
@@ -335,34 +387,9 @@ export function TerrainChunks({ playerChunkX, playerChunkZ, viewRadius }: Terrai
     return list;
   }, [playerChunkX, playerChunkZ, viewRadius]);
 
-  // Immediate mount for physics/near ring (dist <= 1); progressive async batching for outer LODs
-  const [streamedOuterCount, setStreamedOuterCount] = useState(16);
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const pump = () => {
-      setStreamedOuterCount((curr) => {
-        if (curr >= desiredChunks.length) return curr;
-        rafRef.current = requestAnimationFrame(pump);
-        return Math.min(desiredChunks.length, curr + 4);
-      });
-    };
-
-    rafRef.current = requestAnimationFrame(pump);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, [desiredChunks]);
-
-  const activeChunks = useMemo(() => {
-    const nearCount = desiredChunks.filter((c) => c.dist <= 1).length;
-    const effectiveCap = Math.max(streamedOuterCount, nearCount + 6);
-    return desiredChunks.filter((c, i) => c.dist <= 1 || i < effectiveCap);
-  }, [desiredChunks, streamedOuterCount]);
-
   return (
     <group>
-      {activeChunks.map((c) => (
+      {desiredChunks.map((c) => (
         <TerrainChunk
           key={c.id}
           cx={c.cx}

@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { CHUNK_SIZE, WORLD_HALF_SIZE } from '../../world/worldMap';
+import { useGameStore } from '../../engine/store';
 
 export interface Building {
   x: number;
@@ -73,7 +74,6 @@ function Batch({
   if (!items.length) return null;
   return (
     <instancedMesh
-      key={`${items.length}-${geom}`}
       ref={ref}
       args={[undefined, undefined, items.length]}
       castShadow={shadow}
@@ -121,6 +121,7 @@ export function InstancedBuildings({
     color,
   });
 
+  const isUltra = useGameStore((s) => s.graphicsQuality === 'ULTRA');
   const aptTex = apartment ?? win1;
 
   const {
@@ -251,7 +252,7 @@ export function InstancedBuildings({
   );
 
   const glow = (map: THREE.Texture, k: number) => ({
-    emissiveMap: isNight ? map : null,
+    emissiveMap: map,
     emissive: isNight ? '#fde68a' : '#000000',
     emissiveIntensity: isNight ? k : 0,
   });
@@ -272,7 +273,7 @@ export function InstancedBuildings({
       <Batch
         items={podiumsBrick}
         map={brick}
-        onBeforeCompile={parallax}
+        onBeforeCompile={isUltra ? parallax : undefined}
         {...glow(win1, 0.45)}
         roughness={0.8}
       />
@@ -287,7 +288,7 @@ export function InstancedBuildings({
         items={towersBrick}
         shadow
         map={brick}
-        onBeforeCompile={parallax}
+        onBeforeCompile={isUltra ? parallax : undefined}
         roughness={0.82}
       />
       <Batch

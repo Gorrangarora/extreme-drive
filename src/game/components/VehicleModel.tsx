@@ -248,7 +248,214 @@ function buildCustomRimOverlay(
   return group;
 }
 
-export function VehicleModel({
+interface BakedTrafficModel {
+  paintGeo: THREE.BufferGeometry | null;
+  accentGeo: THREE.BufferGeometry | null;
+  glassGeo: THREE.BufferGeometry | null;
+  trimGeo: THREE.BufferGeometry | null;
+}
+
+const BAKED_TRAFFIC_CACHE = new Map<string, BakedTrafficModel>();
+const TRAFFIC_PAINT_MAT_CACHE = new Map<string, THREE.MeshStandardMaterial>();
+const TRAFFIC_GLASS_MAT = new THREE.MeshStandardMaterial({
+  color: '#1e293b',
+  roughness: 0.12,
+  metalness: 0.65,
+  transparent: true,
+  opacity: 0.62,
+});
+const TRAFFIC_TRIM_MAT = new THREE.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.64,
+  metalness: 0.24,
+});
+
+function getTrafficPaintMat(hex: string): THREE.MeshStandardMaterial {
+  let m = TRAFFIC_PAINT_MAT_CACHE.get(hex);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color: hex,
+      roughness: 0.24,
+      metalness: 0.52,
+      envMapIntensity: 1.2,
+    });
+    TRAFFIC_PAINT_MAT_CACHE.set(hex, m);
+  }
+  return m;
+}
+
+function extractBucketGeo(
+  mesh: THREE.Mesh,
+  matToRoot: THREE.Matrix4,
+  withVertexColor: boolean,
+  overrideHex?: string
+): THREE.BufferGeometry | null {
+  const src = mesh.geometry;
+  if (!src?.attributes?.position) return null;
+  const g = src.index ? src.toNonIndexed() : src.clone();
+  for (const attr of Object.keys(g.attributes)) {
+    if (attr !== 'position' && attr !== 'normal') {
+      g.deleteAttribute(attr);
+    }
+  }
+  g.applyMatrix4(matToRoot);
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (withVertexColor) {
+    const count = g.attributes.position.count;
+    const col = new THREE.Color(overrideHex ?? '#334155');
+    if (!overrideHex) {
+      const m = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      if (m && 'color' in m && (m as THREE.MeshStandardMaterial).color) {
+        col.copy((m as THREE.MeshStandardMaterial).color);
+      }
+    }
+    const cols = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      cols[i * 3] = col.r;
+      cols[i * 3 + 1] = col.g;
+      cols[i * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  }
+  return g;
+}
+
+function getBakedTrafficModel(modelPath: string, scene: THREE.Group): BakedTrafficModel {
+  const cached = BAKED_TRAFFIC_CACHE.get(modelPath);
+  if (cached) return cached;
+
+  scene.updateMatrixWorld(true);
+  const rootInv = scene.matrixWorld.clone().invert();
+  const matToRoot = new THREE.Matrix4();
+
+  const paintParts: THREE.BufferGeometry[] = [];
+  const accentParts: THREE.BufferGeometry[] = [];
+  const glassParts: THREE.BufferGeometry[] = [];
+  const trimParts: THREE.BufferGeometry[] = [];
+
+  scene.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    matToRoot.multiplyMatrices(rootInv, mesh.matrixWorld);
+    if (mesh.name === 'Body_paint') {
+      const piece = extractBucketGeo(mesh, matToRoot, false);
+      if (piece) paintParts.push(piece);
+    } else if (mesh.name === 'Body_paint2') {
+      const piece = extractBucketGeo(mesh, matToRoot, false);
+      if (piece) accentParts.push(piece);
+    } else if (mesh.name === 'Body_glass') {
+      const piece = extractBucketGeo(mesh, matToRoot, false);
+      if (piece) glassParts.push(piece);
+    } else {
+      const override = mesh.name.includes('_tyre') ? '#1c1d22' : undefined;
+      const piece = extractBucketGeo(mesh, matToRoot, true, override);
+      if (piece) trimParts.push(piece);
+    }
+  });
+
+  const mergeAndDispose = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry | null => {
+    if (parts.length === 0) return null;
+    const merged = mergeGeometries(parts, false);
+    for (const p of parts) p.dispose();
+    return merged ?? null;
+  };
+
+  const baked: BakedTrafficModel = {
+    paintGeo: mergeAndDispose(paintParts),
+    accentGeo: mergeAndDispose(accentParts),
+    glassGeo: mergeAndDispose(glassParts),
+    trimGeo: mergeAndDispose(trimParts),
+  };
+  BAKED_TRAFFIC_CACHE.set(modelPath, baked);
+  return baked;
+}
+
+const BAKED_BIKE_RIDER_GEO_CACHE = new Map<string, THREE.BufferGeometry>();
+
+function getBakedBikeRiderGeo(isBullet: boolean, isAtv: boolean): THREE.BufferGeometry {
+  const key = `${isBullet ? 'b' : 's'}:${isAtv ? 'a' : 'n'}`;
+  const cached = BAKED_BIKE_RIDER_GEO_CACHE.get(key);
+  if (cached) return cached;
+
+  const pieces: THREE.BufferGeometry[] = [];
+  const pushPiece = (geo: THREE.BufferGeometry, x: number, y: number, z: number, hex: string) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
+    }
+    g.translate(x, y, z);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const col = new THREE.Color(hex);
+    const n = g.attributes.position.count;
+    const cols = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      cols[i * 3] = col.r;
+      cols[i * 3 + 1] = col.g;
+      cols[i * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    pieces.push(g);
+  };
+
+  const baseY = isAtv ? 0.68 : isBullet ? 0.72 : 0.77;
+  const baseZ = isAtv ? -0.18 : isBullet ? -0.2 : -0.15;
+  const jacket = isBullet ? '#451a03' : '#1e293b';
+
+  pushPiece(new THREE.BoxGeometry(0.28, 0.36, 0.24), 0, baseY + 0.16, baseZ, jacket);
+  pushPiece(new THREE.BoxGeometry(0.11, 0.32, 0.16), -0.16, baseY - 0.16, baseZ + 0.1, '#1e3a5f');
+  pushPiece(new THREE.BoxGeometry(0.11, 0.32, 0.16), 0.16, baseY - 0.16, baseZ + 0.1, '#1e3a5f');
+  pushPiece(new THREE.SphereGeometry(0.135, 10, 8), 0, baseY + 0.56, baseZ + 0.04, isBullet ? '#18181b' : '#f1f5f9');
+
+  const merged = mergeGeometries(pieces, false);
+  for (const p of pieces) p.dispose();
+  BAKED_BIKE_RIDER_GEO_CACHE.set(key, merged);
+  return merged;
+}
+
+function TrafficVehicleMesh({
+  vehicleId,
+  paintColorOverride,
+  customization,
+}: Pick<VehicleModelProps, 'vehicleId' | 'paintColorOverride' | 'customization'>) {
+  const def = getVehicleById(vehicleId);
+  const modelPath = customization?.factoryGlbPath ?? def.glbPath;
+  const gltf = useGLTF(modelPath);
+  const baked = useMemo(() => getBakedTrafficModel(modelPath, gltf.scene), [modelPath, gltf.scene]);
+  const paintHex = paintColorOverride ?? customization?.paintColor ?? def.defaultColor;
+  const paintMat = useMemo(() => getTrafficPaintMat(paintHex), [paintHex]);
+  const accentMat = useMemo(() => getTrafficPaintMat(def.accentColor), [def.accentColor]);
+  const isAtvOrBike = def.category === 'bike' || def.id.startsWith('atv-quad');
+  const riderGeo = useMemo(
+    () => (isAtvOrBike ? getBakedBikeRiderGeo(def.id.startsWith('bike-bullet'), def.id.startsWith('atv-quad')) : null),
+    [isAtvOrBike, def.id]
+  );
+
+  return (
+    <group>
+      {baked.paintGeo && <mesh geometry={baked.paintGeo} material={paintMat} />}
+      {baked.accentGeo && <mesh geometry={baked.accentGeo} material={accentMat} />}
+      {baked.glassGeo && <mesh geometry={baked.glassGeo} material={TRAFFIC_GLASS_MAT} />}
+      {baked.trimGeo && <mesh geometry={baked.trimGeo} material={TRAFFIC_TRIM_MAT} />}
+      {riderGeo && <mesh geometry={riderGeo} material={TRAFFIC_TRIM_MAT} />}
+    </group>
+  );
+}
+
+export function VehicleModel(props: VehicleModelProps) {
+  if (props.trafficMode) {
+    return (
+      <TrafficVehicleMesh
+        vehicleId={props.vehicleId}
+        paintColorOverride={props.paintColorOverride}
+        customization={props.customization}
+      />
+    );
+  }
+  return <HeroVehicleModel {...props} />;
+}
+
+function HeroVehicleModel({
   vehicleId,
   customization,
   paintColorOverride,
@@ -1468,7 +1675,7 @@ export function VehicleModel({
       </group>
 
       {/* Level Ground-Projected Custom GLSL Car Contact & Cast Shadow Shader */}
-      {!isInteriorView && !trafficMode && (
+      {!isInteriorView && (
         <mesh
           ref={shadowMeshRef}
           position={[0, 0.025, 0]}

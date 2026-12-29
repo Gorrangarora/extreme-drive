@@ -169,6 +169,9 @@ function buildOceanWaterGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
+const SUNSET_GOLD_COLOR = new THREE.Color('#ffaa5b');
+const SUN_CLEAR_COLOR = new THREE.Color('#fffcf2');
+
 /**
  * Depth-aware optical PBR-styled WebGL water shader for river, alpine/forest lakes,
  * and coastal ocean: Gerstner vertex waves, Beer-Lambert depth absorption, Schlick Fresnel,
@@ -177,6 +180,8 @@ function buildOceanWaterGeometry(): THREE.BufferGeometry {
 export function WaterSystem() {
   const weather = useGameStore((s) => s.weather);
   const quality = useGameStore((s) => s.graphicsQuality);
+  const lastNightModeRef = { current: false };
+  void lastNightModeRef;
 
   const riverGeo = useMemo(() => buildRiverWaterGeometry(), []);
   const lakeGeos = useMemo(
@@ -384,7 +389,7 @@ export function WaterSystem() {
     }
 
     const sunset = THREE.MathUtils.clamp(1 - Math.abs(Math.sin(sunAngle)) * 3.0, 0, 1);
-    u.uSunColor.value.set('#fffcf2').lerp(new THREE.Color('#ffaa5b'), sunset);
+    u.uSunColor.value.copy(SUN_CLEAR_COLOR).lerp(SUNSET_GOLD_COLOR, sunset);
     if (liveTelemetry.isNight) {
       u.uSunColor.value.set('#9bbde8');
       u.uDeepColor.value.set('#031424');

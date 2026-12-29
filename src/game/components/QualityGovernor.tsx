@@ -15,13 +15,15 @@ declare global {
       geometries: number;
       textures: number;
       quality: string;
+      pos: [number, number];
+      biome: string;
     };
   }
 }
 
 /**
  * Monitors live FPS and WebGL renderer stats (calls, triangles, GPU resources)
- * and steps graphics quality down cleanly if sustained < 35 FPS occurs.
+ * and steps graphics quality down cleanly if sustained low FPS occurs.
  */
 export function QualityGovernor() {
   const s = useRef({ warmup: 0, time: 0, frames: 0, slow: 0, sampleTime: 0, sampleFrames: 0 });
@@ -47,6 +49,8 @@ export function QualityGovernor() {
           geometries: gl.info.memory.geometries,
           textures: gl.info.memory.textures,
           quality: graphicsQuality,
+          pos: [Math.round(liveTelemetry.x), Math.round(liveTelemetry.z)],
+          biome: liveTelemetry.biome,
         };
       }
       c.sampleTime = 0;

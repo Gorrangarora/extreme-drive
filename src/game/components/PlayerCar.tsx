@@ -855,10 +855,11 @@ export function PlayerCar({
         (liveTelemetry.isNight || store.weather === 'rain' || store.weather === 'fog'));
     liveTelemetry.headlightsOn = lightsActive;
     if (spotlightRef.current) {
-      spotlightRef.current.visible = lightsActive;
+      spotlightRef.current.visible = lightsActive && store.graphicsQuality === 'ULTRA';
     }
     if (beamGroupRef.current) {
-      beamGroupRef.current.visible = lightsActive;
+      beamGroupRef.current.visible =
+        lightsActive && (liveTelemetry.isNight || store.weather === 'fog' || headlightsMode === 'on');
     }
 
     // Crystal-Clear Water Wake Splash Spray when driving in shallow river water
@@ -1418,7 +1419,7 @@ export function PlayerCar({
                       beamMaterial.uniforms.uStrength.value = liveTelemetry.isNight ? 0.22 : 0.04;
                     }}
                   >
-                    <coneGeometry args={[1.65, 13, 24, 1, true]} />
+                    <coneGeometry args={[1.65, 13, 10, 1, true]} />
                   </mesh>
                 </group>
               );

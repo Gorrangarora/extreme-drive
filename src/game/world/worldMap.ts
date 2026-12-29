@@ -1243,15 +1243,21 @@ export function getTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // Flatten terrain smoothly onto ground roads & banked shoulders (zero floating/clipping)
+  // Flatten terrain smoothly onto ground roads & banked shoulders (zero mountain/snow clipping)
   const closestRoad = getClosestRoad(x, z, false);
   if (closestRoad) {
-    const halfW = closestRoad.width * 0.5 + 3.5;
-    const shoulder = halfW + 14;
+    const halfW = closestRoad.width * 0.5 + 5.5;
+    const isSteepBiomeRoad =
+      closestRoad.segment.kind === 'snow' || closestRoad.segment.kind === 'mountain';
+    const shoulderWidth = isSteepBiomeRoad ? 26 : 16;
+    const shoulder = halfW + shoulderWidth;
     if (closestRoad.distance < shoulder) {
       const clampedLat = clamp(closestRoad.lateralOffset, -halfW, halfW);
       const bankLift = clampedLat * Math.sin(closestRoad.bankAngle);
-      const roadBlend = 1 - smoothstep(clamp((closestRoad.distance - halfW) / 14, 0, 1));
+      const u = clamp((closestRoad.distance - halfW) / shoulderWidth, 0, 1);
+      // Quintic C2 smootherstep keeps zero slope directly outside the carved roadbed
+      const quintic = u * u * u * (u * (u * 6 - 15) + 10);
+      const roadBlend = 1 - quintic;
       h = lerp(h, closestRoad.projectedY + bankLift, roadBlend);
     }
   }

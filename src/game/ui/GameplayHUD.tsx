@@ -216,7 +216,7 @@ export function GameplayHUD() {
         slowMoActive,
         slowMoSpeedKmh: liveTelemetry.crashImpactSpeedKmh,
       });
-    }, 50);
+    }, 80);
     return () => clearInterval(id);
   }, []);
 

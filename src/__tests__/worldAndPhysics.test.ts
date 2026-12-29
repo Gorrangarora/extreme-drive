@@ -42,6 +42,7 @@ import {
 import { audioEngine } from '../game/engine/audio';
 import { RACE_TRACKS } from '../game/racing/tracks';
 import { computeRaceStandings } from '../game/racing/raceEngine';
+import { getVisualTerrainHeight } from '../game/components/world/TerrainChunks';
 import { COMBAT_ARENAS } from '../game/combat/arenas';
 
 describe('World Map & 9 Biomes', () => {
@@ -414,5 +415,61 @@ describe('5.4km Map, Wanted Level Removal, Boost Pads & Audio Safeguards', () =>
     }
     expect(Math.abs(chaser.extraLaneOffset)).toBeGreaterThan(0.4);
     expect(chaser.speed).toBeGreaterThan(4.0);
+  });
+
+  it('keeps 44x44 chunk terrain triangles clear below every snow and mountain road surface', () => {
+    const chunkSize = 300;
+    const segments = 44;
+    const cell = chunkSize / segments;
+    const getChunkTriHeight = (wx: number, wz: number) => {
+      const cx = Math.floor((wx + WORLD_HALF_SIZE) / chunkSize);
+      const cz = Math.floor((wz + WORLD_HALF_SIZE) / chunkSize);
+      const x0 = -WORLD_HALF_SIZE + cx * chunkSize;
+      const z0 = -WORLD_HALF_SIZE + cz * chunkSize;
+      const ix = Math.max(0, Math.min(segments - 1, Math.floor((wx - x0) / cell)));
+      const iz = Math.max(0, Math.min(segments - 1, Math.floor((wz - z0) / cell)));
+      const vx0 = x0 + ix * cell;
+      const vz0 = z0 + iz * cell;
+      const u = (wx - vx0) / cell;
+      const v = (wz - vz0) / cell;
+      const h00 = getVisualTerrainHeight(vx0, vz0);
+      const h10 = getVisualTerrainHeight(vx0 + cell, vz0);
+      const h01 = getVisualTerrainHeight(vx0, vz0 + cell);
+      const h11 = getVisualTerrainHeight(vx0 + cell, vz0 + cell);
+      // Conservative upper envelope across both possible quad triangulations
+      const diagA = u + v <= 1 ? h00 + u * (h10 - h00) + v * (h01 - h00) : h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+      const diagB = u >= v ? h00 + u * (h10 - h00) + v * (h11 - h10) : h00 + u * (h11 - h01) + v * (h01 - h00);
+      return Math.max(diagA, diagB);
+    };
+
+    for (const seg of ROAD_NETWORK) {
+      if (seg.elevated || (seg.kind !== 'snow' && seg.kind !== 'mountain')) continue;
+      const pts = seg.points;
+      const count = seg.closed ? pts.length : pts.length - 1;
+      for (let i = 0; i < count; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const rx = -dz / len;
+        const rz = dx / len;
+        for (const t of [0.25, 0.5, 0.75]) {
+          const px = a.x + dx * t;
+          const pz = a.z + dz * t;
+          for (const lat of [-seg.width * 0.42, 0, seg.width * 0.42]) {
+            const sx = px + rx * lat;
+            const sz = pz + rz * lat;
+            const surf = getDriveableSurfaceHeight(sx, sz);
+            const triY = getChunkTriHeight(sx, sz);
+            // Visual road ribbon floats +0.045..+0.095 above surf.height; terrain triangle must never bury road
+            expect(
+              triY - surf.height,
+              `${seg.id} at (${sx.toFixed(1)}, ${sz.toFixed(1)})`
+            ).toBeLessThan(0.06);
+          }
+        }
+      }
+    }
   });
 });

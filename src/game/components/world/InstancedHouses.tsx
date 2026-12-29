@@ -362,7 +362,6 @@ function HouseBatch({
   if (items.length === 0) return null;
   return (
     <instancedMesh
-      key={`${items.length}-${geom}`}
       ref={ref}
       args={[undefined, undefined, items.length]}
       castShadow={shadow}
@@ -465,12 +464,12 @@ export function InstancedHouses({
         d.updateMatrix();
         trimArr.push({ m: d.matrix.clone(), c: '#94a3b8' });
 
-        // Warm facade windows
+        // Warm facade windows (base tint toggled at material level on day/night flip)
         d.position.set(h.x, h.y + h.h * 0.56, h.z);
         d.rotation.set(0, h.rotY, 0);
         d.scale.set(h.w + 0.14, h.h * 0.26, h.d + 0.14);
         d.updateMatrix();
-        winArr.push({ m: d.matrix.clone(), c: isNight ? '#fde68a' : '#334155' });
+        winArr.push({ m: d.matrix.clone(), c: '#ffffff' });
       }
 
       return {
@@ -482,7 +481,7 @@ export function InstancedHouses({
         trimItems: trimArr,
         winItems: winArr,
       };
-    }, [houses, isNight]);
+    }, [houses]);
 
   const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
   const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
@@ -500,9 +499,9 @@ export function InstancedHouses({
   return (
     <>
       <RigidBody type="fixed" colliders={false}>
-        {activeColliders.map((h, i) => (
+        {activeColliders.map((h) => (
           <CuboidCollider
-            key={`hc-${i}`}
+            key={`hc-${h.x.toFixed(1)}-${h.z.toFixed(1)}`}
             position={[h.x, h.y + h.h * 0.5, h.z]}
             rotation={[0, h.rotY, 0]}
             args={[h.w * 0.5, h.h * 0.5, h.d * 0.5]}
@@ -518,6 +517,7 @@ export function InstancedHouses({
       <HouseBatch items={trimItems} roughness={0.88} />
       <HouseBatch
         items={winItems}
+        color={isNight ? '#fde68a' : '#334155'}
         emissive={isNight ? '#f59e0b' : '#000000'}
         emissiveIntensity={isNight ? 0.95 : 0}
         roughness={0.22}

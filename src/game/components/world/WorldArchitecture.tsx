@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { RigidBody, CuboidCollider, type RapierRigidBody } from '@react-three/rapier';
+import { RigidBody, CuboidCollider, useBeforePhysicsStep, useRapier, type RapierRigidBody } from '@react-three/rapier';
 import {
   BRIDGES,
   CHUNK_SIZE,
@@ -196,6 +196,64 @@ function getIntersectionApronTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function GarageShutterCollider({
+  x,
+  baseY,
+  z,
+  rotY,
+  shutterQuat,
+  openRatioRef,
+}: {
+  x: number;
+  baseY: number;
+  z: number;
+  rotY: number;
+  shutterQuat: THREE.Quaternion;
+  openRatioRef: React.MutableRefObject<number>;
+}) {
+  const { world } = useRapier();
+  const bodyRef = useRef<RapierRigidBody | null>(null);
+  const lastOpenRef = useRef(-1);
+
+  useEffect(() => {
+    return () => {
+      bodyRef.current = null;
+    };
+  }, []);
+
+  useBeforePhysicsStep(() => {
+    const body = bodyRef.current;
+    if (!body || !body.isValid() || !world.getRigidBody(body.handle)) return;
+    const open = openRatioRef.current;
+    if (Math.abs(open - lastOpenRef.current) < 0.002) return;
+    const nextY = baseY + open * 4.2;
+    if (!Number.isFinite(x) || !Number.isFinite(nextY) || !Number.isFinite(z)) return;
+    lastOpenRef.current = open;
+    body.setNextKinematicTranslation({ x, y: nextY, z });
+    body.setNextKinematicRotation({
+      x: shutterQuat.x,
+      y: shutterQuat.y,
+      z: shutterQuat.z,
+      w: shutterQuat.w,
+    });
+  });
+
+  return (
+    <RigidBody
+      ref={(rb) => {
+        bodyRef.current = rb;
+      }}
+      name="garage-shutter"
+      type="kinematicPosition"
+      colliders={false}
+      position={[x, baseY, z]}
+      rotation={[0, rotY, 0]}
+    >
+      <CuboidCollider args={[5.4, 2.2, 0.48]} />
+    </RigidBody>
+  );
+}
+
 function AnimatedServiceGarage({
   landmark,
   isPhysicsActive,
@@ -204,7 +262,6 @@ function AnimatedServiceGarage({
   isPhysicsActive: boolean;
 }) {
   const shutterRef = useRef<THREE.Mesh>(null);
-  const shutterBodyRef = useRef<RapierRigidBody>(null);
   const beaconMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const openRatioRef = useRef(0);
 
@@ -232,20 +289,6 @@ function AnimatedServiceGarage({
       shutterRef.current.scale.y = Math.max(0.06, 1 - open * 0.92);
       shutterRef.current.position.y = 2.25 + open * 1.95;
     }
-    if (shutterBodyRef.current) {
-      // Physical kinematic shutter barrier rises clear of the car only when door is open; closed door is impassable
-      shutterBodyRef.current.setNextKinematicTranslation({
-        x: worldShutterBaseX,
-        y: gy + 2.25 + open * 4.2,
-        z: worldShutterBaseZ,
-      });
-      shutterBodyRef.current.setNextKinematicRotation({
-        x: shutterQuat.x,
-        y: shutterQuat.y,
-        z: shutterQuat.z,
-        w: shutterQuat.w,
-      });
-    }
     if (beaconMatRef.current) {
       beaconMatRef.current.color.set(
         isNearThis && prox?.isInside ? '#f59e0b' : isNearThis ? '#22d3ee' : '#10b981'
@@ -256,16 +299,14 @@ function AnimatedServiceGarage({
   return (
     <>
       {isPhysicsActive && (
-        <RigidBody
-          ref={shutterBodyRef}
-          name="garage-shutter"
-          type="kinematicPosition"
-          colliders={false}
-          position={[worldShutterBaseX, gy + 2.25, worldShutterBaseZ]}
-          rotation={[0, rotY, 0]}
-        >
-          <CuboidCollider args={[5.4, 2.2, 0.48]} />
-        </RigidBody>
+        <GarageShutterCollider
+          x={worldShutterBaseX}
+          baseY={gy + 2.25}
+          z={worldShutterBaseZ}
+          rotY={rotY}
+          shutterQuat={shutterQuat}
+          openRatioRef={openRatioRef}
+        />
       )}
       <group position={[landmark.x, gy, landmark.z]} rotation={[0, rotY, 0]}>
         {/* Smooth Flush Roadside Drive-In Apron Pad leading off Highway (with hillside foundation skirt) */}
@@ -388,10 +429,10 @@ export function WorldArchitecture({
   const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
   const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
   const freeDrive = useGameStore(s => s.mode === 'open_world');
-  const timeOfDay = useGameStore((s) => s.timeOfDay);
-  const weather = useGameStore((s) => s.weather);
-  const isNight = timeOfDay < 6.2 || timeOfDay > 18.5;
-  const isRaining = weather === 'rain';
+  const isNight = useGameStore((s) => s.timeOfDay < 6.2 || s.timeOfDay > 18.5);
+  const isRaining = useGameStore((s) => s.weather === 'rain');
+  const inChunkRange = (x: number, z: number, r = 820) =>
+    Math.abs(x - chunkCenterX) <= r && Math.abs(z - chunkCenterZ) <= r;
 
   const asphaltTex = useMemo(() => getAsphaltTexture(), []);
   const sidewalkTex = useMemo(() => getSidewalkTexture(), []);
@@ -741,7 +782,8 @@ export function WorldArchitecture({
   const ferrisWheelRef = useRef<THREE.Group>(null);
   const carouselRef = useRef<THREE.Group>(null);
 
-  const lightRoads = useGameStore((s) => s.graphicsQuality === 'HIGH' || s.graphicsQuality === 'ULTRA');
+  const lightRoads = useGameStore((s) => s.graphicsQuality === 'ULTRA');
+  const roadDetailMaps = lightRoads;
   const streetLampPositions = useMemo(() => {
     const candidates: Array<{ x: number; y: number; z: number; rotY: number }> = [];
     for (let d = -340; d <= 340; d += 52) {
@@ -1134,13 +1176,13 @@ export function WorldArchitecture({
           <mesh key={seg.id} geometry={geo} renderOrder={tier + 1} receiveShadow>
             <meshStandardMaterial
               map={isDirt ? null : asphaltTex}
-              normalMap={isDirt ? null : getAsphaltMaps().normalMap}
+              normalMap={!isDirt && roadDetailMaps ? getAsphaltMaps().normalMap : null}
               normalScale={isRaining ? [0.21, 0.21] : [0.45, 0.45]}
-              roughnessMap={isDirt ? null : getAsphaltMaps().roughnessMap}
+              roughnessMap={!isDirt && roadDetailMaps ? getAsphaltMaps().roughnessMap : null}
               color={isDirt ? '#5c4331' : isSnow ? '#cbd5e1' : isRaining ? '#94a3b8' : '#ffffff'}
-              roughness={isRaining && !isDirt ? 0.31 : isSnow ? 0.36 : 0.88}
+              roughness={isRaining && !isDirt ? 0.46 : isSnow ? 0.42 : 0.88}
               metalness={0.03}
-              envMapIntensity={isRaining && !isDirt ? 1.25 : 0.75}
+              envMapIntensity={isRaining && !isDirt ? 0.72 : 0.52}
               polygonOffset
               polygonOffsetFactor={-1}
               polygonOffsetUnits={-(tier + 2) * 2}
@@ -1153,12 +1195,13 @@ export function WorldArchitecture({
       <mesh geometry={intersectionApronsGeo} renderOrder={95} receiveShadow>
         <meshStandardMaterial
           map={apronTex}
-          normalMap={getAsphaltMaps().normalMap}
+          normalMap={roadDetailMaps ? getAsphaltMaps().normalMap : null}
           normalScale={isRaining ? [0.18, 0.18] : [0.35, 0.35]}
-          roughnessMap={getAsphaltMaps().roughnessMap}
+          roughnessMap={roadDetailMaps ? getAsphaltMaps().roughnessMap : null}
           color={isRaining ? '#7c8ba1' : '#b8c2d0'}
-          roughness={isRaining ? 0.32 : 0.88}
+          roughness={isRaining ? 0.46 : 0.88}
           metalness={0.03}
+          envMapIntensity={0.55}
           polygonOffset
           polygonOffsetFactor={-3}
           polygonOffsetUnits={-120}
@@ -1188,6 +1231,7 @@ export function WorldArchitecture({
       {BRIDGES.map((br) => {
         const cx = (br.start.x + br.end.x) * 0.5;
         const cz = (br.start.z + br.end.z) * 0.5;
+        if (!inChunkRange(cx, cz, 860)) return null;
         const spanHalfZ = Math.abs(br.end.z - br.start.z) * 0.5;
         const rampLen =
           br.style === 'suspension'
@@ -1342,8 +1386,8 @@ export function WorldArchitecture({
         <meshBasicMaterial color="#fde68a" />
       </instancedMesh>
 
-      {/* Highway Overhead Directional Gantry Signs (wide clearance outside 22m boulevards) */}
-      {[
+      {/* Highway Overhead Directional Gantry Signs (distance-culled outside downtown) */}
+      {inChunkRange(0, 0, 920) && [
         { x: 0, z: -200, rotY: 0 },
         { x: -200, z: 0, rotY: Math.PI / 2 },
         { x: 200, z: 0, rotY: Math.PI / 2 },
@@ -1373,7 +1417,7 @@ export function WorldArchitecture({
       ))}
 
       {/* Downtown Shopping Parking Plaza with Parked Cars */}
-      <group position={[210, 2.08, 70]}>
+      {inChunkRange(210, 70, 760) && <group position={[210, 2.08, 70]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={18} receiveShadow>
           <planeGeometry args={[52, 52]} />
           <meshStandardMaterial
@@ -1408,7 +1452,7 @@ export function WorldArchitecture({
             </mesh>
           </RigidBody>
         ))}
-      </group>
+      </group>}
 
       <InstancedBuildings
         buildings={buildings}
@@ -1427,311 +1471,328 @@ export function WorldArchitecture({
         playerChunkZ={playerChunkZ}
       />
 
-      {/* 6B. VIBRANT ORIGINAL CITY DISTRICTS: CIVIC DOME & HOSPITAL, MALL, MARKET, COLONIES, PUBLIC PARK & AMUSEMENT PARK */}
-
+      {/* 6B. VIBRANT ORIGINAL CITY DISTRICTS (PER-DISTRICT CHUNK-CULLED) */}
       {/* 1) Civic Dome & Metro Hospital Helipad (-210, -210) */}
-      <group position={[-210, 2, -210]}>
-        <mesh position={[0, 0.12, 0]} receiveShadow>
-          <boxGeometry args={[76, 0.24, 76]} />
-          <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
-        </mesh>
-        {/* Neoclassical Columned Civic Dome Building */}
-        <RigidBody type="fixed" position={[-14, 0, 8]}>
-          <mesh position={[0, 6, 0]} castShadow receiveShadow>
-            <boxGeometry args={[22, 12, 18]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.65} />
-          </mesh>
-          <mesh position={[0, 13.5, 0]} castShadow>
-            <boxGeometry args={[24, 2.8, 20]} />
-            <meshStandardMaterial color="#ea580c" roughness={0.7} />
-          </mesh>
-          <mesh position={[0, 18, 0]} castShadow>
-            <sphereGeometry args={[7.5, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color="#f97316" roughness={0.45} metalness={0.2} />
-          </mesh>
-          {[-8, -3, 3, 8].map((cx, ci) => (
-            <mesh key={ci} position={[cx, 6, 9.6]} castShadow>
-              <cylinderGeometry args={[0.7, 0.8, 12, 10]} />
-              <meshStandardMaterial color="#f1f5f9" roughness={0.5} />
+      {inChunkRange(-210, -210, 420) && (
+        <group position={[-210, 2, -210]}>
+            <mesh position={[0, 0.12, 0]} receiveShadow>
+              <boxGeometry args={[76, 0.24, 76]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
             </mesh>
-          ))}
-        </RigidBody>
-        {/* White & Red Metro Hospital w/ Helipad 'H' */}
-        <RigidBody type="fixed" position={[18, 0, -10]}>
-          <mesh position={[0, 7, 0]} castShadow receiveShadow>
-            <boxGeometry args={[24, 14, 24]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.62} />
-          </mesh>
-          <mesh position={[0, 13.5, 0]}>
-            <boxGeometry args={[25, 1.4, 25]} />
-            <meshStandardMaterial color="#dc2626" roughness={0.55} />
-          </mesh>
-          <mesh position={[0, 14.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[7, 16]} />
-            <meshBasicMaterial color="#1e293b" />
-          </mesh>
-          <mesh position={[0, 14.35, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[5.8, 6.6, 16]} />
-            <meshBasicMaterial color="#facc15" />
-          </mesh>
-        </RigidBody>
-      </group>
-
-      {/* 2) Grand Central Shopping Mall (210, 70) */}
-      <group position={[210, 2, 70]}>
-        <mesh position={[0, 0.12, 0]} receiveShadow>
-          <boxGeometry args={[76, 0.24, 70]} />
-          <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
-        </mesh>
-        <RigidBody type="fixed" position={[0, 0, 0]}>
-          <mesh position={[0, 7.5, 0]} castShadow receiveShadow>
-            <boxGeometry args={[48, 15, 36]} />
-            <meshStandardMaterial color="#f1f5f9" roughness={0.48} metalness={0.22} />
-          </mesh>
-          <mesh position={[0, 16.5, 0]} castShadow>
-            <cylinderGeometry args={[12, 16, 4.5, 16]} />
-            <meshPhysicalMaterial color="#38bdf8" roughness={0.1} metalness={0.3} clearcoat={1} />
-          </mesh>
-          <mesh position={[0, 11.2, 18.2]}>
-            <boxGeometry args={[26, 2.6, 0.6]} />
-            <meshStandardMaterial color="#0f172a" emissive="#06b6d4" emissiveIntensity={1.1} />
-          </mesh>
-          <mesh position={[0, 4.2, 18.3]} rotation={[0.2, 0, 0]}>
-            <boxGeometry args={[18, 0.4, 4.2]} />
-            <meshStandardMaterial color="#ec4899" roughness={0.5} />
-          </mesh>
-        </RigidBody>
-      </group>
-
-      {/* 3) Horizon Street Market & Cafe Umbrellas (70, 210) */}
-      <group position={[70, 2, 210]}>
-        <mesh position={[0, 0.12, 0]} receiveShadow>
-          <boxGeometry args={[68, 0.24, 68]} />
-          <meshStandardMaterial color="#cbd5e1" roughness={0.85} />
-        </mesh>
-        {[
-          { x: -16, z: -12, body: '#fef08a', roof: '#dc2626' },
-          { x: 16, z: -12, body: '#bae6fd', roof: '#0284c7' },
-          { x: -16, z: 14, body: '#fbcfe8', roof: '#be185d' },
-          { x: 16, z: 14, body: '#bbf7d0', roof: '#15803d' },
-        ].map((st, si) => (
-          <RigidBody key={si} type="fixed" position={[st.x, 0, st.z]}>
-            <mesh position={[0, 3.2, 0]} castShadow receiveShadow>
-              <boxGeometry args={[16, 6.4, 12]} />
-              <meshStandardMaterial color={st.body} roughness={0.75} />
-            </mesh>
-            <mesh position={[0, 5.2, 6.8]} rotation={[0.25, 0, 0]}>
-              <boxGeometry args={[14, 0.35, 2.8]} />
-              <meshStandardMaterial color={st.roof} roughness={0.65} />
-            </mesh>
+            {/* Neoclassical Columned Civic Dome Building */}
+            <RigidBody type="fixed" position={[-14, 0, 8]}>
+              <mesh position={[0, 6, 0]} castShadow receiveShadow>
+                <boxGeometry args={[22, 12, 18]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.65} />
+              </mesh>
+              <mesh position={[0, 13.5, 0]} castShadow>
+                <boxGeometry args={[24, 2.8, 20]} />
+                <meshStandardMaterial color="#ea580c" roughness={0.7} />
+              </mesh>
+              <mesh position={[0, 18, 0]} castShadow>
+                <sphereGeometry args={[7.5, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+                <meshStandardMaterial color="#f97316" roughness={0.45} metalness={0.2} />
+              </mesh>
+              {[-8, -3, 3, 8].map((cx, ci) => (
+                <mesh key={ci} position={[cx, 6, 9.6]} castShadow>
+                  <cylinderGeometry args={[0.7, 0.8, 12, 10]} />
+                  <meshStandardMaterial color="#f1f5f9" roughness={0.5} />
+                </mesh>
+              ))}
+            </RigidBody>
+            {/* White & Red Metro Hospital w/ Helipad 'H' */}
+            <RigidBody type="fixed" position={[18, 0, -10]}>
+              <mesh position={[0, 7, 0]} castShadow receiveShadow>
+                <boxGeometry args={[24, 14, 24]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.62} />
+              </mesh>
+              <mesh position={[0, 13.5, 0]}>
+                <boxGeometry args={[25, 1.4, 25]} />
+                <meshStandardMaterial color="#dc2626" roughness={0.55} />
+              </mesh>
+              <mesh position={[0, 14.3, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[7, 16]} />
+                <meshBasicMaterial color="#1e293b" />
+              </mesh>
+              <mesh position={[0, 14.35, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[5.8, 6.6, 16]} />
+                <meshBasicMaterial color="#facc15" />
+              </mesh>
           </RigidBody>
-        ))}
-        {/* Outdoor Red/White Cafe Parasols */}
-        {[-6, 0, 6].map((ux, ui) => (
-          <group key={ui} position={[ux, 0, 2]}>
-            <mesh position={[0, 1.5, 0]}>
-              <cylinderGeometry args={[0.12, 0.12, 3, 6]} />
-              <meshStandardMaterial color="#334155" />
-            </mesh>
-            <mesh position={[0, 3.1, 0]} castShadow>
-              <coneGeometry args={[2.1, 1.1, 8]} />
-              <meshStandardMaterial color={ui % 2 === 0 ? '#ef4444' : '#f8fafc'} roughness={0.65} />
-            </mesh>
-          </group>
-        ))}
-      </group>
+        </group>
+      )}
 
-      {/* 4) Verdant Central Public Park & Fountain (210, -210) */}
-      <group position={[210, 2, -210]}>
-        <mesh position={[0, 0.12, 0]} receiveShadow>
-          <boxGeometry args={[86, 0.24, 86]} />
-          <meshStandardMaterial color="#22c55e" roughness={0.92} />
-        </mesh>
-        <mesh position={[0, 0.26, 0]} receiveShadow>
-          <boxGeometry args={[82, 0.08, 8]} />
-          <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 0.26, 0]} receiveShadow>
-          <boxGeometry args={[8, 0.08, 82]} />
-          <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
-        </mesh>
-        {/* Central Turquoise Fountain */}
-        <RigidBody type="fixed" position={[0, 0, 0]}>
-          <mesh position={[0, 0.8, 0]} castShadow>
-            <cylinderGeometry args={[7.2, 7.6, 1.6, 20]} />
-            <meshStandardMaterial color="#f1f5f9" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 1.5, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[6.4, 20]} />
-            <meshBasicMaterial color="#38bdf8" />
-          </mesh>
-          <mesh position={[0, 3.4, 0]}>
-            <cylinderGeometry args={[0.8, 1.8, 3.8, 12]} />
-            <meshStandardMaterial color="#bae6fd" transparent opacity={0.78} />
-          </mesh>
-        </RigidBody>
-        {/* Colorful Stylized Park Trees */}
-        {[
-          [-26, -26, '#22c55e'],
-          [26, -26, '#84cc16'],
-          [-26, 26, '#f472b6'],
-          [26, 26, '#22c55e'],
-          [-16, -28, '#4ade80'],
-          [16, 28, '#a3e635'],
-        ].map(([tx, tz, col], ti) => (
-          <group key={ti} position={[tx as number, 0.2, tz as number]}>
-            <mesh position={[0, 2.2, 0]} castShadow>
-              <cylinderGeometry args={[0.45, 0.65, 4.4, 7]} />
-              <meshStandardMaterial color="#78350f" roughness={0.95} />
+          {/* 2) Grand Central Shopping Mall (210, 70) */}
+      {inChunkRange(210, 70, 420) && (
+        <group position={[210, 2, 70]}>
+            <mesh position={[0, 0.12, 0]} receiveShadow>
+              <boxGeometry args={[76, 0.24, 70]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
             </mesh>
-            <mesh position={[0, 6.2, 0]} castShadow>
-              <dodecahedronGeometry args={[3.4, 1]} />
-              <meshStandardMaterial color={col as string} roughness={0.85} />
-            </mesh>
-          </group>
-        ))}
-      </group>
-
-      {/* 5) Sunrise Residential Colony (-210, 210) */}
-      <group position={[-210, 2, 210]}>
-        <mesh position={[0, 0.12, 0]} receiveShadow>
-          <boxGeometry args={[86, 0.24, 86]} />
-          <meshStandardMaterial color="#4ade80" roughness={0.92} />
-        </mesh>
-        <mesh position={[0, 0.25, 0]} receiveShadow>
-          <boxGeometry args={[82, 0.08, 7]} />
-          <meshStandardMaterial color="#64748b" roughness={0.85} />
-        </mesh>
-        {[
-          { x: -24, z: -22, wall: '#fef3c7', roof: '#dc2626' },
-          { x: 0, z: -22, wall: '#e0f2fe', roof: '#2563eb' },
-          { x: 24, z: -22, wall: '#fce7f3', roof: '#9333ea' },
-          { x: -24, z: 22, wall: '#dcfce7', roof: '#15803d' },
-          { x: 0, z: 22, wall: '#f8fafc', roof: '#ea580c' },
-          { x: 24, z: 22, wall: '#ffedd5', roof: '#b45309' },
-        ].map((villa, vi) => (
-          <RigidBody key={vi} type="fixed" position={[villa.x, 0, villa.z]}>
-            <mesh position={[0, 3.0, 0]} castShadow receiveShadow>
-              <boxGeometry args={[12, 6, 11]} />
-              <meshStandardMaterial color={villa.wall} roughness={0.82} />
-            </mesh>
-            <mesh position={[0, 7.6, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-              <coneGeometry args={[9.5, 3.6, 4]} />
-              <meshStandardMaterial color={villa.roof} roughness={0.78} />
-            </mesh>
-            {/* White Picket Yard Border */}
-            <mesh position={[0, 0.75, 7.8]}>
-              <boxGeometry args={[14, 1.1, 0.3]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.7} />
-            </mesh>
+            <RigidBody type="fixed" position={[0, 0, 0]}>
+              <mesh position={[0, 7.5, 0]} castShadow receiveShadow>
+                <boxGeometry args={[48, 15, 36]} />
+                <meshStandardMaterial color="#f1f5f9" roughness={0.48} metalness={0.22} />
+              </mesh>
+              <mesh position={[0, 16.5, 0]} castShadow>
+                <cylinderGeometry args={[12, 16, 4.5, 16]} />
+                <meshStandardMaterial color="#38bdf8" roughness={0.14} metalness={0.38} envMapIntensity={1.2} />
+              </mesh>
+              <mesh position={[0, 11.2, 18.2]}>
+                <boxGeometry args={[26, 2.6, 0.6]} />
+                <meshStandardMaterial color="#0f172a" emissive="#06b6d4" emissiveIntensity={1.1} />
+              </mesh>
+              <mesh position={[0, 4.2, 18.3]} rotation={[0.2, 0, 0]}>
+                <boxGeometry args={[18, 0.4, 4.2]} />
+                <meshStandardMaterial color="#ec4899" roughness={0.5} />
+              </mesh>
           </RigidBody>
-        ))}
-      </group>
+        </group>
+      )}
+
+          {/* 3) Horizon Street Market & Cafe Umbrellas (70, 210) */}
+      {inChunkRange(70, 210, 420) && (
+        <group position={[70, 2, 210]}>
+            <mesh position={[0, 0.12, 0]} receiveShadow>
+              <boxGeometry args={[68, 0.24, 68]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.85} />
+            </mesh>
+            {[
+              { x: -16, z: -12, body: '#fef08a', roof: '#dc2626' },
+              { x: 16, z: -12, body: '#bae6fd', roof: '#0284c7' },
+              { x: -16, z: 14, body: '#fbcfe8', roof: '#be185d' },
+              { x: 16, z: 14, body: '#bbf7d0', roof: '#15803d' },
+            ].map((st, si) => (
+              <RigidBody key={si} type="fixed" position={[st.x, 0, st.z]}>
+                <mesh position={[0, 3.2, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[16, 6.4, 12]} />
+                  <meshStandardMaterial color={st.body} roughness={0.75} />
+                </mesh>
+                <mesh position={[0, 5.2, 6.8]} rotation={[0.25, 0, 0]}>
+                  <boxGeometry args={[14, 0.35, 2.8]} />
+                  <meshStandardMaterial color={st.roof} roughness={0.65} />
+                </mesh>
+              </RigidBody>
+            ))}
+            {/* Outdoor Red/White Cafe Parasols */}
+            {[-6, 0, 6].map((ux, ui) => (
+              <group key={ui} position={[ux, 0, 2]}>
+                <mesh position={[0, 1.5, 0]}>
+                  <cylinderGeometry args={[0.12, 0.12, 3, 6]} />
+                  <meshStandardMaterial color="#334155" />
+                </mesh>
+                <mesh position={[0, 3.1, 0]} castShadow>
+                  <coneGeometry args={[2.1, 1.1, 8]} />
+                  <meshStandardMaterial color={ui % 2 === 0 ? '#ef4444' : '#f8fafc'} roughness={0.65} />
+                </mesh>
+              </group>
+            ))}
+        </group>
+      )}
+
+          {/* 4) Verdant Central Public Park & Fountain (210, -210) */}
+      {inChunkRange(210, -210, 420) && (
+        <group position={[210, 2, -210]}>
+            <mesh position={[0, 0.12, 0]} receiveShadow>
+              <boxGeometry args={[86, 0.24, 86]} />
+              <meshStandardMaterial color="#22c55e" roughness={0.92} />
+            </mesh>
+            <mesh position={[0, 0.26, 0]} receiveShadow>
+              <boxGeometry args={[82, 0.08, 8]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
+            </mesh>
+            <mesh position={[0, 0.26, 0]} receiveShadow>
+              <boxGeometry args={[8, 0.08, 82]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.85} />
+            </mesh>
+            {/* Central Turquoise Fountain */}
+            <RigidBody type="fixed" position={[0, 0, 0]}>
+              <mesh position={[0, 0.8, 0]} castShadow>
+                <cylinderGeometry args={[7.2, 7.6, 1.6, 20]} />
+                <meshStandardMaterial color="#f1f5f9" roughness={0.6} />
+              </mesh>
+              <mesh position={[0, 1.5, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[6.4, 20]} />
+                <meshBasicMaterial color="#38bdf8" />
+              </mesh>
+              <mesh position={[0, 3.4, 0]}>
+                <cylinderGeometry args={[0.8, 1.8, 3.8, 12]} />
+                <meshStandardMaterial color="#bae6fd" transparent opacity={0.78} />
+              </mesh>
+            </RigidBody>
+            {/* Colorful Stylized Park Trees */}
+            {[
+              [-26, -26, '#22c55e'],
+              [26, -26, '#84cc16'],
+              [-26, 26, '#f472b6'],
+              [26, 26, '#22c55e'],
+              [-16, -28, '#4ade80'],
+              [16, 28, '#a3e635'],
+            ].map(([tx, tz, col], ti) => (
+              <group key={ti} position={[tx as number, 0.2, tz as number]}>
+                <mesh position={[0, 2.2, 0]} castShadow>
+                  <cylinderGeometry args={[0.45, 0.65, 4.4, 7]} />
+                  <meshStandardMaterial color="#78350f" roughness={0.95} />
+                </mesh>
+                <mesh position={[0, 6.2, 0]} castShadow>
+                  <dodecahedronGeometry args={[3.4, 1]} />
+                  <meshStandardMaterial color={col as string} roughness={0.85} />
+                </mesh>
+              </group>
+            ))}
+        </group>
+      )}
+
+          {/* 5) Sunrise Residential Colony (-210, 210) */}
+      {inChunkRange(-210, 210, 420) && (
+        <group position={[-210, 2, 210]}>
+            <mesh position={[0, 0.12, 0]} receiveShadow>
+              <boxGeometry args={[86, 0.24, 86]} />
+              <meshStandardMaterial color="#4ade80" roughness={0.92} />
+            </mesh>
+            <mesh position={[0, 0.25, 0]} receiveShadow>
+              <boxGeometry args={[82, 0.08, 7]} />
+              <meshStandardMaterial color="#64748b" roughness={0.85} />
+            </mesh>
+            {[
+              { x: -24, z: -22, wall: '#fef3c7', roof: '#dc2626' },
+              { x: 0, z: -22, wall: '#e0f2fe', roof: '#2563eb' },
+              { x: 24, z: -22, wall: '#fce7f3', roof: '#9333ea' },
+              { x: -24, z: 22, wall: '#dcfce7', roof: '#15803d' },
+              { x: 0, z: 22, wall: '#f8fafc', roof: '#ea580c' },
+              { x: 24, z: 22, wall: '#ffedd5', roof: '#b45309' },
+            ].map((villa, vi) => (
+              <RigidBody key={vi} type="fixed" position={[villa.x, 0, villa.z]}>
+                <mesh position={[0, 3.0, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[12, 6, 11]} />
+                  <meshStandardMaterial color={villa.wall} roughness={0.82} />
+                </mesh>
+                <mesh position={[0, 7.6, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+                  <coneGeometry args={[9.5, 3.6, 4]} />
+                  <meshStandardMaterial color={villa.roof} roughness={0.78} />
+                </mesh>
+                {/* White Picket Yard Border */}
+                <mesh position={[0, 0.75, 7.8]}>
+                  <boxGeometry args={[14, 1.1, 0.3]} />
+                  <meshStandardMaterial color="#f8fafc" roughness={0.7} />
+                </mesh>
+              </RigidBody>
+            ))}
+        </group>
+      )}
 
       {/* 6) Skyline Amusement Park w/ Paved Road Crossing & Pedestrian Frontage Walk (520, 232) */}
-      <group position={[520, 2, 232]}>
-        <mesh position={[0, 0.12, 0]} receiveShadow>
-          <boxGeometry args={[90, 0.24, 74]} />
-          <meshStandardMaterial color="#475569" roughness={0.88} />
-        </mesh>
-        {/* Dedicated Roadway Crossing Zebra Stripes & Frontage Plaza Curb Separating Cars From Rides */}
-        <mesh position={[0, 0.16, -64]} receiveShadow>
-          <boxGeometry args={[32, 0.18, 52]} />
-          <meshStandardMaterial color="#334155" roughness={0.86} />
-        </mesh>
-        {[-12, -8, -4, 0, 4, 8, 12].map((zx) => (
-          <mesh key={zx} position={[zx, 0.27, -76]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={31}>
-            <planeGeometry args={[1.6, 5.4]} />
-            <meshBasicMaterial color="#e2e8f0" />
+      {inChunkRange(520, 232, 460) && (
+        <group position={[520, 2, 232]}>
+          <mesh position={[0, 0.12, 0]} receiveShadow>
+            <boxGeometry args={[90, 0.24, 74]} />
+            <meshStandardMaterial color="#475569" roughness={0.88} />
           </mesh>
-        ))}
-        {/* Protective Perimeter Curb & Bollards keeping vehicles outside Ferris Wheel / Carousel */}
-        <RigidBody type="fixed" colliders={false}>
-          <CuboidCollider position={[-28, 0.7, -37.2]} args={[15, 0.7, 0.45]} />
-          <CuboidCollider position={[28, 0.7, -37.2]} args={[15, 0.7, 0.45]} />
-          <CuboidCollider position={[-45.2, 0.7, 0]} args={[0.45, 0.7, 37]} />
-          <CuboidCollider position={[45.2, 0.7, 0]} args={[0.45, 0.7, 37]} />
-          <CuboidCollider position={[0, 0.7, 37.2]} args={[45, 0.7, 0.45]} />
-        </RigidBody>
-        {[-38, -28, -18, 18, 28, 38].map((bx) => (
-          <mesh key={bx} position={[bx, 0.55, -37.2]} castShadow>
-            <cylinderGeometry args={[0.28, 0.34, 1.1, 8]} />
-            <meshStandardMaterial color="#f59e0b" roughness={0.5} />
+          {/* Dedicated Roadway Crossing Zebra Stripes & Frontage Plaza Curb Separating Cars From Rides */}
+          <mesh position={[0, 0.16, -64]} receiveShadow>
+            <boxGeometry args={[32, 0.18, 52]} />
+            <meshStandardMaterial color="#334155" roughness={0.86} />
           </mesh>
-        ))}
-        {/* Ferris Wheel Support A-Frame */}
-        <RigidBody type="fixed" position={[12, 0, -10]}>
-          <mesh position={[-5, 13, 0]} rotation={[0, 0, -0.22]} castShadow>
-            <cylinderGeometry args={[0.6, 0.9, 28, 8]} />
-            <meshStandardMaterial color="#e11d48" metalness={0.5} roughness={0.4} />
+          {[-12, -8, -4, 0, 4, 8, 12].map((zx) => (
+            <mesh key={zx} position={[zx, 0.27, -76]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={31}>
+              <planeGeometry args={[1.6, 5.4]} />
+              <meshBasicMaterial color="#e2e8f0" />
+            </mesh>
+          ))}
+          {/* Protective Perimeter Curb & Bollards keeping vehicles outside Ferris Wheel / Carousel */}
+          <RigidBody type="fixed" colliders={false}>
+            <CuboidCollider position={[-28, 0.7, -37.2]} args={[15, 0.7, 0.45]} />
+            <CuboidCollider position={[28, 0.7, -37.2]} args={[15, 0.7, 0.45]} />
+            <CuboidCollider position={[-45.2, 0.7, 0]} args={[0.45, 0.7, 37]} />
+            <CuboidCollider position={[45.2, 0.7, 0]} args={[0.45, 0.7, 37]} />
+            <CuboidCollider position={[0, 0.7, 37.2]} args={[45, 0.7, 0.45]} />
+          </RigidBody>
+          {[-38, -28, -18, 18, 28, 38].map((bx) => (
+            <mesh key={bx} position={[bx, 0.55, -37.2]} castShadow>
+              <cylinderGeometry args={[0.28, 0.34, 1.1, 8]} />
+              <meshStandardMaterial color="#f59e0b" roughness={0.5} />
+            </mesh>
+          ))}
+          {/* Ferris Wheel Support A-Frame */}
+          <RigidBody type="fixed" position={[12, 0, -10]}>
+            <mesh position={[-5, 13, 0]} rotation={[0, 0, -0.22]} castShadow>
+              <cylinderGeometry args={[0.6, 0.9, 28, 8]} />
+              <meshStandardMaterial color="#e11d48" metalness={0.5} roughness={0.4} />
+            </mesh>
+            <mesh position={[5, 13, 0]} rotation={[0, 0, 0.22]} castShadow>
+              <cylinderGeometry args={[0.6, 0.9, 28, 8]} />
+              <meshStandardMaterial color="#e11d48" metalness={0.5} roughness={0.4} />
+            </mesh>
+          </RigidBody>
+          {/* Spinning Ferris Wheel Rim & Colorful Gondolas */}
+          <group ref={ferrisWheelRef} position={[12, 25, -10]}>
+            <mesh>
+              <torusGeometry args={[19, 0.75, 10, 28]} />
+              <meshStandardMaterial color="#06b6d4" emissive="#0891b2" emissiveIntensity={0.4} />
+            </mesh>
+            <mesh>
+              <torusGeometry args={[12, 0.4, 8, 20]} />
+              <meshStandardMaterial color="#f59e0b" />
+            </mesh>
+            {Array.from({ length: 12 }).map((_, gi) => {
+              const ang = (gi / 12) * Math.PI * 2;
+              const gx = Math.cos(ang) * 19;
+              const gy = Math.sin(ang) * 19;
+              const cols = ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#ec4899', '#a855f7'];
+              return (
+                <mesh key={gi} position={[gx, gy, 0]} castShadow>
+                  <boxGeometry args={[2.6, 2.8, 2.6]} />
+                  <meshStandardMaterial color={cols[gi % cols.length]} roughness={0.45} />
+                </mesh>
+              );
+            })}
+          </group>
+          {/* Spinning Carnival Carousel Pavilion */}
+          <group ref={carouselRef} position={[-22, 0, 14]}>
+            <mesh position={[0, 0.6, 0]} receiveShadow>
+              <cylinderGeometry args={[10, 10.5, 1.2, 16]} />
+              <meshStandardMaterial color="#ec4899" roughness={0.6} />
+            </mesh>
+            <mesh position={[0, 4.2, 0]}>
+              <cylinderGeometry args={[0.9, 1.1, 7, 10]} />
+              <meshStandardMaterial color="#facc15" metalness={0.5} />
+            </mesh>
+            <mesh position={[0, 9.2, 0]} castShadow>
+              <coneGeometry args={[11.2, 4.2, 12]} />
+              <meshStandardMaterial color="#8b5cf6" roughness={0.55} />
+            </mesh>
+          </group>
+          {/* Thrill Drop Tower & Neon Roller-Coaster Arch */}
+          <RigidBody type="fixed" position={[-18, 0, -24]}>
+            <mesh position={[0, 17, 0]} castShadow>
+              <boxGeometry args={[3.2, 34, 3.2]} />
+              <meshStandardMaterial color="#f59e0b" roughness={0.4} metalness={0.4} />
+            </mesh>
+            <mesh position={[0, 34.5, 0]}>
+              <sphereGeometry args={[2.6, 12, 12]} />
+              <meshBasicMaterial color="#06b6d4" />
+            </mesh>
+          </RigidBody>
+          <mesh position={[20, 0, 20]} rotation={[0, Math.PI / 4, 0]}>
+            <torusGeometry args={[14, 0.85, 8, 22, Math.PI]} />
+            <meshStandardMaterial color="#ef4444" roughness={0.4} />
           </mesh>
-          <mesh position={[5, 13, 0]} rotation={[0, 0, 0.22]} castShadow>
-            <cylinderGeometry args={[0.6, 0.9, 28, 8]} />
-            <meshStandardMaterial color="#e11d48" metalness={0.5} roughness={0.4} />
-          </mesh>
-        </RigidBody>
-        {/* Spinning Ferris Wheel Rim & Colorful Gondolas */}
-        <group ref={ferrisWheelRef} position={[12, 25, -10]}>
-          <mesh>
-            <torusGeometry args={[19, 0.75, 10, 28]} />
-            <meshStandardMaterial color="#06b6d4" emissive="#0891b2" emissiveIntensity={0.4} />
-          </mesh>
-          <mesh>
-            <torusGeometry args={[12, 0.4, 8, 20]} />
-            <meshStandardMaterial color="#f59e0b" />
-          </mesh>
-          {Array.from({ length: 12 }).map((_, gi) => {
-            const ang = (gi / 12) * Math.PI * 2;
-            const gx = Math.cos(ang) * 19;
-            const gy = Math.sin(ang) * 19;
-            const cols = ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#ec4899', '#a855f7'];
-            return (
-              <mesh key={gi} position={[gx, gy, 0]} castShadow>
-                <boxGeometry args={[2.6, 2.8, 2.6]} />
-                <meshStandardMaterial color={cols[gi % cols.length]} roughness={0.45} />
-              </mesh>
-            );
-          })}
         </group>
-        {/* Spinning Carnival Carousel Pavilion */}
-        <group ref={carouselRef} position={[-22, 0, 14]}>
-          <mesh position={[0, 0.6, 0]} receiveShadow>
-            <cylinderGeometry args={[10, 10.5, 1.2, 16]} />
-            <meshStandardMaterial color="#ec4899" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 4.2, 0]}>
-            <cylinderGeometry args={[0.9, 1.1, 7, 10]} />
-            <meshStandardMaterial color="#facc15" metalness={0.5} />
-          </mesh>
-          <mesh position={[0, 9.2, 0]} castShadow>
-            <coneGeometry args={[11.2, 4.2, 12]} />
-            <meshStandardMaterial color="#8b5cf6" roughness={0.55} />
-          </mesh>
-        </group>
-        {/* Thrill Drop Tower & Neon Roller-Coaster Arch */}
-        <RigidBody type="fixed" position={[-18, 0, -24]}>
-          <mesh position={[0, 17, 0]} castShadow>
-            <boxGeometry args={[3.2, 34, 3.2]} />
-            <meshStandardMaterial color="#f59e0b" roughness={0.4} metalness={0.4} />
-          </mesh>
-          <mesh position={[0, 34.5, 0]}>
-            <sphereGeometry args={[2.6, 12, 12]} />
-            <meshBasicMaterial color="#06b6d4" />
-          </mesh>
-        </RigidBody>
-        <mesh position={[20, 0, 20]} rotation={[0, Math.PI / 4, 0]}>
-          <torusGeometry args={[14, 0.85, 8, 22, Math.PI]} />
-          <meshStandardMaterial color="#ef4444" roughness={0.4} />
-        </mesh>
-      </group>
+      )}
 
       {/* 7) Dedicated Stunt Parks, Paved Launch Runways & Glowing Sky Stunt Rings */}
       {freeDrive && STUNT_RAMPS.map((rmp) => {
+        if (!inChunkRange(rmp.x, rmp.z, 520)) return null;
         const pitch = Math.atan2(rmp.height, rmp.length);
         const hyp = Math.hypot(rmp.length, rmp.height);
         const baseTerrainY = getTerrainHeight(rmp.x, rmp.z);
         return (
           <group key={rmp.id} position={[rmp.x, baseTerrainY, rmp.z]} rotation={[0, rmp.rotY, 0]}>
+            {/* Solid Grounded Causeway Foundation beneath Runway + Approach */}
+            <mesh position={[0, -6.9, -rmp.runwayLength * 0.5 - rmp.length * 0.2]} receiveShadow>
+              <boxGeometry args={[rmp.width + 2.6, 14.0, rmp.runwayLength + rmp.length * 0.55]} />
+              <meshStandardMaterial color="#334155" roughness={0.92} />
+            </mesh>
             {/* Flat Paved Approach Runway leading cleanly up to Ramp Entry */}
             <mesh position={[0, 0.21, -rmp.runwayLength * 0.5 - rmp.length * 0.42]} receiveShadow>
               <boxGeometry args={[rmp.width + 2.5, 0.16, rmp.runwayLength]} />
@@ -1795,22 +1856,24 @@ export function WorldArchitecture({
       })}
 
       {/* Pacific Airstrip Control Tower */}
-      <group position={[1162, getTerrainHeight(1162, 480), 480]}>
-        <RigidBody type="fixed" position={[0, 13, 0]}>
-          <mesh castShadow receiveShadow>
-            <cylinderGeometry args={[3.2, 4.8, 26, 10]} />
-            <meshStandardMaterial color="#e2e8f0" roughness={0.65} />
-          </mesh>
-          <mesh position={[0, 15, 0]} castShadow>
-            <cylinderGeometry args={[7.2, 5.4, 4.5, 10]} />
-            <meshPhysicalMaterial color="#38bdf8" roughness={0.1} metalness={0.35} clearcoat={1} />
-          </mesh>
-          <mesh position={[0, 18.2, 0]} castShadow>
-            <coneGeometry args={[8, 2.6, 10]} />
-            <meshStandardMaterial color="#ef4444" roughness={0.5} />
-          </mesh>
-        </RigidBody>
-      </group>
+      {inChunkRange(1162, 480, 820) && (
+        <group position={[1162, getTerrainHeight(1162, 480), 480]}>
+          <RigidBody type="fixed" position={[0, 13, 0]}>
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[3.2, 4.8, 26, 10]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.65} />
+            </mesh>
+            <mesh position={[0, 15, 0]} castShadow>
+              <cylinderGeometry args={[7.2, 5.4, 4.5, 10]} />
+              <meshPhysicalMaterial color="#38bdf8" roughness={0.1} metalness={0.35} clearcoat={1} />
+            </mesh>
+            <mesh position={[0, 18.2, 0]} castShadow>
+              <coneGeometry args={[8, 2.6, 10]} />
+              <meshStandardMaterial color="#ef4444" roughness={0.5} />
+            </mesh>
+          </RigidBody>
+        </group>
+      )}
 
       {/* VisibleGarages scoped cleanly with physics active within 420m */}
       {visibleGarages.map(({ lm, dist }) =>
@@ -1820,30 +1883,32 @@ export function WorldArchitecture({
       )}
 
       {/* 7. INDUSTRIAL FACTORIES (PITCHED ROOFS, VENTS), STORAGE TANKS, PIPELINES & POWER PYLONS */}
-      {industrialStructures.map((ind, idx) => (
-        <RigidBody key={idx} type="fixed" position={[ind.x, 2 + ind.h * 0.5, ind.z]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[ind.w, ind.h, ind.d]} />
-            <meshStandardMaterial map={brickTex} color="#525866" roughness={0.82} metalness={0.22} />
-          </mesh>
-          {/* Pitched Factory Roof & Ridge Clerestory Monitor Vent (Reference Image #2) */}
-          <mesh position={[0, ind.h * 0.5 + 1.8, 0]} castShadow>
-            <boxGeometry args={[ind.w + 1.4, 3.6, ind.d * 0.72]} />
-            <meshStandardMaterial color="#6b3428" roughness={0.78} metalness={0.35} />
-          </mesh>
-          <mesh position={[0, ind.h * 0.5 + 4.2, 0]} castShadow>
-            <boxGeometry args={[ind.w * 0.7, 1.8, ind.d * 0.28]} />
-            <meshStandardMaterial color="#4b5563" roughness={0.75} metalness={0.4} />
-          </mesh>
-          <mesh position={[ind.w * 0.32, ind.h * 0.5 + 11, -ind.d * 0.25]} castShadow>
-            <cylinderGeometry args={[1.4, 2.0, 22, 12]} />
-            <meshStandardMaterial color="#272c35" roughness={0.85} />
-          </mesh>
-        </RigidBody>
-      ))}
+      {industrialStructures.map((ind, idx) =>
+        inChunkRange(ind.x, ind.z, 840) ? (
+          <RigidBody key={idx} type="fixed" position={[ind.x, 2 + ind.h * 0.5, ind.z]}>
+            <mesh castShadow receiveShadow>
+              <boxGeometry args={[ind.w, ind.h, ind.d]} />
+              <meshStandardMaterial map={brickTex} color="#525866" roughness={0.82} metalness={0.22} />
+            </mesh>
+            {/* Pitched Factory Roof & Ridge Clerestory Monitor Vent (Reference Image #2) */}
+            <mesh position={[0, ind.h * 0.5 + 1.8, 0]} castShadow>
+              <boxGeometry args={[ind.w + 1.4, 3.6, ind.d * 0.72]} />
+              <meshStandardMaterial color="#6b3428" roughness={0.78} metalness={0.35} />
+            </mesh>
+            <mesh position={[0, ind.h * 0.5 + 4.2, 0]} castShadow>
+              <boxGeometry args={[ind.w * 0.7, 1.8, ind.d * 0.28]} />
+              <meshStandardMaterial color="#4b5563" roughness={0.75} metalness={0.4} />
+            </mesh>
+            <mesh position={[ind.w * 0.32, ind.h * 0.5 + 11, -ind.d * 0.25]} castShadow>
+              <cylinderGeometry args={[1.4, 2.0, 22, 12]} />
+              <meshStandardMaterial color="#272c35" roughness={0.85} />
+            </mesh>
+          </RigidBody>
+        ) : null
+      )}
 
       {/* Horizontal Cylindrical Storage Tanks & Overhead Industrial Pipe Rack (Reference Image #2) */}
-      {[
+      {inChunkRange(-780, 20, 820) && [
         { x: -692, z: 72 },
         { x: -692, z: 96 },
         { x: -692, z: 120 },
@@ -1870,62 +1935,66 @@ export function WorldArchitecture({
       })}
 
       {/* Overhead Industrial Pipeline Bridge inside Factory Courtyard (clear of ALL roads!) */}
-      <group position={[-895, getTerrainHeight(-895, -80), -80]}>
-        <RigidBody type="fixed" position={[-12, 3.8, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.32, 0.35, 7.6, 8]} />
-            <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.4} />
+      {inChunkRange(-895, -80, 800) && (
+        <group position={[-895, getTerrainHeight(-895, -80), -80]}>
+          <RigidBody type="fixed" position={[-12, 3.8, 0]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.32, 0.35, 7.6, 8]} />
+              <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.4} />
+            </mesh>
+          </RigidBody>
+          <RigidBody type="fixed" position={[12, 3.8, 0]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.32, 0.35, 7.6, 8]} />
+              <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.4} />
+            </mesh>
+          </RigidBody>
+          <mesh position={[0, 7.2, -0.35]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.38, 0.38, 28, 12]} />
+            <meshStandardMaterial color="#94a3b8" metalness={0.68} roughness={0.36} />
           </mesh>
-        </RigidBody>
-        <RigidBody type="fixed" position={[12, 3.8, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[0.32, 0.35, 7.6, 8]} />
-            <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.4} />
+          <mesh position={[0, 7.2, 0.45]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.28, 0.28, 28, 12]} />
+            <meshStandardMaterial color="#64748b" metalness={0.68} roughness={0.36} />
           </mesh>
-        </RigidBody>
-        <mesh position={[0, 7.2, -0.35]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.38, 0.38, 28, 12]} />
-          <meshStandardMaterial color="#94a3b8" metalness={0.68} roughness={0.36} />
-        </mesh>
-        <mesh position={[0, 7.2, 0.45]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.28, 0.28, 28, 12]} />
-          <meshStandardMaterial color="#64748b" metalness={0.68} roughness={0.36} />
-        </mesh>
-      </group>
+        </group>
+      )}
 
       {/* High-Voltage Steel Lattice Electrical Power Pylons (Reference Image #2) */}
-      {powerPylons.map((p, idx) => (
-        <RigidBody
-          key={`pylon-${idx}`}
-          type="fixed"
-          position={[p.x, p.y, p.z]}
-          rotation={[0, p.rotY, 0]}
-          colliders={false}
-        >
-          <CuboidCollider position={[0, 4, 0]} args={[2.2, 4, 2.2]} />
-          {[
-            [-1.8, -1.8, 0.14, -0.14],
-            [1.8, -1.8, -0.14, -0.14],
-            [-1.8, 1.8, 0.14, 0.14],
-            [1.8, 1.8, -0.14, 0.14],
-          ].map(([lx, lz, rz, rx], li) => (
-            <mesh key={li} position={[lx * 0.55, 16, lz * 0.55]} rotation={[rx * 0.5, 0, rz * 0.5]}>
-              <boxGeometry args={[0.28, 32, 0.28]} />
-              <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.42} />
+      {powerPylons.map((p, idx) =>
+        inChunkRange(p.x, p.z, 840) ? (
+          <RigidBody
+            key={`pylon-${idx}`}
+            type="fixed"
+            position={[p.x, p.y, p.z]}
+            rotation={[0, p.rotY, 0]}
+            colliders={false}
+          >
+            <CuboidCollider position={[0, 4, 0]} args={[2.2, 4, 2.2]} />
+            {[
+              [-1.8, -1.8, 0.14, -0.14],
+              [1.8, -1.8, -0.14, -0.14],
+              [-1.8, 1.8, 0.14, 0.14],
+              [1.8, 1.8, -0.14, 0.14],
+            ].map(([lx, lz, rz, rx], li) => (
+              <mesh key={li} position={[lx * 0.55, 16, lz * 0.55]} rotation={[rx * 0.5, 0, rz * 0.5]}>
+                <boxGeometry args={[0.28, 32, 0.28]} />
+                <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.42} />
+              </mesh>
+            ))}
+            {[15, 22, 28].map((armY, ai) => (
+              <mesh key={ai} position={[0, armY, 0]}>
+                <boxGeometry args={[10 - ai * 1.5, 0.35, 0.55]} />
+                <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.42} />
+              </mesh>
+            ))}
+            <mesh position={[0, 33.5, 0]}>
+              <coneGeometry args={[0.9, 4.2, 4]} />
+              <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.45} />
             </mesh>
-          ))}
-          {[15, 22, 28].map((armY, ai) => (
-            <mesh key={ai} position={[0, armY, 0]}>
-              <boxGeometry args={[10 - ai * 1.5, 0.35, 0.55]} />
-              <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.42} />
-            </mesh>
-          ))}
-          <mesh position={[0, 33.5, 0]}>
-            <coneGeometry args={[0.9, 4.2, 4]} />
-            <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.45} />
-          </mesh>
-        </RigidBody>
-      ))}
+          </RigidBody>
+        ) : null
+      )}
 
       {/* Concrete Jersey Highway Barriers */}
       <RigidBody type="fixed" colliders={false}>
@@ -1956,6 +2025,7 @@ export function WorldArchitecture({
 
       {/* Commercial Retail Shops & Strip Plazas */}
       {retailShops.map((shop, idx) => {
+        if (!inChunkRange(shop.x, shop.z, 380)) return null;
         const sy = getTerrainHeight(shop.x, shop.z);
         return (
           <RigidBody
@@ -1994,50 +2064,52 @@ export function WorldArchitecture({
       })}
 
       {/* Suburban Residential Homes, Country Cottages & Alpine Cabins */}
-      {residentialHomes.map((hm, idx) => (
-        <RigidBody
-          key={`home-${idx}`}
-          type="fixed"
-          position={[hm.x, hm.y, hm.z]}
-          rotation={[0, hm.rotY, 0]}
-        >
-          {/* Yard Concrete Pad */}
-          <mesh position={[0, 0.1, 0]} receiveShadow>
-            <boxGeometry args={[hm.w + 6, 0.2, hm.d + 6]} />
-            <meshStandardMaterial color="#4b5563" roughness={0.9} />
-          </mesh>
-          {/* Two-Story House Body */}
-          <mesh position={[0, 3.1, 0]} castShadow receiveShadow>
-            <boxGeometry args={[hm.w, 6.2, hm.d]} />
-            <meshStandardMaterial color={hm.wall} roughness={0.85} />
-          </mesh>
-          {/* Pitched Gables Roof */}
-          <mesh position={[0, 7.6, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-            <coneGeometry args={[Math.max(hm.w, hm.d) * 0.78, 3.4, 4]} />
-            <meshStandardMaterial color={hm.roof} roughness={0.82} />
-          </mesh>
-          {/* Garage Door & Warm Lit Windows */}
-          <mesh position={[-hm.w * 0.22, 1.6, hm.d * 0.5 + 0.06]}>
-            <planeGeometry args={[3.6, 2.7]} />
-            <meshStandardMaterial color="#64748b" roughness={0.65} metalness={0.25} />
-          </mesh>
-          <mesh position={[hm.w * 0.24, 3.9, hm.d * 0.5 + 0.06]}>
-            <planeGeometry args={[2.2, 1.5]} />
-            <meshStandardMaterial
-              color="#1e293b"
-              emissive={isNight ? '#fde68a' : '#000000'}
-              emissiveIntensity={isNight ? 0.7 : 0}
-              roughness={0.18}
-              metalness={0.75}
-            />
-          </mesh>
-          {/* Chimney */}
-          <mesh position={[hm.w * 0.28, 7.4, -hm.d * 0.2]} castShadow>
-            <boxGeometry args={[1.1, 3.0, 1.1]} />
-            <meshStandardMaterial color="#7f1d1d" roughness={0.9} />
-          </mesh>
-        </RigidBody>
-      ))}
+      {residentialHomes.map((hm, idx) =>
+        inChunkRange(hm.x, hm.z, 380) ? (
+          <RigidBody
+            key={`home-${idx}`}
+            type="fixed"
+            position={[hm.x, hm.y, hm.z]}
+            rotation={[0, hm.rotY, 0]}
+          >
+            {/* Yard Concrete Pad */}
+            <mesh position={[0, 0.1, 0]} receiveShadow>
+              <boxGeometry args={[hm.w + 6, 0.2, hm.d + 6]} />
+              <meshStandardMaterial color="#4b5563" roughness={0.9} />
+            </mesh>
+            {/* Two-Story House Body */}
+            <mesh position={[0, 3.1, 0]} castShadow receiveShadow>
+              <boxGeometry args={[hm.w, 6.2, hm.d]} />
+              <meshStandardMaterial color={hm.wall} roughness={0.85} />
+            </mesh>
+            {/* Pitched Gables Roof */}
+            <mesh position={[0, 7.6, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+              <coneGeometry args={[Math.max(hm.w, hm.d) * 0.78, 3.4, 4]} />
+              <meshStandardMaterial color={hm.roof} roughness={0.82} />
+            </mesh>
+            {/* Garage Door & Warm Lit Windows */}
+            <mesh position={[-hm.w * 0.22, 1.6, hm.d * 0.5 + 0.06]}>
+              <planeGeometry args={[3.6, 2.7]} />
+              <meshStandardMaterial color="#64748b" roughness={0.65} metalness={0.25} />
+            </mesh>
+            <mesh position={[hm.w * 0.24, 3.9, hm.d * 0.5 + 0.06]}>
+              <planeGeometry args={[2.2, 1.5]} />
+              <meshStandardMaterial
+                color="#1e293b"
+                emissive={isNight ? '#fde68a' : '#000000'}
+                emissiveIntensity={isNight ? 0.7 : 0}
+                roughness={0.18}
+                metalness={0.75}
+              />
+            </mesh>
+            {/* Chimney */}
+            <mesh position={[hm.w * 0.28, 7.4, -hm.d * 0.2]} castShadow>
+              <boxGeometry args={[1.1, 3.0, 1.1]} />
+              <meshStandardMaterial color="#7f1d1d" roughness={0.9} />
+            </mesh>
+          </RigidBody>
+        ) : null
+      )}
 
       {[
         { x: -560, z: 60, tex: containerTexRed },
@@ -2046,82 +2118,90 @@ export function WorldArchitecture({
         { x: 1210, z: -220, tex: containerTexRed },
         { x: 1210, z: -240, tex: containerTexBlue },
         { x: 1235, z: -230, tex: containerTexAmber },
-      ].map((c, idx) => (
-        <RigidBody key={idx} type="fixed" position={[c.x, 4.5, c.z]}>
-          <mesh castShadow receiveShadow>
-            <boxGeometry args={[14, 5, 6]} />
-            <meshStandardMaterial map={c.tex} roughness={0.65} metalness={0.35} />
-          </mesh>
-        </RigidBody>
-      ))}
+      ].map((c, idx) =>
+        inChunkRange(c.x, c.z, 760) ? (
+          <RigidBody key={idx} type="fixed" position={[c.x, 4.5, c.z]}>
+            <mesh castShadow receiveShadow>
+              <boxGeometry args={[14, 5, 6]} />
+              <meshStandardMaterial map={c.tex} roughness={0.65} metalness={0.35} />
+            </mesh>
+          </RigidBody>
+        ) : null
+      )}
 
       {/* Coastal Lighthouse */}
-      <group position={[getCoastlineX(420) - 35, 2, 420]}>
-        <RigidBody type="fixed" position={[0, 14, 0]}>
-          <mesh castShadow>
-            <cylinderGeometry args={[2.8, 4.2, 28, 14]} />
-            <meshStandardMaterial color="#e2e8f0" roughness={0.55} />
+      {inChunkRange(getCoastlineX(420) - 35, 420, 860) && (
+        <group position={[getCoastlineX(420) - 35, 2, 420]}>
+          <RigidBody type="fixed" position={[0, 14, 0]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[2.8, 4.2, 28, 14]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.55} />
+            </mesh>
+          </RigidBody>
+          <mesh position={[0, 29.5, 0]}>
+            <sphereGeometry args={[2.4, 12, 12]} />
+            <meshBasicMaterial color="#fef08a" />
           </mesh>
-        </RigidBody>
-        <mesh position={[0, 29.5, 0]}>
-          <sphereGeometry args={[2.4, 12, 12]} />
-          <meshBasicMaterial color="#fef08a" />
-        </mesh>
-      </group>
+        </group>
+      )}
 
       {/* 8. COUNTRYSIDE FARMS, RED BARN, WHITE PICKET PASTURE & WINDMILLS (SOLID COLLIDERS) */}
       {[
         { x: -1240, z: -140, ref: windmillBladeRef },
         { x: -1380, z: 160, ref: windmillBlade2Ref },
-      ].map((wm, idx) => (
-        <group key={idx} position={[wm.x, getTerrainHeight(wm.x, wm.z), wm.z]}>
-          <RigidBody type="fixed" position={[0, 14, 0]}>
-            <mesh castShadow>
-              <cylinderGeometry args={[1.1, 2.2, 28, 12]} />
-              <meshStandardMaterial color="#b91c1c" roughness={0.55} />
-            </mesh>
-          </RigidBody>
-          <group ref={wm.ref} position={[0, 27, 1.4]}>
-            {[0, 1, 2, 3].map((b) => (
-              <mesh key={b} rotation={[0, 0, (b * Math.PI) / 2]} position={[0, 0, 0]}>
-                <boxGeometry args={[1.1, 14, 0.25]} />
-                <meshStandardMaterial color="#f8fafc" />
+      ].map((wm, idx) =>
+        inChunkRange(wm.x, wm.z, 860) ? (
+          <group key={idx} position={[wm.x, getTerrainHeight(wm.x, wm.z), wm.z]}>
+            <RigidBody type="fixed" position={[0, 14, 0]}>
+              <mesh castShadow>
+                <cylinderGeometry args={[1.1, 2.2, 28, 12]} />
+                <meshStandardMaterial color="#b91c1c" roughness={0.55} />
               </mesh>
-            ))}
+            </RigidBody>
+            <group ref={wm.ref} position={[0, 27, 1.4]}>
+              {[0, 1, 2, 3].map((b) => (
+                <mesh key={b} rotation={[0, 0, (b * Math.PI) / 2]} position={[0, 0, 0]}>
+                  <boxGeometry args={[1.1, 14, 0.25]} />
+                  <meshStandardMaterial color="#f8fafc" />
+                </mesh>
+              ))}
+            </group>
+            <RigidBody type="fixed" position={[24, 5, -18]}>
+              <mesh castShadow receiveShadow>
+                <boxGeometry args={[16, 10, 22]} />
+                <meshStandardMaterial color="#991b1b" roughness={0.85} />
+              </mesh>
+              <mesh position={[0, 6.2, 0]} castShadow>
+                <cylinderGeometry args={[0.8, 12.2, 4.4, 4]} />
+                <meshStandardMaterial color="#1e3a8a" roughness={0.75} />
+              </mesh>
+            </RigidBody>
+            {/* White Picket Pasture Fences */}
+            <RigidBody type="fixed" position={[24, 0.8, -32]}>
+              <mesh>
+                <boxGeometry args={[32, 1.4, 0.35]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.75} />
+              </mesh>
+            </RigidBody>
           </group>
-          <RigidBody type="fixed" position={[24, 5, -18]}>
-            <mesh castShadow receiveShadow>
-              <boxGeometry args={[16, 10, 22]} />
-              <meshStandardMaterial color="#991b1b" roughness={0.85} />
-            </mesh>
-            <mesh position={[0, 6.2, 0]} castShadow>
-              <cylinderGeometry args={[0.8, 12.2, 4.4, 4]} />
-              <meshStandardMaterial color="#1e3a8a" roughness={0.75} />
-            </mesh>
-          </RigidBody>
-          {/* White Picket Pasture Fences */}
-          <RigidBody type="fixed" position={[24, 0.8, -32]}>
-            <mesh>
-              <boxGeometry args={[32, 1.4, 0.35]} />
-              <meshStandardMaterial color="#f8fafc" roughness={0.75} />
-            </mesh>
-          </RigidBody>
-        </group>
-      ))}
+        ) : null
+      )}
 
       {/* 9. DESERT SANDSTONE MESAS */}
-      {desertMesas.map((m, idx) => (
-        <RigidBody
-          key={idx}
-          type="fixed"
-          position={[m.x, getTerrainHeight(m.x, m.z) + m.h * 0.42, m.z]}
-        >
-          <mesh castShadow receiveShadow>
-            <cylinderGeometry args={[m.rTop, m.rBot, m.h, 9]} />
-            <meshStandardMaterial color="#7c3d25" roughness={0.95} />
-          </mesh>
-        </RigidBody>
-      ))}
+      {desertMesas.map((m, idx) =>
+        inChunkRange(m.x, m.z, 920) ? (
+          <RigidBody
+            key={idx}
+            type="fixed"
+            position={[m.x, getTerrainHeight(m.x, m.z) + m.h * 0.42, m.z]}
+          >
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[m.rTop, m.rBot, m.h, 9]} />
+              <meshStandardMaterial color="#7c3d25" roughness={0.95} />
+            </mesh>
+          </RigidBody>
+        ) : null
+      )}
 
       {/* GPS Map Destination Sky Beacon */}
       <mesh ref={gpsBeaconRef} visible={false}>

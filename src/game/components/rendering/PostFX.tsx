@@ -60,17 +60,20 @@ class SpeedHazeEffect extends Effect {
 }
 
 /**
- * Owns the main render on EVERY quality level (LiveMirrorsRenderer relies on positive priority).
- * Tuned cleanly so HIGH keeps 100+ FPS while reserving heavy N8AO/GodRays/SMAA passes for ULTRA.
+ * Renders multi-pass PostFX (N8AO + GodRays + Bloom + SMAA) exclusively on ULTRA so
+ * LOW/MEDIUM/HIGH render straight to the backbuffer via native ACESFilmicToneMapping at 80-120+ FPS.
  */
 export function PostFX() {
-  const reducedMotion = useGameStore((s) => s.reducedMotion);
   const quality = useGameStore((s) => s.graphicsQuality);
+  if (quality !== 'ULTRA') return null;
+  return <UltraPostFX />;
+}
+
+function UltraPostFX() {
+  const reducedMotion = useGameStore((s) => s.reducedMotion);
   const weather = useGameStore((s) => s.weather);
   const mode = useGameStore((s) => s.mode);
-  const preset = GRAPHICS_PRESETS[quality];
-  const isUltra = quality === 'ULTRA';
-  const highOrUltra = quality === 'HIGH' || quality === 'ULTRA';
+  const preset = GRAPHICS_PRESETS.ULTRA;
 
   const sun = useMemo(
     () =>
@@ -95,15 +98,13 @@ export function PostFX() {
 
   useFrame(({ camera, clock }) => {
     const u = speedHaze.uniforms;
-    u.get('blur')!.value =
-      highOrUltra && !reducedMotion
-        ? THREE.MathUtils.clamp((liveTelemetry.speedKmh - 132) / 140, 0, 1) * 0.026
-        : 0;
-    u.get('haze')!.value =
-      highOrUltra && mode !== 'combat' && liveTelemetry.biome === 'desert' ? 1 : 0;
+    u.get('blur')!.value = !reducedMotion
+      ? THREE.MathUtils.clamp((liveTelemetry.speedKmh - 132) / 140, 0, 1) * 0.026
+      : 0;
+    u.get('haze')!.value = mode !== 'combat' && liveTelemetry.biome === 'desert' ? 1 : 0;
     u.get('t')!.value = clock.elapsedTime;
 
-    if (isUltra && mode !== 'combat' && weather === 'clear') {
+    if (mode !== 'combat' && weather === 'clear') {
       const a = ((liveTelemetry.timeOfDay - 6) / 24) * Math.PI * 2;
       const dist = preset.farClip * 0.75;
       sun.visible = Math.sin(a) > 0;
@@ -118,14 +119,14 @@ export function PostFX() {
     }
   });
 
-  const shafts = isUltra && mode !== 'combat' && weather === 'clear';
+  const shafts = mode !== 'combat' && weather === 'clear';
 
   return (
     <>
       {shafts ? <primitive object={sun} /> : null}
       <EffectComposer multisampling={0} autoClear={!shafts}>
-        {isUltra ? <N8AO halfRes aoRadius={1.5} intensity={1.05} distanceFalloff={0.8} /> : <></>}
-        {highOrUltra && !reducedMotion ? <primitive object={speedHaze} /> : <></>}
+        <N8AO halfRes aoRadius={1.5} intensity={1.05} distanceFalloff={0.8} />
+        {!reducedMotion ? <primitive object={speedHaze} /> : <></>}
         {shafts ? (
           <GodRays
             sun={sun}
@@ -140,21 +141,17 @@ export function PostFX() {
         ) : (
           <></>
         )}
-        {preset.bloom ? (
-          <Bloom
-            intensity={quality === 'ULTRA' ? 0.24 : 0.16}
-            luminanceThreshold={1.45}
-            luminanceSmoothing={0.18}
-            mipmapBlur
-          />
-        ) : (
-          <></>
-        )}
+        <Bloom
+          intensity={0.24}
+          luminanceThreshold={1.45}
+          luminanceSmoothing={0.18}
+          mipmapBlur
+        />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-        {quality !== 'LOW' ? <HueSaturation saturation={-0.03} /> : <></>}
-        {quality !== 'LOW' ? <BrightnessContrast contrast={0.06} /> : <></>}
-        {quality !== 'LOW' ? <Vignette eskil={false} offset={0.22} darkness={0.38} /> : <></>}
-        {isUltra ? <SMAA /> : <></>}
+        <HueSaturation saturation={-0.03} />
+        <BrightnessContrast contrast={0.06} />
+        <Vignette eskil={false} offset={0.22} darkness={0.38} />
+        <SMAA />
       </EffectComposer>
     </>
   );

@@ -7,6 +7,7 @@ import {
   CuboidCollider,
   RigidBody,
   useBeforePhysicsStep,
+  useRapier,
   type RapierRigidBody,
 } from '@react-three/rapier';
 import { useGameStore, GRAPHICS_PRESETS } from '../engine/store';
@@ -140,10 +141,16 @@ export function TrafficAndCombatManager({
   >([]);
   const lastRosterSigRef = useRef('');
 
+  const { world } = useRapier();
   const preset = GRAPHICS_PRESETS[graphicsQuality];
   const trafficPoolRef = useRef<TrafficVehicleState[]>([]);
   const trafficBodiesRef = useRef<Array<RapierRigidBody | null>>([]);
   const trafficVisualsRef = useRef<Array<THREE.Group | null>>([]);
+  const policeLightMatLeftRef = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
+  const policeLightMatRightRef = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
+  const blipThrottleRef = useRef(0);
+  const blipBufferRef = useRef<typeof liveTelemetry.trafficBlips>([]);
+  const targetBufferRef = useRef<LockTargetCandidate[]>([]);
   const policeBarFlashRef = useRef(0);
   const simTimeRef = useRef(0);
   const hitCooldownsRef = useRef<Record<string, number>>({});
@@ -277,8 +284,9 @@ export function TrafficAndCombatManager({
       for (let i = 0; i < pool.length; i++) {
         const v = pool[i];
         const rb = trafficBodiesRef.current[i];
-        if (!rb) continue;
+        if (!rb || !rb.isValid() || !world.getRigidBody(rb.handle)) continue;
 
+        if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) continue;
         const dist = Math.hypot(v.x - liveTelemetry.x, v.z - liveTelemetry.z);
         if (!v.alive || dist > 520) {
           rb.setNextKinematicTranslation({ x: 0, y: -300, z: 0 });
@@ -372,8 +380,8 @@ export function TrafficAndCombatManager({
       for (let i = 0; i < bots.length; i++) {
         const b = bots[i];
         const rb = botBodiesRef.current[i];
-        if (!rb) continue;
-        if (!b.alive) {
+        if (!rb || !rb.isValid() || !world.getRigidBody(rb.handle)) continue;
+        if (!b.alive || !Number.isFinite(b.x) || !Number.isFinite(b.y) || !Number.isFinite(b.z)) {
           rb.setNextKinematicTranslation({ x: 0, y: -300, z: 0 });
           continue;
         }
@@ -433,82 +441,83 @@ export function TrafficAndCombatManager({
     if (mode === 'open_world') {
       const pool = trafficPoolRef.current;
 
-      liveTelemetry.trafficBlips = pool
-        .filter((v) => v.alive)
-        .map((v) => ({
-          id: v.id,
-          x: v.x,
-          z: v.z,
-          heading: v.heading,
-          isPolice: v.kind === 'police',
-          isEnemy: v.chasingPlayer,
-          health: v.health,
-          maxHealth: v.maxHealth,
-          color: v.color,
-        }));
-
       for (let i = 0; i < pool.length; i++) {
         const v = pool[i];
         const vis = trafficVisualsRef.current[i];
         if (!vis) continue;
-        const dist = Math.hypot(v.x - liveTelemetry.x, v.z - liveTelemetry.z);
-        vis.visible = v.alive && dist <= 520;
+        const dx = v.x - liveTelemetry.x;
+        const dz = v.z - liveTelemetry.z;
+        const distSq = dx * dx + dz * dz;
+        vis.visible = v.alive && distSq <= 320 * 320;
         if (!vis.visible) continue;
 
-        const brakeObj = vis.getObjectByName('traffic_brakelights') as THREE.Mesh | undefined;
-        if (brakeObj) {
-          const mat = brakeObj.material as THREE.MeshBasicMaterial;
-          mat.color.set(v.braking ? '#ff1f1f' : '#7f1d1d');
-        }
-
         if (v.kind === 'police') {
-          const barGroup = vis.getObjectByName('police_lightbar');
-          if (barGroup && barGroup.children.length === 2) {
+          const matL = policeLightMatLeftRef.current[i];
+          const matR = policeLightMatRightRef.current[i];
+          if (matL && matR) {
             const flash = Math.floor(policeBarFlashRef.current) % 2 === 0;
-            ((barGroup.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(
-              flash ? '#ef4444' : '#3b82f6'
-            );
-            ((barGroup.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(
-              flash ? '#3b82f6' : '#ef4444'
-            );
+            matL.color.set(flash ? '#ef4444' : '#3b82f6');
+            matR.color.set(flash ? '#3b82f6' : '#ef4444');
           }
         }
 
-        if (v.chasingPlayer && dist < 4.5 && store.respawnTimerSec <= 0) {
+        if (v.chasingPlayer && distSq < 4.5 * 4.5 && store.respawnTimerSec <= 0) {
           const dmgOut = applyCombatDamage(store.armor, store.health, 18 * dt);
           store.setCombatVitals({ armor: dmgOut.nextArmor, health: dmgOut.nextHealth });
         }
       }
 
-      const targets: LockTargetCandidate[] = pool
-        .filter((v) => v.alive)
-        .map((v) => ({
-          id: v.id,
-          name:
-            v.kind === 'police'
-              ? 'Police Interceptor'
-              : v.kind === 'bus'
-                ? 'City Transit Bus'
-                : v.kind === 'truck'
-                  ? 'Cargo Semi Truck'
-                  : v.kind === 'delivery'
-                    ? 'Delivery Van'
-                    : v.kind === 'suv'
-                      ? 'Urban SUV'
-                      : v.kind === 'jeep'
-                        ? 'Off-Road Bronco'
-                        : v.kind === 'bike'
-                          ? 'Street Motorcycle'
-                          : v.kind === 'coupe'
-                            ? 'Sports Coupe'
-                            : 'Passenger Sedan',
-          x: v.x,
-          y: v.y + 0.5,
-          z: v.z,
-          health: v.health,
-          maxHealth: v.maxHealth,
-        }));
-      targetCandidatesRef.current = targets;
+      blipThrottleRef.current += dt;
+      if (blipThrottleRef.current >= 0.1) {
+        blipThrottleRef.current = 0;
+        const blips = blipBufferRef.current;
+        const targets = targetBufferRef.current;
+        blips.length = 0;
+        targets.length = 0;
+        for (let i = 0; i < pool.length; i++) {
+          const v = pool[i];
+          if (!v.alive) continue;
+          blips.push({
+            id: v.id,
+            x: v.x,
+            z: v.z,
+            heading: v.heading,
+            isPolice: v.kind === 'police',
+            isEnemy: v.chasingPlayer,
+            health: v.health,
+            maxHealth: v.maxHealth,
+            color: v.color,
+          });
+          targets.push({
+            id: v.id,
+            name:
+              v.kind === 'police'
+                ? 'Police Interceptor'
+                : v.kind === 'bus'
+                  ? 'City Transit Bus'
+                  : v.kind === 'truck'
+                    ? 'Cargo Semi Truck'
+                    : v.kind === 'delivery'
+                      ? 'Delivery Van'
+                      : v.kind === 'suv'
+                        ? 'Urban SUV'
+                        : v.kind === 'jeep'
+                          ? 'Off-Road Bronco'
+                          : v.kind === 'bike'
+                            ? 'Street Motorcycle'
+                            : v.kind === 'coupe'
+                              ? 'Sports Coupe'
+                              : 'Passenger Sedan',
+            x: v.x,
+            y: v.y + 0.5,
+            z: v.z,
+            health: v.health,
+            maxHealth: v.maxHealth,
+          });
+        }
+        liveTelemetry.trafficBlips = blips;
+        targetCandidatesRef.current = targets;
+      }
 
       // Roadside Garage Bay Proximity (shutter opens on approach; pulling inside auto-repairs & opens garage UI)
       garageCooldownRef.current = Math.max(0, garageCooldownRef.current - dt);
@@ -1079,11 +1088,21 @@ export function TrafficAndCombatManager({
                   >
                     <mesh position={[-0.34, 0, 0]}>
                       <boxGeometry args={[0.5, 0.12, 0.24]} />
-                      <meshBasicMaterial color="#ef4444" />
+                      <meshBasicMaterial
+                        ref={(m) => {
+                          policeLightMatLeftRef.current[idx] = m;
+                        }}
+                        color="#ef4444"
+                      />
                     </mesh>
                     <mesh position={[0.34, 0, 0]}>
                       <boxGeometry args={[0.5, 0.12, 0.24]} />
-                      <meshBasicMaterial color="#3b82f6" />
+                      <meshBasicMaterial
+                        ref={(m) => {
+                          policeLightMatRightRef.current[idx] = m;
+                        }}
+                        color="#3b82f6"
+                      />
                     </mesh>
                   </group>
                 )}

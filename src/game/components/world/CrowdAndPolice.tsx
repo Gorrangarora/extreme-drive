@@ -225,6 +225,8 @@ export function CrowdAndPolice() {
     }
   }, [pedestrians]);
 
+  const rootRef = useRef<THREE.Group>(null);
+  const frameAccumRef = useRef(0);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const qRot = useMemo(() => new THREE.Quaternion(), []);
   const qLocal = useMemo(() => new THREE.Quaternion(), []);
@@ -232,10 +234,28 @@ export function CrowdAndPolice() {
 
   useFrame((state, delta) => {
     if (paused) return;
-    const dt = Math.min(delta, 0.05);
-    const t = state.clock.elapsedTime;
     const px = liveTelemetry.x;
     const pz = liveTelemetry.z;
+    const nearCrowdOrSignal =
+      (px >= -760 && px <= 960 && pz >= -760 && pz <= 760) ||
+      (px >= 1140 && px <= 2050 && pz >= -440 && pz <= 480) ||
+      (px >= -1960 && px <= -980 && pz >= -620 && pz <= 360);
+
+    if (!nearCrowdOrSignal) {
+      if (rootRef.current && rootRef.current.visible) {
+        rootRef.current.visible = false;
+      }
+      return;
+    }
+    if (rootRef.current && !rootRef.current.visible) {
+      rootRef.current.visible = true;
+    }
+
+    frameAccumRef.current += delta;
+    if (frameAccumRef.current < 1 / 30) return;
+    const dt = Math.min(frameAccumRef.current, 0.06);
+    frameAccumRef.current = 0;
+    const t = state.clock.elapsedTime;
 
     const placePart = (
       mesh: THREE.InstancedMesh | null,
@@ -389,7 +409,7 @@ export function CrowdAndPolice() {
   const copN = policeOfficers.length;
 
   return (
-    <group>
+    <group ref={rootRef}>
       {/* Articulated Pedestrians */}
       <instancedMesh ref={pedHeadRef} args={[geos.headGeo, undefined, pedN]} frustumCulled={false}>
         <meshStandardMaterial roughness={0.75} />
@@ -397,7 +417,7 @@ export function CrowdAndPolice() {
       <instancedMesh ref={pedHairRef} args={[geos.hairGeo, undefined, pedN]} frustumCulled={false}>
         <meshStandardMaterial roughness={0.85} />
       </instancedMesh>
-      <instancedMesh ref={pedTorsoRef} args={[geos.torsoGeo, undefined, pedN]} frustumCulled={false} castShadow>
+      <instancedMesh ref={pedTorsoRef} args={[geos.torsoGeo, undefined, pedN]} frustumCulled={false}>
         <meshStandardMaterial roughness={0.72} />
       </instancedMesh>
       <instancedMesh ref={pedArmLRef} args={[geos.armGeo, undefined, pedN]} frustumCulled={false}>
@@ -420,7 +440,7 @@ export function CrowdAndPolice() {
       <instancedMesh ref={copCapRef} args={[geos.capGeo, undefined, copN]} frustumCulled={false}>
         <meshStandardMaterial color="#0f172a" roughness={0.55} />
       </instancedMesh>
-      <instancedMesh ref={copVestRef} args={[geos.vestGeo, undefined, copN]} frustumCulled={false} castShadow>
+      <instancedMesh ref={copVestRef} args={[geos.vestGeo, undefined, copN]} frustumCulled={false}>
         <meshStandardMaterial color="#a3e635" emissive="#4d7c0f" emissiveIntensity={0.28} roughness={0.5} />
       </instancedMesh>
       <instancedMesh ref={copArmLRef} args={[geos.armGeo, undefined, copN]} frustumCulled={false}>

@@ -34,9 +34,15 @@ export function GTAMinimap({ onOpenWorldMap }: GTAMinimapProps) {
   useEffect(() => {
     let rafId = 0;
     let lastNavAt = 0;
+    let lastDrawAt = 0;
 
     const renderRadar = () => {
       const nowMs = performance.now();
+      if (nowMs - lastDrawAt < 33) {
+        rafId = requestAnimationFrame(renderRadar);
+        return;
+      }
+      lastDrawAt = nowMs;
       if (liveTelemetry.destination && nowMs - lastNavAt > 450) {
         lastNavAt = nowMs;
         const nav = computeRoadNavigationPath(
@@ -406,42 +412,42 @@ export function GTAMinimap({ onOpenWorldMap }: GTAMinimapProps) {
         onClick={onOpenWorldMap}
         disabled={mode === 'combat'}
         title={mode === 'combat' ? 'Arena Radar' : `${biomeLabel} · Click to open World Map & Set GPS [M]`}
-        className={`group relative overflow-hidden rounded-full border-[3px] border-slate-900/95 ring-1 ring-white/25 shadow-[0_12px_32px_rgba(0,0,0,0.75)] transition-transform ${
-          mode !== 'combat' ? 'cursor-pointer hover:ring-cyan-400/75 hover:scale-[1.02]' : 'cursor-default'
-        }`}
+        className={`group relative overflow-hidden rounded-full border-[3px] border-slate-900/95 ring-1 ring-white/25 shadow-[0_12px_32px_rgba(0,0,0,0.75)] transition-transform ${mode !== 'combat' ? 'cursor-pointer hover:ring-cyan-400/75 hover:scale-[1.02]' : 'cursor-default'
+          }`}
       >
         <canvas ref={canvasRef} width={186} height={186} className="block h-[138px] w-[138px] sm:h-[164px] sm:w-[164px]" />
       </button>
 
-      {/* Health & Armor Bars Under Radar */}
-      {mode !== 'racing' && (
-        <div className="mt-2 flex w-[138px] sm:w-[164px] flex-col gap-1.5">
-          <div className="flex items-center gap-1.5">
-            <span className="w-6 text-[9px] font-extrabold text-emerald-400">HP</span>
-            <div className="h-2.5 flex-1 overflow-hidden rounded-full border border-white/15 bg-slate-950/90 shadow-inner">
-              <div
-                className="h-full transition-all duration-150 bg-gradient-to-r from-emerald-500 to-lime-400"
-                style={{ width: `${healthPct}%` }}
-              />
+      {/* Health & Armor Bars + World Map Hint Under Radar */}
+      <div className="mt-1.5 flex w-[142px] sm:w-[168px] flex-col gap-1 rounded-lg border border-white/10 bg-slate-950/75 px-2 py-1 backdrop-blur-sm shadow-lg">
+        {mode !== 'racing' && (
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="w-6 text-[9px] font-extrabold text-emerald-400">HP</span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full border border-white/15 bg-slate-900 shadow-inner">
+                <div
+                  className="h-full transition-all duration-150 bg-gradient-to-r from-emerald-500 to-lime-400"
+                  style={{ width: `${healthPct}%` }}
+                />
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-6 text-[9px] font-extrabold text-sky-400">ARM</span>
-            <div className="h-2.5 flex-1 overflow-hidden rounded-full border border-white/15 bg-slate-950/90 shadow-inner">
-              <div
-                className="h-full transition-all duration-150 bg-gradient-to-r from-sky-500 to-cyan-300"
-                style={{ width: `${armorPct}%` }}
-              />
+            <div className="flex items-center gap-1.5">
+              <span className="w-6 text-[9px] font-extrabold text-sky-400">ARM</span>
+              <div className="h-2 flex-1 overflow-hidden rounded-full border border-white/15 bg-slate-900 shadow-inner">
+                <div
+                  className="h-full transition-all duration-150 bg-gradient-to-r from-sky-500 to-cyan-300"
+                  style={{ width: `${armorPct}%` }}
+                />
+              </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {mode !== 'combat' && (
-        <p className="mt-1 hidden sm:block text-[9px] font-semibold text-slate-300/80 drop-shadow">
-          Click radar to open World Map &amp; lock GPS waypoint
-        </p>
-      )}
+          </>
+        )}
+        {mode !== 'combat' && (
+          <p className="hidden sm:block text-[8.5px] font-semibold text-slate-300/90 leading-tight">
+            Click radar [M] for World Map &amp; GPS
+          </p>
+        )}
+      </div>
     </div>
   );
 }

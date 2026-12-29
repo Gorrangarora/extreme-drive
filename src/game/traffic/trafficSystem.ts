@@ -802,13 +802,18 @@ export function stepTrafficPool(
       b.x -= nx * push;
       b.z -= nz * push;
 
-      // Brake trailing car ONLY when moving in the same lane direction; let opposing/passing cars slip past smoothly
+      // Brake trailing car ONLY when directly inline in the same lane (not when passing side-by-side in an adjacent lane!)
       const sameHeading = Math.abs(normalizeAngleDiff(a.heading, b.heading)) < 0.75;
       if (sameHeading) {
-        const dotA = (b.x - a.x) * Math.sin(a.heading) + (b.z - a.z) * Math.cos(a.heading);
+        const fwdAx = Math.sin(a.heading);
+        const fwdAz = Math.cos(a.heading);
+        const dotA = (b.x - a.x) * fwdAx + (b.z - a.z) * fwdAz;
+        const latA = Math.abs((b.x - a.x) * -fwdAz + (b.z - a.z) * fwdAx);
         const dotB = (a.x - b.x) * Math.sin(b.heading) + (a.z - b.z) * Math.cos(b.heading);
-        if (dotA > 0.25) a.speed = Math.min(a.speed, Math.max(3, b.speed * 0.65));
-        if (dotB > 0.25) b.speed = Math.min(b.speed, Math.max(3, a.speed * 0.65));
+        if (latA < 1.35 && Math.abs(a.extraLaneOffset) < 0.45) {
+          if (dotA > 0.25) a.speed = Math.min(a.speed, Math.max(3, b.speed * 0.65));
+          if (dotB > 0.25) b.speed = Math.min(b.speed, Math.max(3, a.speed * 0.65));
+        }
       }
 
       for (const veh of [a, b]) {

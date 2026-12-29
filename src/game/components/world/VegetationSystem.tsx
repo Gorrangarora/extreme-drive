@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
@@ -454,16 +454,16 @@ function createBroadleafTexture(): THREE.CanvasTexture | null {
  */
 function buildRealisticWidePineGeometry(): THREE.BufferGeometry {
   const cards: THREE.BufferGeometry[] = [];
-  const tiers = [2.4, 4.1, 5.8, 7.6, 9.4, 11.1];
+  const tiers = [2.6, 4.7, 6.8, 8.9, 10.9];
   for (let ti = 0; ti < tiers.length; ti++) {
     const yTier = tiers[ti];
     const hNorm = clamp((yTier - 2.0) / 9.8, 0, 1);
-    const boughLen = THREE.MathUtils.lerp(4.1, 1.35, Math.pow(hNorm, 0.72));
-    const boughW = THREE.MathUtils.lerp(3.45, 1.35, hNorm);
-    const blades = 5;
+    const boughLen = THREE.MathUtils.lerp(4.2, 1.45, Math.pow(hNorm, 0.72));
+    const boughW = THREE.MathUtils.lerp(3.65, 1.45, hNorm);
+    const blades = 4;
     for (let k = 0; k < blades; k++) {
       const yaw = ti * 0.91 + (k / blades) * Math.PI * 2;
-      const g = new THREE.PlaneGeometry(boughW, boughLen, 1, 2);
+      const g = new THREE.PlaneGeometry(boughW, boughLen, 1, 1);
       const pos = g.attributes.position;
       for (let vi = 0; vi < pos.count; vi++) {
         const px = pos.getX(vi);
@@ -486,7 +486,7 @@ function buildRealisticWidePineGeometry(): THREE.BufferGeometry {
   cards.push(tip);
   const merged = mergeGeometries(cards, false);
   cards.forEach((c) => c.dispose());
-  return merged ?? new THREE.ConeGeometry(2.5, 7, 6);
+  return merged ?? new THREE.ConeGeometry(2.5, 7, 5);
 }
 
 function createStoneCrackTexture(): THREE.CanvasTexture | null {
@@ -532,7 +532,7 @@ function createStoneCrackTexture(): THREE.CanvasTexture | null {
 function buildMossyRockVariant(variant: 0 | 1 | 2): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const makeCrag = (radius: number, sx: number, sy: number, sz: number, ox: number, oy: number, oz: number, seed: number) => {
-    const g = new THREE.DodecahedronGeometry(radius, 2);
+    const g = new THREE.DodecahedronGeometry(radius, 1);
     const nonIdx = g.index ? g.toNonIndexed() : g;
     if (nonIdx !== g) g.dispose();
     const pos = nonIdx.attributes.position;
@@ -608,35 +608,33 @@ function buildMossyRockVariant(variant: 0 | 1 | 2): THREE.BufferGeometry {
 
 function buildRealisticPineCanopyGeometry(upperSnowOnly = false): THREE.BufferGeometry {
   const cards: THREE.BufferGeometry[] = [];
-  const tiers = upperSnowOnly ? [8.1, 9.7, 11.2, 12.6] : [3.1, 4.7, 6.4, 8.1, 9.7, 11.2, 12.6];
+  const tiers = upperSnowOnly ? [8.1, 10.2, 12.1] : [3.2, 5.4, 7.6, 9.8, 11.9];
   const minY = 2.6;
   const maxY = 13.6;
 
   for (let ti = 0; ti < tiers.length; ti++) {
     const yTier = tiers[ti];
     const hNorm = clamp((yTier - minY) / (maxY - minY), 0, 1);
-    const boughLen = THREE.MathUtils.lerp(3.25, 0.95, Math.pow(hNorm, 0.85));
-    const boughW = THREE.MathUtils.lerp(2.75, 1.05, hNorm);
-    const blades = hNorm > 0.72 ? 4 : 5;
-    const twistOffset = ti * 0.72;
+    const boughLen = THREE.MathUtils.lerp(3.45, 1.05, Math.pow(hNorm, 0.85));
+    const boughW = THREE.MathUtils.lerp(2.95, 1.15, hNorm);
+    const blades = hNorm > 0.72 ? 3 : 4;
+    const twistOffset = ti * 0.78;
 
     for (let k = 0; k < blades; k++) {
       const yaw = twistOffset + (k / blades) * Math.PI * 2 + (k % 2) * 0.14;
-      const g = new THREE.PlaneGeometry(boughW, boughLen, 1, 2);
+      const g = new THREE.PlaneGeometry(boughW, boughLen, 1, 1);
       // Shift bottom edge to y=0, extend radially outward with natural branch droop
       const pos = g.attributes.position;
       for (let vi = 0; vi < pos.count; vi++) {
         const px = pos.getX(vi);
-        const py = pos.getY(vi) + boughLen * 0.5; // 0 (trunk) .. boughLen (tip)
+        const py = pos.getY(vi) + boughLen * 0.5;
         const frac = py / Math.max(0.01, boughLen);
-        // Droop outward cleanly horizontally (~74deg from vertical)
         const outDist = py * 0.92;
         const droopY = -frac * frac * 0.78 * (1 - hNorm * 0.5) - frac * 0.35;
         pos.setX(vi, px);
         pos.setY(vi, droopY);
         pos.setZ(vi, outDist);
       }
-      // Pitch downward softly and give slight roll variation so branches catch sun naturally
       g.rotateZ(((k % 3) - 1) * 0.16);
       g.rotateY(yaw);
       g.translate(0, yTier, 0);
@@ -656,7 +654,22 @@ function buildRealisticPineCanopyGeometry(upperSnowOnly = false): THREE.BufferGe
 
   const merged = mergeGeometries(cards, false);
   cards.forEach((c) => c.dispose());
-  return merged ?? new THREE.ConeGeometry(2.2, 7.5, 6);
+  return merged ?? new THREE.ConeGeometry(2.2, 7.5, 5);
+}
+
+function buildFarConiferLodGeometry(): THREE.BufferGeometry {
+  const bot = new THREE.ConeGeometry(2.45, 5.8, 5);
+  bot.translate(0, 6.2, 0);
+  const top = new THREE.ConeGeometry(1.75, 5.4, 5);
+  top.translate(0, 10.1, 0);
+  const bNon = bot.toNonIndexed();
+  const tNon = top.toNonIndexed();
+  bot.dispose();
+  top.dispose();
+  const merged = mergeGeometries([bNon, tNon], false) ?? bNon;
+  bNon.dispose();
+  tNon.dispose();
+  return merged;
 }
 
 function buildRealisticBroadleafGeometry(): THREE.BufferGeometry {
@@ -963,6 +976,7 @@ interface VegResources {
   trunkGeo: THREE.BufferGeometry;
   pineCanopyGeo: THREE.BufferGeometry;
   widePineGeo: THREE.BufferGeometry;
+  farConiferGeo: THREE.BufferGeometry;
   snowCapGeo: THREE.BufferGeometry;
   broadCrownGeo: THREE.BufferGeometry;
   palmTrunkGeo: THREE.BufferGeometry;
@@ -982,6 +996,7 @@ interface VegResources {
 
   trunkMat: THREE.MeshStandardMaterial;
   coniferMat: THREE.MeshStandardMaterial;
+  farConiferMat: THREE.MeshStandardMaterial;
   snowCapMat: THREE.MeshStandardMaterial;
   broadLeafMat: THREE.MeshStandardMaterial;
   palmTrunkMat: THREE.MeshStandardMaterial;
@@ -995,10 +1010,11 @@ interface VegResources {
 function useSharedVegetationResources(): VegResources {
   const res = useMemo<VegResources>(() => {
     // Tall slender trunks embedded -0.65m below origin so trunks never float on steep snow ridges!
-    const trunkGeo = new THREE.CylinderGeometry(0.08, 0.44, 13.6, 6);
+    const trunkGeo = new THREE.CylinderGeometry(0.08, 0.44, 13.6, 5);
     trunkGeo.translate(0, 6.15, 0);
     const pineCanopyGeo = buildRealisticPineCanopyGeometry(false);
     const widePineGeo = buildRealisticWidePineGeometry();
+    const farConiferGeo = buildFarConiferLodGeometry();
     const snowCapGeo = buildRealisticPineCanopyGeometry(true);
     const broadCrownGeo = buildRealisticBroadleafGeometry();
     const palmTrunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 7.0, 5);
@@ -1027,6 +1043,10 @@ function useSharedVegetationResources(): VegResources {
       alphaTest: 0.42,
       side: THREE.DoubleSide,
       roughness: 0.88,
+    });
+    const farConiferMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.9,
     });
     const snowCapMat = new THREE.MeshStandardMaterial({
       color: '#f1f5f9',
@@ -1106,6 +1126,7 @@ function useSharedVegetationResources(): VegResources {
       trunkGeo,
       pineCanopyGeo,
       widePineGeo,
+      farConiferGeo,
       snowCapGeo,
       broadCrownGeo,
       palmTrunkGeo,
@@ -1123,6 +1144,7 @@ function useSharedVegetationResources(): VegResources {
       stoneTex,
       trunkMat,
       coniferMat,
+      farConiferMat,
       snowCapMat,
       broadLeafMat,
       palmTrunkMat,
@@ -1214,7 +1236,9 @@ function VegetationChunk({
     const broadMats: THREE.Matrix4[] = [];
     const broadCols: string[] = [];
 
-    for (const t of bucket.trees) {
+    const treeStep = dist === 0 ? 1 : isMid ? (enableShadows ? 1 : 2) : 4;
+    for (let ti = 0; ti < bucket.trees.length; ti += treeStep) {
+      const t = bucket.trees[ti];
       const trunkScaleXZ = t.scale * 0.92;
       const trunkScaleY = t.scale * (t.species === 'broadleaf' || t.species === 'blossom' ? 0.56 : 1.0);
       dummy.position.set(t.x, t.y, t.z);
@@ -1223,7 +1247,8 @@ function VegetationChunk({
       dummy.updateMatrix();
       trunkMats.push(dummy.matrix.clone());
     }
-    for (const c of bucket.conifers) {
+    for (let ci = 0; ci < bucket.conifers.length; ci += treeStep) {
+      const c = bucket.conifers[ci];
       dummy.position.set(c.x, c.y, c.z);
       dummy.rotation.set(0, c.rotY, 0);
       dummy.scale.setScalar(c.scale);
@@ -1231,7 +1256,8 @@ function VegetationChunk({
       pineCanopyMats.push(dummy.matrix.clone());
       coniferCols.push(c.tint);
     }
-    for (const wc of bucket.wideConifers) {
+    for (let wi = 0; wi < bucket.wideConifers.length; wi += treeStep) {
+      const wc = bucket.wideConifers[wi];
       dummy.position.set(wc.x, wc.y, wc.z);
       dummy.rotation.set(0, wc.rotY, 0);
       dummy.scale.setScalar(wc.scale * 0.96);
@@ -1239,14 +1265,18 @@ function VegetationChunk({
       widePineMats.push(dummy.matrix.clone());
       wideConiferCols.push(wc.tint);
     }
-    for (const sc of bucket.snowCaps) {
-      dummy.position.set(sc.x, sc.y + 0.06, sc.z);
-      dummy.rotation.set(0, sc.rotY, 0);
-      dummy.scale.setScalar(sc.scale * 1.02);
-      dummy.updateMatrix();
-      snowCapMats.push(dummy.matrix.clone());
+    if (dist === 0 || enableShadows) {
+      for (const sc of bucket.snowCaps) {
+        dummy.position.set(sc.x, sc.y + 0.06, sc.z);
+        dummy.rotation.set(0, sc.rotY, 0);
+        dummy.scale.setScalar(sc.scale * 1.02);
+        dummy.updateMatrix();
+        snowCapMats.push(dummy.matrix.clone());
+      }
     }
-    for (const b of bucket.broadleafs.concat(bucket.birches)) {
+    const broadList = bucket.broadleafs.concat(bucket.birches);
+    for (let bi = 0; bi < broadList.length; bi += treeStep) {
+      const b = broadList[bi];
       dummy.position.set(b.x, b.y, b.z);
       dummy.rotation.set(0, b.rotY, 0);
       dummy.scale.set(b.scale * 1.08, b.scale * 0.95, b.scale * 1.08);
@@ -1272,35 +1302,37 @@ function VegetationChunk({
     }
 
     const cactusMats: THREE.Matrix4[] = [];
-    for (const ct of bucket.cacti) {
-      dummy.position.set(ct.x, ct.y, ct.z);
-      dummy.rotation.set(0, ct.rotY, 0);
-      dummy.scale.setScalar(ct.scale);
-      dummy.updateMatrix();
-      cactusMats.push(dummy.matrix.clone());
-    }
-
     const rockMats0: THREE.Matrix4[] = [];
     const rockCols0: string[] = [];
     const rockMats1: THREE.Matrix4[] = [];
     const rockCols1: string[] = [];
     const rockMats2: THREE.Matrix4[] = [];
     const rockCols2: string[] = [];
-    for (const r of bucket.rocks) {
-      dummy.position.set(r.x, r.y, r.z);
-      dummy.rotation.set(0.08, r.rot, 0.06);
-      dummy.scale.set(r.sx, r.sy, r.sz);
-      dummy.updateMatrix();
-      const matC = dummy.matrix.clone();
-      if (r.variant === 0) {
-        rockMats0.push(matC);
-        rockCols0.push(r.tint);
-      } else if (r.variant === 1) {
-        rockMats1.push(matC);
-        rockCols1.push(r.tint);
-      } else {
-        rockMats2.push(matC);
-        rockCols2.push(r.tint);
+    if (isMid) {
+      for (const ct of bucket.cacti) {
+        dummy.position.set(ct.x, ct.y, ct.z);
+        dummy.rotation.set(0, ct.rotY, 0);
+        dummy.scale.setScalar(ct.scale);
+        dummy.updateMatrix();
+        cactusMats.push(dummy.matrix.clone());
+      }
+
+      for (const r of bucket.rocks) {
+        dummy.position.set(r.x, r.y, r.z);
+        dummy.rotation.set(0.08, r.rot, 0.06);
+        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.updateMatrix();
+        const matC = dummy.matrix.clone();
+        if (r.variant === 0 || (!enableShadows && dist > 0 && r.variant === 2)) {
+          rockMats0.push(matC);
+          rockCols0.push(r.tint);
+        } else if (r.variant === 1) {
+          rockMats1.push(matC);
+          rockCols1.push(r.tint);
+        } else {
+          rockMats2.push(matC);
+          rockCols2.push(r.tint);
+        }
       }
     }
 
@@ -1353,7 +1385,7 @@ function VegetationChunk({
       grassMats,
       grassCols,
     };
-  }, [bucket, isMid, isPhysicsChunk, enableBushes, enableGrass]);
+  }, [bucket, dist, isMid, isPhysicsChunk, enableBushes, enableGrass, enableShadows]);
 
   const shadowTrees = enableShadows && isMid;
 
@@ -1396,15 +1428,15 @@ function VegetationChunk({
       <InstancedVegBatch
         matrices={built.pineCanopyMats}
         colors={built.coniferCols}
-        geometry={res.pineCanopyGeo}
-        material={res.coniferMat}
+        geometry={isMid ? res.pineCanopyGeo : res.farConiferGeo}
+        material={isMid ? res.coniferMat : res.farConiferMat}
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
         matrices={built.widePineMats}
         colors={built.wideConiferCols}
-        geometry={res.widePineGeo}
-        material={res.coniferMat}
+        geometry={isMid ? res.widePineGeo : res.farConiferGeo}
+        material={isMid ? res.coniferMat : res.farConiferMat}
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
@@ -1415,8 +1447,8 @@ function VegetationChunk({
       <InstancedVegBatch
         matrices={built.broadMats}
         colors={built.broadCols}
-        geometry={res.broadCrownGeo}
-        material={res.broadLeafMat}
+        geometry={isMid ? res.broadCrownGeo : res.farConiferGeo}
+        material={isMid ? res.broadLeafMat : res.farConiferMat}
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
@@ -1511,47 +1543,23 @@ export function VegetationSystem({
     return out;
   }, [playerChunkX, playerChunkZ, viewRadius]);
 
-  const [mountCap, setMountCap] = useState(12);
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    const pump = () => {
-      setMountCap((curr) => {
-        if (curr >= activeBuckets.length) return curr;
-        rafRef.current = requestAnimationFrame(pump);
-        return Math.min(activeBuckets.length, curr + 3);
-      });
-    };
-    rafRef.current = requestAnimationFrame(pump);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, [activeBuckets]);
-
-  const effectiveMountCap = useMemo(() => {
-    const nearCount = activeBuckets.filter((b) => b.dist <= 1).length;
-    return Math.max(mountCap, nearCount + 4);
-  }, [activeBuckets, mountCap]);
-
   const enableGrass = quality === 'HIGH' || quality === 'ULTRA';
   const enableBushes = quality !== 'LOW';
   const enableShadows = quality === 'ULTRA';
 
   return (
     <group>
-      {activeBuckets.map(({ bucket, dist }, idx) =>
-        dist <= 1 || idx < effectiveMountCap ? (
-          <VegetationChunk
-            key={bucket.key}
-            bucket={bucket}
-            dist={dist}
-            enableGrass={enableGrass}
-            enableBushes={enableBushes}
-            enableShadows={enableShadows}
-            res={res}
-          />
-        ) : null
-      )}
+      {activeBuckets.map(({ bucket, dist }) => (
+        <VegetationChunk
+          key={bucket.key}
+          bucket={bucket}
+          dist={dist}
+          enableGrass={enableGrass}
+          enableBushes={enableBushes}
+          enableShadows={enableShadows}
+          res={res}
+        />
+      ))}
     </group>
   );
 }

@@ -77,10 +77,15 @@ export function StreetLighting({ lamps }: { lamps: Lamp[] }) {
     group.current.children.forEach((child, i) => {
       const lamp = child as THREE.PointLight;
       const bulb = bulbs[i];
-      if (!bulb) return;
+      if (!bulb) {
+        lamp.visible = false;
+        return;
+      }
       lamp.position.copy(bulb.position);
       const distance = Math.hypot(x - lamp.position.x, z - lamp.position.z);
-      lamp.intensity = night * 185 * (1 - THREE.MathUtils.smoothstep(distance, 26, 48));
+      const intensity = night * 185 * (1 - THREE.MathUtils.smoothstep(distance, 26, 48));
+      lamp.visible = intensity > 0.5;
+      lamp.intensity = intensity;
     });
   });
   return (

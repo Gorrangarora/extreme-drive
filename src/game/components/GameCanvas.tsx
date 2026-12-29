@@ -44,7 +44,6 @@ import { ExhaustBackfire } from './world/ExhaustBackfire';
 import { ZoneDressing } from './world/ZoneDressing';
 import { StuntParks } from './world/StuntParks';
 import { CrowdAndPolice } from './world/CrowdAndPolice';
-import { SurfaceDetail } from './rendering/SurfaceDetail';
 import { PostFX } from './rendering/PostFX';
 import {
   useGameStore,
@@ -199,7 +198,7 @@ export default function GameCanvas() {
           });
         }}
         gl={{
-          antialias: graphicsQuality !== 'LOW',
+          antialias: graphicsQuality === 'ULTRA',
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.08,
@@ -241,7 +240,7 @@ export default function GameCanvas() {
                 playerChunkZ={playerChunk.cz}
               />
               <Landmarks />
-              <StuntParks />
+              {mode === 'open_world' && <StuntParks />}
               <ZoneDressing />
               <CoastZone />
               <ExhaustBackfire />
@@ -296,7 +295,6 @@ export default function GameCanvas() {
         </Physics>
 
         <PostFX />
-        <SurfaceDetail />
 
         <LiveMirrorsRenderer />
       </Canvas>

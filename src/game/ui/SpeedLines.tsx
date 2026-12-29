@@ -12,12 +12,17 @@ export function SpeedLines() {
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
+    let lastOp = -1;
 
     const loop = () => {
       const el = ref.current;
       if (el) {
-        const k = Math.min(Math.max((liveTelemetry.speedKmh - 130) / 120, 0), 1);
-        el.style.opacity = String(k * 0.55);
+        const k = liveTelemetry.speedKmh <= 130 ? 0 : Math.min((liveTelemetry.speedKmh - 130) / 120, 1);
+        const op = Math.round(k * 55) / 100;
+        if (op !== lastOp) {
+          lastOp = op;
+          el.style.opacity = String(op);
+        }
       }
       frame = requestAnimationFrame(loop);
     };

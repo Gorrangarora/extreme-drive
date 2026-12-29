@@ -7,6 +7,7 @@ import {
   CuboidCollider,
   RigidBody,
   useBeforePhysicsStep,
+  useRapier,
   type RapierRigidBody,
 } from '@react-three/rapier';
 import { getTrackById } from '../racing/tracks';
@@ -38,6 +39,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
   const raceStatus = useGameStore((s) => s.raceStatus);
   const raceCountdown = useGameStore((s) => s.raceCountdown);
 
+  const { world } = useRapier();
   const track = useMemo(() => getTrackById(selectedTrackId), [selectedTrackId]);
 
   const aiRacersRef = useRef<RacerProgress[]>([]);
@@ -101,7 +103,8 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
     for (let i = 0; i < racers.length; i++) {
       const r = racers[i];
       const rb = aiBodiesRef.current[i];
-      if (!rb || !r) continue;
+      if (!rb || !r || !rb.isValid() || !world.getRigidBody(rb.handle)) continue;
+      if (!Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.z)) continue;
       if (playerBody && pPos && pLin && pAng) {
         const hit = solveVehiclePairCollision({
           x1: pPos.x,
@@ -537,7 +540,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
             position={[0, -300, 0]}
           >
             <CuboidCollider sensor args={[0.98, 0.5, 2.25]} position={[0, 0.58, 0]} />
-            <VehicleModel vehicleId={c.id} paintColorOverride={c.color} showWeapons={false} neon={false} />
+            <VehicleModel vehicleId={c.id} paintColorOverride={c.color} showWeapons={false} neon={false} trafficMode />
           </RigidBody>
         ))}
     </group>

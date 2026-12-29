@@ -81,7 +81,7 @@ function buildVolumetricCloudNoiseTexture(): THREE.DataTexture {
 }
 
 export function SkyAndWeather() {
-  const timeOfDayStore = useGameStore((s) => s.timeOfDay);
+  const isNightStatic = useGameStore((s) => s.timeOfDay < 6.2 || s.timeOfDay > 18.5);
   const autoDayNight = useGameStore((s) => s.autoDayNight && s.mode === 'open_world');
   const setTimeOfDay = useGameStore((s) => s.setTimeOfDay);
   const weather = useGameStore((s) => s.weather);
@@ -179,23 +179,25 @@ export function SkyAndWeather() {
 
   const skyDomeRef = useRef<THREE.Mesh>(null);
   const skyDomeMatRef = useRef<THREE.ShaderMaterial>(null);
-  const localTimeRef = useRef(timeOfDayStore);
+  const localTimeRef = useRef(useGameStore.getState().timeOfDay);
   const lastSyncRef = useRef(0);
 
   useEffect(() => {
-    if (Math.abs(localTimeRef.current - timeOfDayStore) > 0.5) {
-      localTimeRef.current = timeOfDayStore;
-    }
-  }, [timeOfDayStore]);
+    return useGameStore.subscribe((state, prev) => {
+      if (state.timeOfDay !== prev.timeOfDay && Math.abs(localTimeRef.current - state.timeOfDay) > 0.5) {
+        localTimeRef.current = state.timeOfDay;
+      }
+    });
+  }, []);
 
-  const cloudSteps =
-    graphicsQuality === 'ULTRA'
-      ? 10
-      : graphicsQuality === 'HIGH'
-      ? 6
-      : graphicsQuality === 'MEDIUM'
-      ? 4
-      : 3;
+  const isUltraClouds = graphicsQuality === 'ULTRA';
+  const cloudSteps = isUltraClouds
+    ? 6
+    : graphicsQuality === 'HIGH'
+    ? 2
+    : graphicsQuality === 'MEDIUM'
+    ? 1
+    : 0;
 
   const skyShaderArgs = useMemo(
     () => ({
@@ -205,7 +207,7 @@ export function SkyAndWeather() {
         uCover: { value: 0 },
         uDay: { value: 1 },
         uSunset: { value: 0 },
-        uCloudSteps: { value: cloudSteps },
+        uCloudSteps: { value: isUltraClouds ? 6 : 2 },
         uTopColor: { value: new THREE.Color('#1d6fa5') },
         uHorizonColor: { value: new THREE.Color('#cde6f5') },
         uSunDir: { value: new THREE.Vector3(0.4, 0.7, 0.3).normalize() },
@@ -276,14 +278,15 @@ export function SkyAndWeather() {
           float sunDisc = smoothstep(0.99945, 0.99985, sunDot) * (1.0 - uCover * 0.92) * smoothstep(0.05, 0.25, uDay);
           vec3 col = skyBase + mieScatter + uSunColor * sunDisc * 3.2;
 
-          // 2. Volumetric Raymarched Cloud Slab (altitude slab dir.y in [0.055 .. 0.28])
-          if (dir.y > 0.015) {
+          // 2. Cloud Slab (single analytical pass on LOW/MEDIUM/HIGH avoids ANGLE D3D11 loop stalls; 6-step raymarch on ULTRA)
+          if (dir.y > 0.02 && uCloudSteps >= 1.0) {
+            ${isUltraClouds ? `
             float yMin = 1.6;
             float yMax = 3.2;
             float tMin = yMin / max(dir.y, 0.045);
             float tMax = yMax / max(dir.y, 0.045);
             float marchLen = min(tMax - tMin, 28.0);
-            int maxSteps = int(clamp(uCloudSteps, 4.0, 14.0));
+            int maxSteps = int(clamp(uCloudSteps, 1.0, 8.0));
             float stepSize = marchLen / float(maxSteps);
 
             float transmittance = 1.0;
@@ -292,13 +295,12 @@ export function SkyAndWeather() {
             vec3 sunLightCol = uSunColor * (0.55 + 1.15 * uDay) * (1.0 - uCover * 0.52);
             vec3 ambientCol = mix(uHorizonColor, uTopColor, 0.42) * (0.65 + 0.35 * uDay);
 
-            for (int i = 0; i < 10; i++) {
+            for (int i = 0; i < 8; i++) {
               if (i >= maxSteps || transmittance < 0.03) break;
               float frac = (float(i) + 0.5) / float(maxSteps);
               vec3 samplePos = dir * (tMin + stepSize * (float(i) + 0.5));
               float d = sampleCloudDensity(samplePos, frac);
               if (d > 0.01) {
-                // Fast single-tap directional lightmarch toward sun for cloud depth & silver lining
                 vec3 pLight = samplePos + uSunDir * 0.72;
                 float sunOcc = sampleCloudDensity(pLight, clamp(frac + 0.18, 0.0, 1.0));
                 float lightTrans = exp(-sunOcc * 2.1);
@@ -311,8 +313,19 @@ export function SkyAndWeather() {
               }
             }
 
-            float horizonFade = smoothstep(0.015, 0.16, dir.y);
+            float horizonFade = smoothstep(0.02, 0.18, dir.y);
             col = mix(col, lightAccum + col * transmittance, horizonFade);
+            ` : `
+            float tMid = min(2.2 / max(dir.y, 0.06), 24.0);
+            vec3 samplePos = dir * tMid;
+            float d = sampleCloudDensity(samplePos, 0.45);
+            float hgForward = hgPhase(cosTheta, 0.55);
+            vec3 sunLightCol = uSunColor * (0.55 + 1.05 * uDay) * (1.0 - uCover * 0.55);
+            vec3 ambientCol = mix(uHorizonColor, uTopColor, 0.42) * (0.68 + 0.32 * uDay);
+            vec3 cloudCol = ambientCol + sunLightCol * (0.45 + hgForward * 1.45) * (1.0 - d * 0.35);
+            float alpha = clamp(d * 0.92, 0.0, 0.95) * smoothstep(0.02, 0.18, dir.y);
+            col = mix(col, cloudCol, alpha);
+            `}
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -321,7 +334,7 @@ export function SkyAndWeather() {
       side: THREE.BackSide,
       depthWrite: false,
     }),
-    [cloudNoiseTex, cloudSteps]
+    [cloudNoiseTex, isUltraClouds]
   );
 
   useEffect(() => {
@@ -364,7 +377,7 @@ export function SkyAndWeather() {
     liveTelemetry.isNight = isNight;
     state.scene.environmentIntensity = THREE.MathUtils.lerp(0.32, 1.05, daylight);
 
-    if (state.clock.elapsedTime - lastSyncRef.current > 1.2) {
+    if (state.clock.elapsedTime - lastSyncRef.current > 4.5) {
       lastSyncRef.current = state.clock.elapsedTime;
       if (autoDayNight) {
         setTimeOfDay(t);
@@ -478,12 +491,14 @@ export function SkyAndWeather() {
       dirLightRef.current.target.updateMatrixWorld();
       dirLightRef.current.color.copy(sunColTmp.current);
       dirLightRef.current.intensity =
-        THREE.MathUtils.lerp(0.65, 2.95, daylight) * (1 - cover * 0.56) + flash * 3.8;
+        (THREE.MathUtils.lerp(0.65, 2.95, daylight) * (1 - cover * 0.56) + flash * 3.8) *
+        (isUltraClouds ? 1.0 : 1.15);
     }
 
     if (hemiLightRef.current) {
       hemiLightRef.current.intensity =
-        THREE.MathUtils.lerp(0.56, 1.18, daylight) + cover * 0.25 + flash * 2.2;
+        (THREE.MathUtils.lerp(0.56, 1.18, daylight) + cover * 0.25 + flash * 2.2) *
+        (isUltraClouds ? 1.0 : 1.55);
     }
 
     // Animated Circling Flocking Birds across skies (hide during night or heavy thunderstorm rain)
@@ -550,7 +565,7 @@ export function SkyAndWeather() {
     }
   });
 
-  const particleCount = Math.round(1100 * preset.particleScale);
+  const particleCount = Math.round((isUltraClouds ? 1050 : 480) * preset.particleScale);
   const particlePositions = useMemo(() => {
     const stride = weather === 'rain' ? 6 : 3;
     const arr = new Float32Array(particleCount * stride);
@@ -566,7 +581,6 @@ export function SkyAndWeather() {
   const showWeatherParticles =
     weather === 'rain' || weather === 'snow' || liveTelemetry.biome === 'snow';
   const isSnow = weather === 'snow' || (weather !== 'rain' && liveTelemetry.biome === 'snow');
-  const isNightStatic = timeOfDayStore < 6.2 || timeOfDayStore > 18.5;
 
   const fogNear = weather === 'fog' ? 42 : weather === 'rain' ? 120 : preset.farClip * 0.42;
   const fogFar = weather === 'fog' ? 320 : weather === 'rain' ? 580 : preset.farClip * 1.12;
@@ -576,46 +590,48 @@ export function SkyAndWeather() {
       <color attach="background" args={['#cde6f4']} />
       <fog attach="fog" args={['#cde6f4', fogNear, fogFar]} />
 
-      <Environment resolution={128} frames={1}>
-        <Lightformer
-          form="rect"
-          intensity={2.4}
-          color="#e0f2fe"
-          position={[0, 12, 0]}
-          rotation={[Math.PI / 2, 0, 0]}
-          scale={[30, 30, 1]}
-        />
-        <Lightformer
-          form="circle"
-          intensity={3.5}
-          color="#fef3c7"
-          position={[14, 10, 12]}
-          scale={[8, 8, 1]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={1.1}
-          color="#0284c7"
-          position={[-16, 4, -10]}
-          rotation={[0, Math.PI / 2, 0]}
-          scale={[25, 8, 1]}
-        />
-        <Lightformer
-          form="rect"
-          intensity={0.65}
-          color="#334155"
-          position={[0, -6, 0]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          scale={[35, 35, 1]}
-        />
-      </Environment>
+      {isUltraClouds && (
+        <Environment resolution={64} frames={1}>
+          <Lightformer
+            form="rect"
+            intensity={2.4}
+            color="#e0f2fe"
+            position={[0, 12, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+            scale={[30, 30, 1]}
+          />
+          <Lightformer
+            form="circle"
+            intensity={3.5}
+            color="#fef3c7"
+            position={[14, 10, 12]}
+            scale={[8, 8, 1]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.1}
+            color="#0284c7"
+            position={[-16, 4, -10]}
+            rotation={[0, Math.PI / 2, 0]}
+            scale={[25, 8, 1]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={0.65}
+            color="#334155"
+            position={[0, -6, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            scale={[35, 35, 1]}
+          />
+        </Environment>
+      )}
 
       <mesh
         ref={skyDomeRef}
         frustumCulled={false}
         scale={[preset.farClip * 0.85, preset.farClip * 0.85, preset.farClip * 0.85]}
       >
-        <sphereGeometry args={[1, 24, 16]} />
+        <sphereGeometry args={[1, 16, 12]} />
         <shaderMaterial ref={skyDomeMatRef} args={[skyShaderArgs]} />
       </mesh>
 
