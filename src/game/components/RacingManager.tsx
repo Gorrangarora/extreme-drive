@@ -38,6 +38,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
   const raceCheckpoint = useGameStore((s) => s.raceCheckpoint);
   const raceStatus = useGameStore((s) => s.raceStatus);
   const raceCountdown = useGameStore((s) => s.raceCountdown);
+  const raceElapsedMs = useGameStore((s) => s.raceElapsedMs);
 
   const { world } = useRapier();
   const track = useMemo(() => getTrackById(selectedTrackId), [selectedTrackId]);
@@ -58,9 +59,14 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
   const playerFinishedRef = useRef(false);
   const playerFinishTimeRef = useRef(0);
 
-  // Reset race on track/mode change
+  // Reset race on track/mode change or when restarting the same track ("Race Again")
   useEffect(() => {
-    if (mode !== 'racing') return;
+    if (mode !== 'racing') {
+      return;
+    }
+    if (raceStatus !== 'countdown' || raceElapsedMs !== 0) {
+      return;
+    }
     countdownTimerRef.current = 3.4;
     lastCountIntRef.current = 4;
     elapsedMsRef.current = 0;
@@ -81,7 +87,7 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       raceLap: 1,
       raceTotalLaps: track.laps,
       raceCheckpoint: playerCpRef.current + 1,
-      raceDistanceRemainingM: Math.round(Math.hypot(cp.x-track.checkpoints[0].x, cp.z-track.checkpoints[0].z)),
+      raceDistanceRemainingM: Math.round(Math.hypot(cp.x - track.checkpoints[0].x, cp.z - track.checkpoints[0].z)),
       raceTotalCheckpoints: track.checkpoints.length,
       racePosition: 1,
       raceTotalRacers: isMultiplayerRace ? Math.max(1, liveTelemetry.remoteEntities.length + 1) : 6,
@@ -89,7 +95,15 @@ export function RacingManager({ onSendRaceProgress }: RacingManagerProps) {
       raceLastSplitDeltaMs: null,
       raceResults: [],
     });
-  }, [mode, track, isMultiplayerRace]);
+  }, [mode, track, isMultiplayerRace, raceStatus, raceElapsedMs]);
+
+  useEffect(() => {
+    return () => {
+      if (useGameStore.getState().mode === 'racing') {
+        liveTelemetry.destination = null;
+      }
+    };
+  }, []);
 
   useBeforePhysicsStep(() => {
     if (mode !== 'racing' || paused || isMultiplayerRace) return;

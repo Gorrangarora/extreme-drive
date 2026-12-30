@@ -79,6 +79,10 @@ const beamMaterial = new THREE.ShaderMaterial({
 // Reused every frame so the chase camera creates no garbage
 const scratchCam = new THREE.Vector3();
 const scratchLook = new THREE.Vector3();
+const scratchUp = new THREE.Vector3();
+const scratchProj = new THREE.Vector3();
+const scratchOrigin = new THREE.Vector3();
+const scratchToCam = new THREE.Vector3();
 
 export function PlayerCar({
   spawnPosition,
@@ -357,6 +361,7 @@ export function PlayerCar({
         bodyRef.current.setAngvel({ x: 0, y: 0, z: 0 }, true);
         simStateRef.current.prevCompressions = [0, 0, 0, 0];
         simStateRef.current.wasGrounded = [false, false, false, false];
+        slowMoPreStepRef.current.active = false;
       }
     };
 
@@ -407,6 +412,7 @@ export function PlayerCar({
   useEffect(() => {
     if (paused || controlsLocked) {
       keysRef.current = {};
+      slowMoPreStepRef.current.active = false;
       liveTelemetry.touchInput.throttle = 0;
       liveTelemetry.touchInput.steer = 0;
       liveTelemetry.touchInput.handbrake = false;
@@ -961,9 +967,9 @@ export function PlayerCar({
     const heightAboveSurface = pos.y - surfaceInfo.height;
     if (heightAboveSurface > 0.7 && mode !== 'combat' && speedKmh > 25) {
       airTimeRef.current += dt;
-      const upVec = new THREE.Vector3(0, 1, 0).applyQuaternion(quat);
-      if (upVec.y < 0.75) {
-        airRollRef.current += (1 - upVec.y) * dt * 2.5;
+      scratchUp.set(0, 1, 0).applyQuaternion(quat);
+      if (scratchUp.y < 0.75) {
+        airRollRef.current += (1 - scratchUp.y) * dt * 2.5;
       }
     } else {
       if (airRollRef.current > 0.85 && airTimeRef.current > 0.5 && heightAboveSurface < 0.45) {
@@ -1032,7 +1038,7 @@ export function PlayerCar({
 
       const targetCand = targetCandidatesRef.current.find((c) => c.id === bestLock.targetId);
       if (targetCand) {
-        const proj = new THREE.Vector3(targetCand.x, targetCand.y + 1.0, targetCand.z).project(camera);
+        const proj = scratchProj.set(targetCand.x, targetCand.y + 1.0, targetCand.z).project(camera);
         const visible =
           proj.z < 1 && proj.x > -1.05 && proj.x < 1.05 && proj.y > -1.05 && proj.y < 1.05;
         liveTelemetry.lockTarget = {
@@ -1223,8 +1229,8 @@ export function PlayerCar({
       );
       desiredLook = scratchLook.set(pos.x + fwdX * 6.0, pos.y + 1.2, pos.z + fwdZ * 6.0);
 
-      const origin = new THREE.Vector3(pos.x, pos.y + 1.5, pos.z);
-      const toCam = desiredCamPos.clone().sub(origin);
+      const origin = scratchOrigin.set(pos.x, pos.y + 1.5, pos.z);
+      const toCam = scratchToCam.copy(desiredCamPos).sub(origin);
       const maxDist = toCam.length();
       if (maxDist > 0.5) {
         const dir = toCam.divideScalar(maxDist);

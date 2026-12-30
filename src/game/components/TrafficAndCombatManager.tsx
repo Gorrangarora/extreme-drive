@@ -130,6 +130,7 @@ export function TrafficAndCombatManager({
   const graphicsQuality = useGameStore((s) => s.graphicsQuality);
   const selectedArenaId = useGameStore((s) => s.selectedArenaId);
   const combatVariant = useGameStore((s) => s.combatVariant);
+  const combatStatus = useGameStore((s) => s.combatStatus);
   const isMultiplayerCombat = useGameStore((s) => s.isMultiplayerCombat);
   const isMultiplayerRace = useGameStore((s) => s.isMultiplayerRace);
   const multiplayerConnected = useGameStore((s) => s.multiplayerConnected);
@@ -198,6 +199,9 @@ export function TrafficAndCombatManager({
       botsRef.current = [];
       return;
     }
+    if (combatStatus !== 'countdown' && botsRef.current.length > 0) {
+      return;
+    }
     const arena = getArenaById(selectedArenaId);
     const botNames = ['Viper [AI]', 'Kraken [AI]', 'Reaper [AI]', 'Havoc [AI]', 'Specter [AI]'];
     const bots: ArenaBotState[] = botNames.map((name, idx) => {
@@ -231,14 +235,16 @@ export function TrafficAndCombatManager({
       };
     });
     botsRef.current = bots;
-  }, [mode, selectedArenaId, combatVariant, isMultiplayerCombat]);
+  }, [mode, selectedArenaId, combatVariant, isMultiplayerCombat, combatStatus]);
 
   const combatTimerRef = useRef(180);
   const countdownTimerRef = useRef(3.2);
   useEffect(() => {
-    combatTimerRef.current = 180;
-    countdownTimerRef.current = 3.2;
-  }, [mode, selectedArenaId, combatVariant]);
+    if (combatStatus === 'countdown' || mode !== 'combat') {
+      combatTimerRef.current = 180;
+      countdownTimerRef.current = 3.2;
+    }
+  }, [mode, selectedArenaId, combatVariant, combatStatus]);
 
   const botVisualDescriptors = useMemo(
     () => [

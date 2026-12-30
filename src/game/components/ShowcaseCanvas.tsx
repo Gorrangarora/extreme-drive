@@ -282,6 +282,13 @@ function ShowroomStage({
   }, []);
   const hazardTex = useMemo(() => createHazardStripeTexture(), []);
 
+  useEffect(() => {
+    return () => {
+      concreteTex.dispose();
+      hazardTex.dispose();
+    };
+  }, [concreteTex, hazardTex]);
+
   useFrame((_, delta) => {
     if (autoRotate) {
       turntableYawRef.current = (turntableYawRef.current + Math.min(delta, 0.05) * 0.2) % (Math.PI * 2);
