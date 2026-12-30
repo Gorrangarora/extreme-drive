@@ -7,7 +7,7 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { useGameStore } from '../../engine/store';
 import { liveTelemetry } from '../../engine/telemetry';
 import { getAsphaltMaps } from '../../engine/asphaltMaps';
-import { FOREST_LAKES, ROAD_NETWORK } from '../../world/worldMap';
+import { FOREST_LAKES, ROAD_NETWORK, WATER_LEVEL, getRiverCenterZ, getRiverHalfWidth } from '../../world/worldMap';
 
 // One texel per metre. The red channel covers flat downtown roads and green covers
 // the level bridge span. Sloped approaches retain the wet physical road material.
@@ -85,7 +85,7 @@ const shader = {
 export function WetRoadReflection() {
   const quality = useGameStore((s) => s.graphicsQuality);
   if (quality !== 'ULTRA') return null;
-  return <PlanarReflection size={768} />;
+  return <PlanarReflection size={512} />;
 }
 
 function PlanarReflection({ size }: { size: number }) {
@@ -108,6 +108,12 @@ function PlanarReflection({ size }: { size: number }) {
     m.depthWrite = false;
     m.uniforms.roadMask.value = mask;
     m.uniforms.grain.value = getAsphaltMaps().normalMap;
+    // Refresh the reflected view every second frame
+    const render = r.onBeforeRender;
+    let frame = 0;
+    r.onBeforeRender = (...args) => {
+      if (frame++ % 2 === 0) render.apply(r, args);
+    };
     return r;
   }, [size, mask]);
   useEffect(() => () => { mirror.geometry.dispose(); mirror.dispose(); }, [mirror]);
@@ -119,12 +125,14 @@ function PlanarReflection({ size }: { size: number }) {
     const city = wet && Math.abs(x) < 350 && Math.abs(z) < 425 && Math.abs(y - 2) < 1.1;
     const deck = wet && Math.abs(x) < 16 && Math.abs(z + 560) < 68 && Math.abs(y - 11.5) < 1.4;
     const lake = FOREST_LAKES.find((l) => Math.hypot(x - l.x, z - l.z) < l.radius + 80);
-    mirror.visible = sea || city || deck || !!lake;
+    const river = !deck && x < 1550 && Math.abs(z - getRiverCenterZ(x)) < getRiverHalfWidth(x) + 80;
+    mirror.visible = sea || city || deck || river || !!lake;
     if (!mirror.visible) return;
     const m = mirror.material as THREE.ShaderMaterial;
     m.uniforms.surface.value = deck ? 2 : city ? 1 : 0;
     mirror.scale.setScalar(lake ? (lake.radius * 2) / 260 : 1);
     if (lake) mirror.position.set(lake.x, lake.waterY + 0.03, lake.z);
+    else if (river) mirror.position.set(x, WATER_LEVEL + 0.07, getRiverCenterZ(x));
     else mirror.position.set(sea ? Math.max(x, 1790) : x, sea ? 0 : deck ? 11.6 : 2.1, z);
   });
 

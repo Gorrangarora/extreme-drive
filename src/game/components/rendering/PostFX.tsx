@@ -63,6 +63,14 @@ class SpeedHazeEffect extends Effect {
  * Renders multi-pass PostFX (N8AO + GodRays + Bloom + SMAA) exclusively on ULTRA so
  * LOW/MEDIUM/HIGH render straight to the backbuffer via native ACESFilmicToneMapping at 80-120+ FPS.
  */
+/** A positive priority is required because LiveMirrorsRenderer disables automatic rendering. */
+function DirectRender() {
+  useFrame(({ gl, scene, camera }) => {
+    gl.render(scene, camera);
+  }, 1);
+  return null;
+}
+
 export function PostFX() {
   const quality = useGameStore((s) => s.graphicsQuality);
   if (quality !== 'ULTRA') return null;
@@ -121,16 +129,19 @@ function UltraPostFX() {
 
   const shafts = mode !== 'combat' && weather === 'clear';
 
+  // Respect the preset: when post-processing is off, draw the scene directly (ACES comes from the renderer)
+  if (!preset.postProcessing) return <DirectRender />;
+
   return (
     <>
       {shafts ? <primitive object={sun} /> : null}
       <EffectComposer multisampling={0} autoClear={!shafts}>
-        <N8AO halfRes aoRadius={1.5} intensity={1.05} distanceFalloff={0.8} />
+        <N8AO halfRes quality="performance" aoRadius={1.5} intensity={1.05} distanceFalloff={0.8} />
         {!reducedMotion ? <primitive object={speedHaze} /> : <></>}
         {shafts ? (
           <GodRays
             sun={sun}
-            samples={32}
+            samples={20}
             density={0.94}
             decay={0.92}
             weight={0.25}

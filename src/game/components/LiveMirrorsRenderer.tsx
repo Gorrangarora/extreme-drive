@@ -42,9 +42,9 @@ function ActiveMirrorsRenderer() {
     const rtLeft = createTarget(160, 108);
     const rtRight = createTarget(160, 108);
 
-    const camRear = new THREE.PerspectiveCamera(62, 320 / 112, 0.4, 750);
-    const camLeft = new THREE.PerspectiveCamera(56, 160 / 108, 0.4, 650);
-    const camRight = new THREE.PerspectiveCamera(56, 160 / 108, 0.4, 650);
+    const camRear = new THREE.PerspectiveCamera(62, 320 / 112, 0.4, 260);
+    const camLeft = new THREE.PerspectiveCamera(56, 160 / 108, 0.4, 220);
+    const camRight = new THREE.PerspectiveCamera(56, 160 / 108, 0.4, 220);
 
     const orthoCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
     const overlayScene = new THREE.Scene();
@@ -88,6 +88,7 @@ function ActiveMirrorsRenderer() {
   }, [resources]);
 
   const nextCapture = useRef(0);
+  const captureStep = useRef(0);
   useFrame(({ clock }) => {
     const state = useGameStore.getState();
     if (state.paused || state.screen !== 'playing') {
@@ -158,17 +159,19 @@ function ActiveMirrorsRenderer() {
       gl.shadowMap.enabled = false;
       gl.autoClear = true;
 
-      gl.setRenderTarget(resources.rtRear);
+      // One mirror per capture: rear, left, rear, right
+      const step = captureStep.current++ % 4;
+      const [target, mirrorCam] =
+        step === 1 ? [resources.rtLeft, resources.camLeft]
+        : step === 3 ? [resources.rtRight, resources.camRight]
+        : [resources.rtRear, resources.camRear];
+      gl.setRenderTarget(target);
       gl.clear();
-      gl.render(scene, resources.camRear);
+      gl.render(scene, mirrorCam);
 
-      gl.setRenderTarget(resources.rtLeft);
-      gl.clear();
-      gl.render(scene, resources.camLeft);
 
-      gl.setRenderTarget(resources.rtRight);
-      gl.clear();
-      gl.render(scene, resources.camRight);
+
+
     }
 
     if (quality !== 'ULTRA') {

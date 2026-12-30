@@ -1,5 +1,7 @@
 'use client';
 
+import { AdaptiveResolution } from './rendering/AdaptiveResolution';
+
 import { Component, type ReactNode, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 
@@ -44,6 +46,7 @@ import { ExhaustBackfire } from './world/ExhaustBackfire';
 import { ZoneDressing } from './world/ZoneDressing';
 import { StuntParks } from './world/StuntParks';
 import { CrowdAndPolice } from './world/CrowdAndPolice';
+import { Airfield } from './world/Airfield';
 import { PostFX } from './rendering/PostFX';
 import {
   useGameStore,
@@ -129,6 +132,8 @@ export default function GameCanvas() {
   const colorFilterCss = getColorFilterCss(photoFilter);
 
   const preset = GRAPHICS_PRESETS[graphicsQuality];
+  const [resScale, setResScale] = useState(1);
+  const maxDpr = Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio, preset.dpr[1]);
   const targetCandidatesRef = useRef<LockTargetCandidate[]>([]);
   const pickupCooldownsRef = useRef<Record<string, number>>({});
 
@@ -191,14 +196,14 @@ export default function GameCanvas() {
       <CanvasErrorBoundary>
       <Canvas
         shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
-        dpr={preset.dpr}
+        dpr={maxDpr * resScale}
         onCreated={({ gl }) => {
           gl.domElement.addEventListener('webglcontextlost', (e) => {
             e.preventDefault();
           });
         }}
         gl={{
-          antialias: graphicsQuality === 'ULTRA',
+          antialias: false,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.08,
@@ -207,6 +212,7 @@ export default function GameCanvas() {
         className="h-full w-full select-none"
       >
         <SceneReady />
+        <AdaptiveResolution scale={resScale} onChange={setResScale} />
         {mode !== 'combat' ? <SkyAndWeather /> : null}
 
         <Physics
@@ -246,6 +252,7 @@ export default function GameCanvas() {
               <ExhaustBackfire />
               <ArticulatedIKProps />
               <CrowdAndPolice />
+              <Airfield />
               <WorldArchitecture
                 playerChunkX={playerChunk.cx}
                 playerChunkZ={playerChunk.cz}

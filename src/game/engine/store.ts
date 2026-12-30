@@ -124,7 +124,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
     farClip: 720,
   },
   ULTRA: {
-    dpr: [1, 1.35],
+    dpr: [0.85, 1],
     shadows: true,
     shadowMapSize: 1024,
     chunkViewRadius: 3,

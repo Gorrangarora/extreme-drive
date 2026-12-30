@@ -1,11 +1,14 @@
 'use client';
 
+import { SkyEnvironment } from '../rendering/SkyEnvironment';
+
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { Environment, Lightformer, Stars } from '@react-three/drei';
+import { Stars } from '@react-three/drei';
 import { useGameStore, GRAPHICS_PRESETS } from '../../engine/store';
 import { liveTelemetry } from '../../engine/telemetry';
+import { getNeonUnderglowTexture } from '../../engine/textures';
 import { audioEngine } from '../../engine/audio';
 
 const BIRD_COUNT = 36;
@@ -430,7 +433,7 @@ export function SkyAndWeather() {
     }
     const flash = lightningFlashRef.current;
 
-    const cover = weather === 'rain' ? 0.92 : weather === 'clear' ? 0.12 : 0.76;
+    const cover = weather === 'rain' ? 0.92 : weather === 'clear' ? 0.45 : 0.76;
     topColTmp.current.set('#050a18').lerp(palette.zenith, daylight);
     horColTmp.current.set('#182436').lerp(palette.horizon, daylight);
     horColTmp.current.lerp(palette.sunset, sunsetFactor * 0.88 * (1 - cover * 0.7));
@@ -590,41 +593,7 @@ export function SkyAndWeather() {
       <color attach="background" args={['#cde6f4']} />
       <fog attach="fog" args={['#cde6f4', fogNear, fogFar]} />
 
-      {isUltraClouds && (
-        <Environment resolution={64} frames={1}>
-          <Lightformer
-            form="rect"
-            intensity={2.4}
-            color="#e0f2fe"
-            position={[0, 12, 0]}
-            rotation={[Math.PI / 2, 0, 0]}
-            scale={[30, 30, 1]}
-          />
-          <Lightformer
-            form="circle"
-            intensity={3.5}
-            color="#fef3c7"
-            position={[14, 10, 12]}
-            scale={[8, 8, 1]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={1.1}
-            color="#0284c7"
-            position={[-16, 4, -10]}
-            rotation={[0, Math.PI / 2, 0]}
-            scale={[25, 8, 1]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={0.65}
-            color="#334155"
-            position={[0, -6, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            scale={[35, 35, 1]}
-          />
-        </Environment>
-      )}
+      {preset !== GRAPHICS_PRESETS.LOW && <SkyEnvironment />}
 
       <mesh
         ref={skyDomeRef}
@@ -670,7 +639,7 @@ export function SkyAndWeather() {
           <bufferGeometry>
             <bufferAttribute attach="attributes-position" args={[particlePositions, 3]} />
           </bufferGeometry>
-          <pointsMaterial color="#f8fafc" size={0.32} transparent opacity={0.8} depthWrite={false} />
+          <pointsMaterial color="#f8fafc" size={0.32} map={getNeonUnderglowTexture()} transparent opacity={0.8} depthWrite={false} />
         </points>
       )}
       <primitive object={lightningObj.line} />
