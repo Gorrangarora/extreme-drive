@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { Box3, Mesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'meshoptimizer';
 import { getVehicleById } from '../game/vehicles/catalog';
 import { solveVehicleDynamics, smoothSteering } from '../game/physics/vehiclePhysics';
 import type { SurfaceType } from '../game/world/worldMap';
@@ -59,7 +60,7 @@ describe('Valkyrie asset contract', () => {
   it.each(['gold', 'cyan', 'crimson'])('loads the %s body, lights and independent wheels', async (paint) => {
     const file = await readFile('public/models/cars/hypercar_valkyrie_gt_' + paint + '.glb');
     expect(file.byteLength).toBeLessThan(1024 * 1024);
-    const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '');
+    const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(Uint8Array.from(file).buffer, '');
     for (const name of ['Body_paint', 'Body_glass', 'Body_head', 'Body_tail', 'Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR']) {
       expect(scene.getObjectByName(name), name).toBeDefined();
     }

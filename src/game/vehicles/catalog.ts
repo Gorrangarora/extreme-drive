@@ -76,6 +76,7 @@ export interface VehicleDefinition {
 }
 
 export type VehicleFinish = 'metallic' | 'matte' | 'gloss' | 'chrome' | 'iridescent' | 'carbon';
+export type HandlingPreset = 'balanced' | 'grip' | 'drift';
 
 export interface VehicleCustomization {
   vehicleId: string;
@@ -87,6 +88,7 @@ export interface VehicleCustomization {
   wheelColor: string;
   spoiler: SpoilerStyle;
   neonColor: string;
+  handlingPreset?: HandlingPreset;
   upgrades: {
     engine: number; // 0..5
     handling: number; // 0..5
@@ -933,6 +935,7 @@ export function createDefaultCustomization(vehicleId: string): VehicleCustomizat
           ? 'combat_rack'
           : 'none',
     neonColor: '#06b6d4',
+    handlingPreset: 'balanced',
     upgrades: {
       engine: 1,
       handling: 1,
@@ -956,13 +959,17 @@ export function computeEffectiveStats(
     armor: 0,
     weapons: 0,
   };
+  const preset = custom?.handlingPreset ?? 'balanced';
+  const handlingPresetMult = preset === 'grip' ? 1.14 : preset === 'drift' ? 0.92 : 1.0;
+  const driftPresetMult = preset === 'drift' ? 1.22 : preset === 'grip' ? 0.85 : 1.0;
   return {
     ...base.stats,
     // Fast real physics top speed while keeping speedometer readout realistic (<= 150 km/h)
     topSpeedKmh: Math.round(base.stats.topSpeedKmh * (1 + u.engine * 0.03)),
     displayMaxKmh: Math.min(150, Math.round(base.stats.displayMaxKmh * (1 + u.engine * 0.02))),
     acceleration: base.stats.acceleration * (1 + u.engine * 0.07),
-    handling: base.stats.handling * (1 + u.handling * 0.055),
+    handling: base.stats.handling * (1 + u.handling * 0.055) * handlingPresetMult,
+    driftFactor: base.stats.driftFactor * driftPresetMult,
     braking: base.stats.braking * (1 + u.brakes * 0.06),
     nitroCapacity: base.stats.nitroCapacity * (1 + u.nitro * 0.08),
     nitroPower: Math.min(1.45, base.stats.nitroPower + u.nitro * 0.025),

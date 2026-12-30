@@ -191,6 +191,8 @@ export function PlayerCar({
   const accumSpinRadRef = useRef(0);
   const airRollRef = useRef(0);
   const splashTickRef = useRef(0);
+  const prevGearRef = useRef('N');
+  const prevNitroActiveRef = useRef(false);
   const ringBonusCdRef = useRef<Record<string, number>>({});
   const crashShakeRef = useRef(0);
   const peakRecentSpeedKmhRef = useRef(0);
@@ -852,6 +854,19 @@ export function PlayerCar({
     liveTelemetry.nitro = Math.round((sim.nitroAmount / stats.nitroCapacity) * 100);
     liveTelemetry.isDrifting = sim.isDrifting;
     liveTelemetry.isNitroActive = sim.isNitroActive;
+
+    // Exhaust backfire sparks on gear upshift under throttle or Nitro ignition
+    const upshifted =
+      Number(trans.gear) > Number(prevGearRef.current) &&
+      latestInputRef.current.throttle > 0.35;
+    const nitroIgnited = sim.isNitroActive && !prevNitroActiveRef.current;
+    if ((upshifted || nitroIgnited) && speedKmh > 20) {
+      const exX = pos.x - fwdX * (def.dimensions.length * 0.48);
+      const exZ = pos.z - fwdZ * (def.dimensions.length * 0.48);
+      spawnCollisionSparks(exX, pos.y + 0.35, exZ, nitroIgnited ? 10 : 6);
+    }
+    prevGearRef.current = trans.gear;
+    prevNitroActiveRef.current = sim.isNitroActive;
     liveTelemetry.steerAngle = steerAngleRef.current;
     liveTelemetry.biome = mode === 'combat' ? 'industrial' : getBiomeAt(pos.x, pos.z);
     liveTelemetry.surface = surfaceInfo.surface;

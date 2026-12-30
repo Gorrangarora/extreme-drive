@@ -17,8 +17,8 @@ export function SpeedLines() {
     const loop = () => {
       const el = ref.current;
       if (el) {
-        const k = liveTelemetry.speedKmh <= 130 ? 0 : Math.min((liveTelemetry.speedKmh - 130) / 120, 1);
-        const op = Math.round(k * 55) / 100;
+        const k = liveTelemetry.speedKmh <= 210 ? 0 : Math.min((liveTelemetry.speedKmh - 210) / 120, 1);
+        const op = Math.round(k * 20) / 100;
         if (op !== lastOp) {
           lastOp = op;
           el.style.opacity = String(op);

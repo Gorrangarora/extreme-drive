@@ -36,6 +36,7 @@ export interface HouseSpec {
   wallColor: string;
   trimColor: string;
   roofColor: string;
+  hasRoad?: boolean;
 }
 
 function hashSeed(n: number): number {
@@ -160,7 +161,7 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
         if (!bucket) continue;
         for (const idx of bucket) {
           const hp = out[idx];
-          if (Math.hypot(x - hp.x, z - hp.z) < minSep) return;
+          if (Math.hypot(x - hp.x, z - hp.z) < minSep * 1.3) return;
         }
       }
     }
@@ -331,7 +332,22 @@ export function generateHouses(existingBuildings: Building[]): HouseSpec[] {
     }
   }
 
-  return out;
+  // Turn each house to face the nearest road; only those get a driveway
+  return out.map((h) => {
+    let best = Infinity;
+    let rotY = h.rotY;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      for (const r of [8, 14, 22]) {
+        const road = getClosestRoad(h.x + Math.sin(a) * r, h.z + Math.cos(a) * r, true);
+        if (road && road.distance < road.width / 2 + 3 && r < best) {
+          best = r;
+          rotY = a;
+        }
+      }
+    }
+    return { ...h, rotY, hasRoad: best < Infinity };
+  });
 }
 
 interface HBox {
@@ -463,6 +479,21 @@ export function InstancedHouses({
         d.scale.set(h.w + 2.0, 0.44, h.d + 2.2);
         d.updateMatrix();
         trimArr.push({ m: d.matrix.clone(), c: '#94a3b8' });
+
+        // Concrete driveway and garage door on the front (+z) side
+        const sin = Math.sin(h.rotY);
+        const cos = Math.cos(h.rotY);
+        const front = (ox: number, oz: number): [number, number] => [h.x + ox * cos + oz * sin, h.z - ox * sin + oz * cos];
+        const [dx, dz] = front(h.w * 0.22, h.d * 0.5 + 4.6);
+        d.position.set(dx, getTerrainHeight(dx, dz) + 0.08, dz);
+        d.scale.set(3.2, h.hasRoad ? 0.12 : 0, h.hasRoad ? 7 : 0);
+        d.updateMatrix();
+        trimArr.push({ m: d.matrix.clone(), c: '#cbd5e1' });
+        const [gx, gz] = front(h.w * 0.22, h.d * 0.5 + 0.12);
+        d.position.set(gx, h.y + 1.45, gz);
+        d.scale.set(2.8, 2.3, 0.16);
+        d.updateMatrix();
+        trimArr.push({ m: d.matrix.clone(), c: '#e2e8f0' });
 
         // Warm facade windows (base tint toggled at material level on day/night flip)
         d.position.set(h.x, h.y + h.h * 0.56, h.z);

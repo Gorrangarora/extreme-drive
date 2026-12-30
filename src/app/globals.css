@@ -22,3 +22,27 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px);
 }
+
+/* Motorsport glass toolbar: icons only, labels appear on hover or keyboard focus */
+.hud-bar {
+  background: linear-gradient(180deg, rgb(30 41 59 / 0.55), rgb(2 6 23 / 0.45)) !important;
+  border-top: 2px solid #ef4444 !important;
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+}
+.hud-bar button {
+  background: transparent;
+  border-color: transparent;
+  transition: background-color 0.15s, transform 0.15s;
+}
+.hud-bar button:hover {
+  background: rgb(255 255 255 / 0.12);
+  transform: translateY(-1px);
+}
+.hud-bar button span {
+  display: none;
+}
+.hud-bar button:hover span,
+.hud-bar button:focus-visible span {
+  display: inline;
+}

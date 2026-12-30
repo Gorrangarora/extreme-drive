@@ -5,6 +5,7 @@ import { useGameStore } from '@/game/engine/store';
 import { GameLogo } from '@/game/ui/GameLogo';
 import { GameplayHUD } from '@/game/ui/GameplayHUD';
 import { ZoneBanner } from '@/game/ui/ZoneBanner';
+import { ShiftLights } from '@/game/ui/ShiftLights';
 import { SpeedLines } from '@/game/ui/SpeedLines';
 import { DriftScore } from '@/game/ui/DriftScore';
 import { MainMenu } from '@/game/ui/MainMenu';
@@ -40,6 +41,7 @@ export default function HomePage() {
               <DriftScore />
               <ZoneBanner />
               <SpeedLines />
+              <ShiftLights />
             </>
           ) : (
             <div role="status" className="ed-loading">

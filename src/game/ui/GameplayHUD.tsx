@@ -594,7 +594,7 @@ export function GameplayHUD() {
 
         {/* TOP-RIGHT: ACTION CONTROLS BAR + WANTED + KILL FEED */}
         <div className="pointer-events-auto ml-auto flex min-w-0 flex-col items-end gap-2">
-          <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-white/15 bg-slate-950/85 p-1 shadow-xl backdrop-blur-md">
+          <div className="hud-bar flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-white/15 bg-slate-950/85 p-1 shadow-xl backdrop-blur-md">
             {/* FPS Counter */}
             <div className={`rounded-lg border bg-slate-900/90 px-2 py-1 text-[10px] sm:text-[11px] font-black tabular-nums ${fpsColor}`}>
               {hudData.fps} FPS

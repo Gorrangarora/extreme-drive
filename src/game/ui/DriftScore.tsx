@@ -27,7 +27,7 @@ export function DriftScore() {
       x = t.x;
       z = t.z;
       const along = moved > 0 ? Math.abs(dx * Math.sin(t.heading) + dz * Math.cos(t.heading)) / moved : 1;
-      if (t.speedKmh > 40 && moved < 20 && along < 0.95) {
+      if (t.speedKmh > 40 && moved < 20 && along < 0.93) {
         score += Math.round((1 - along) * t.speedKmh);
         grace = 1500;
       } else if ((grace -= 100) <= 0 && score) {
@@ -42,7 +42,7 @@ export function DriftScore() {
     return () => window.clearInterval(id);
   }, [playing]);
 
-  if (!playing || !view.score) return null;
+  if (!playing || view.score < 150) return null;
   return (
     <div className="pointer-events-none absolute left-1/2 top-1/4 z-20 -translate-x-1/2 text-center font-black text-amber-300 drop-shadow-lg">
       <div className="text-4xl tabular-nums">DRIFT {view.score}</div>
