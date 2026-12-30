@@ -1,3 +1,4 @@
+import { createAbsState, solveAbs, type AbsState } from './abs';
 import type Rapier from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { VehicleDefinition, VehicleStats } from '../vehicles/catalog';
@@ -163,6 +164,7 @@ export function solveVehicleDynamics(params: {
   sensitivity: number;
   isRaining?: boolean;
   wheelRadius?: number;
+  absDecel?: number;
 }): VehiclePhysicsStepOutput {
   const {
     dt,
@@ -184,6 +186,7 @@ export function solveVehicleDynamics(params: {
   const weatherGrip = isRaining && (surface === 'asphalt' || surface === 'concrete' || surface === 'wood') ? 0.8 : 1.0;
   const gripMult = baseGrip * weatherGrip;
   const braking = stats.braking * Math.min(1, gripMult);
+  const absDecel = params.absDecel;
 
   const canUseNitro = input.nitro && nitroAmount > 0.5 && input.throttle > 0.1;
   let nextNitro = nitroAmount;
@@ -228,7 +231,7 @@ export function solveVehicleDynamics(params: {
       }
     } else if (input.throttle < -0.05) {
       if (forwardSpeed > 1.2) {
-        forwardAccel = -braking * Math.abs(input.throttle);
+        forwardAccel = -(absDecel ?? braking * Math.abs(input.throttle));
       } else {
         const revRatio = clamp(Math.abs(forwardSpeed) / 24, 0, 1);
         forwardAccel = input.throttle * stats.acceleration * 0.58 * (1 - revRatio) * Math.min(1, gripMult);
@@ -313,6 +316,7 @@ export interface RapierCarSimState {
   forwardSpeed: number;
   isDrifting: boolean;
   isNitroActive: boolean;
+  abs?: AbsState;
 }
 
 function isBridgeDeckActive(
@@ -593,7 +597,27 @@ export function stepRapierVehicleBody(params: {
   const lateralSpeed = curLinX * rightX + curLinZ * rightZ;
   simState.forwardSpeed = forwardSpeed;
 
+  // Simulate ABS while braking above walking pace
+  let absDecel: number | undefined;
+  if (input.throttle < -0.05 && !input.handbrake && forwardSpeed > 3 && groundedCount > 0) {
+    const surface = surfaceInfo.surface;
+    const wet = isRaining && (surface === 'asphalt' || surface === 'concrete' || surface === 'wood');
+    const grip = getSurfaceGripMultiplier(surface, stats.offroadGrip) * (wet ? 0.8 : 1);
+    simState.abs ??= createAbsState(forwardSpeed);
+    absDecel = solveAbs(
+      simState.abs,
+      forwardSpeed,
+      stats.braking * 1.25 * -input.throttle,
+      stats.braking * Math.min(1, grip) * 1.05,
+      cornerForces.map((f, i) => (cornerGrounded[i] ? f : 0)),
+      dt
+    );
+  } else {
+    simState.abs = undefined;
+  }
+
   const dynamics = solveVehicleDynamics({
+    absDecel,
     dt,
     stats,
     input,
@@ -614,12 +638,10 @@ export function stepRapierVehicleBody(params: {
   simState.pitchVisual = dynamics.pitchVisual;
   simState.rollVisual = dynamics.rollVisual;
 
-  // ABS-style: preserve steering bite under trail-braking
-  const absGrip = input.throttle < -0.5 && forwardSpeed > 10 && !input.handbrake ? 1.08 : 1;
   const driveImpX =
-    (fwdX * dynamics.forwardAccel + rightX * dynamics.lateralForce * absGrip) * actualMass * dt;
+    (fwdX * dynamics.forwardAccel + rightX * dynamics.lateralForce) * actualMass * dt;
   const driveImpZ =
-    (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce * absGrip) * actualMass * dt;
+    (fwdZ * dynamics.forwardAccel + rightZ * dynamics.lateralForce) * actualMass * dt;
   body.applyImpulse({ x: driveImpX, y: 0, z: driveImpZ }, true);
 
   // Subtle high-speed grounded aero trim only above 122 km/h (never slams suspension or air jumps)
