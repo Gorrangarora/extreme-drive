@@ -664,9 +664,17 @@ export function WorldArchitecture({
       roofKind: 'gable' | 'garden' | 'stepped' | 'spire';
       roofColor: string;
       hasSpire: boolean;
+      apartmentModel?: boolean;
       podiumTint: string;
       towerTint: string;
     }> = [];
+    // Reserve two lots before placing procedural towers and houses. The
+    // imported 29.3 m × 27.3 m base includes a perimeter wall and courtyard.
+    for (const [x, z] of [[-194, 33], [-171, -33]]) {
+      items.push({ x, z, w: 27.5, d: 25.5, h: 32.76, apartmentModel: true,
+        style: 3, roofKind: 'stepped', roofColor: '#88837c', hasSpire: false,
+        podiumTint: '#ebe0ce', towerTint: '#f4e1c5' });
+    }
     const podiumTints = ['#e2e8f0', '#f1f5f9', '#d6d3d1', '#fef3c7', '#e5e7eb'];
     const towerTints = [
       '#f8fafc',

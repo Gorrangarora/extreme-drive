@@ -207,7 +207,6 @@ export default function GameCanvas() {
         camera={{ fov: 58, near: 0.4, far: preset.farClip }}
         className="h-full w-full select-none"
       >
-        <SceneReady />
         <AdaptiveResolution scale={resScale} onChange={setResScale} />
         {mode !== 'combat' ? <SkyAndWeather /> : null}
 
@@ -264,6 +263,7 @@ export default function GameCanvas() {
           )}
 
           <Suspense fallback={null}>
+            <SceneReady />
             <PlayerCar
               spawnPosition={spawn.pos}
               spawnHeading={spawn.heading}

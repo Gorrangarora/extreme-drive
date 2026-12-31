@@ -109,10 +109,10 @@ describe('World Map & 9 Biomes', () => {
 });
 
 describe('Vehicles, Upgrades & Driving Physics', () => {
-  it('defines 16 unique vehicle models (no duplicate prefixes) with <= 150 km/h speedometer scaling', () => {
-    expect(VEHICLES.length).toBe(16);
+  it('defines 17 unique vehicle models (no duplicate prefixes) with <= 150 km/h speedometer scaling', () => {
+    expect(VEHICLES.length).toBe(17);
     const prefixes = new Set(VEHICLES.map((v) => v.modelPrefix));
-    expect(prefixes.size).toBe(16);
+    expect(prefixes.size).toBe(17);
 
     const ids = new Set(VEHICLES.map((v) => v.id));
     expect(ids.has('hypercar-valkyrie-cyan')).toBe(true);
@@ -127,6 +127,7 @@ describe('Vehicles, Upgrades & Driving Physics', () => {
     expect(ids.has('gt-fastback-blue')).toBe(true);
     expect(ids.has('coupe-modern-red')).toBe(true);
     expect(ids.has('roadster-red')).toBe(true);
+    expect(ids.has('jeep-expedition')).toBe(true);
     expect(ids.has('jeep-willys-olive')).toBe(true);
     expect(ids.has('atv-quad-red')).toBe(true);
     expect(ids.has('buggy-beach-orange')).toBe(true);

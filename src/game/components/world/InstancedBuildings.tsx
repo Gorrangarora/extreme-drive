@@ -17,6 +17,7 @@ export interface Building {
   roofKind?: 'gable' | 'garden' | 'stepped' | 'spire';
   roofColor?: string;
   hasSpire: boolean;
+  apartmentModel?: boolean;
   podiumTint: string;
   towerTint: string;
 }
@@ -127,9 +128,11 @@ export function InstancedBuildings({
   const detailed = useGameStore((s) => s.graphicsQuality === 'HIGH' || s.graphicsQuality === 'ULTRA');
   const marina = useWorldModel('Marina', detailed);
   const solstice = useWorldModel('Solstice', detailed);
+  const apartments = useWorldModel('Apartment', Math.abs(playerChunkX - 8) <= 1 && Math.abs(playerChunkZ - 9) <= 2);
   const aptTex = apartment ?? win1;
 
   const {
+    apartmentLots,
     paving,
     shopTrim,
     shopWindows,
@@ -166,6 +169,7 @@ export function InstancedBuildings({
     const hvacArr: Box[] = [];
     const spirArr: Box[] = [];
 
+    const apartmentLots: Box[] = [];
     const paving: Box[] = [];
     // Leave 28 m clear at each crossing and break the walks into slab-sized
     // sections so the material retains the same scale along the entire block.
@@ -190,6 +194,10 @@ export function InstancedBuildings({
     }
 
     buildings.forEach((b, idx) => {
+      if (b.apartmentModel && apartments) {
+        apartmentLots.push(box(b, 0, 0, 0, [1, 1, 1], '#ffffff', b.z > 0 ? Math.PI : 0));
+        return;
+      }
       if (Math.abs(b.z) < 55) {
         const face = -Math.sign(b.z);
         const edge = b.d / 2;
@@ -269,7 +277,7 @@ export function InstancedBuildings({
     });
 
     return {
-      paving, shopTrim, shopWindows,
+      apartmentLots, paving, shopTrim, shopWindows,
       pads: padsArr,
       hedges: hedgesArr,
       podiumsBrick: podBrick,
@@ -286,7 +294,7 @@ export function InstancedBuildings({
       hvac: hvacArr,
       spires: spirArr,
     };
-  }, [buildings]);
+  }, [buildings, apartments]);
 
   const chunkCenterX = -WORLD_HALF_SIZE + (playerChunkX + 0.5) * CHUNK_SIZE;
   const chunkCenterZ = -WORLD_HALF_SIZE + (playerChunkZ + 0.5) * CHUNK_SIZE;
@@ -308,6 +316,11 @@ export function InstancedBuildings({
     <>
       {marina?.Frame && <Batch items={towersGlass0} model={marina.Frame} roughness={0.64} />}
       {solstice?.Frame && <Batch items={towersGlass1} model={solstice.Frame} roughness={0.42} metalness={0.18} />}
+      {apartments && <>
+        <Batch items={apartmentLots} model={apartments.Stone} vertexColors shadow roughness={0.84} side={THREE.DoubleSide} />
+        <Batch items={apartmentLots} model={apartments.Glass} vertexColors roughness={0.13} metalness={0.52} envMapIntensity={1.55} side={THREE.DoubleSide} />
+        <Batch items={apartmentLots} model={apartments.Metal} vertexColors roughness={0.35} metalness={0.62} side={THREE.DoubleSide} />
+      </>}
       <Batch items={paving} map={sidewalk} roughness={0.92} />
       <Batch items={shopTrim} shadow roughness={0.48} />
       <Batch items={shopWindows} map={win0} roughness={0.21} metalness={0.55} envMapIntensity={1.45} />

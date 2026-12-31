@@ -511,7 +511,7 @@ export const useGameStore = create<GameStoreState>()(
       menuPage: 'home',
       runId: state.runId + 1,
       loadingProgress: 0,
-      loadingLabel: track?.name ?? (mode === 'combat' ? 'Arena' : 'Free Drive'),
+      loadingLabel: track?.name ?? (mode === 'combat' ? 'Arena' : def.id === 'jeep-expedition' ? 'Jeep Expedition' : 'Free Drive'),
       photoMode: false,
       killFeed: [],
       raceDistanceRemainingM: 0,
@@ -709,6 +709,14 @@ export const useGameStore = create<GameStoreState>()(
           },
         };
       }),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<GameStoreState> | undefined;
+        return {
+          ...current, ...saved,
+          unlockedVehicles: [...new Set([...(saved?.unlockedVehicles ?? current.unlockedVehicles), 'jeep-expedition'])],
+          customizations: { ...current.customizations, ...saved?.customizations },
+        };
+      },
       partialize: (s) => ({
         credits: s.credits,
         xp: s.xp,

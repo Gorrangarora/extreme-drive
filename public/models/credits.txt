@@ -1,0 +1,14 @@
+EXTREME DRIVE model credits
+
+Jeep by mortalityrexotable
+https://sketchfab.com/3d-models/jeep-81bfdc1da40647048b2f1da045f8d090
+https://sketchfab.com/mortalityrexotable
+Adapted for the game with resized textures, adjusted scale, independent wheel pivots and paint tints.
+
+Apartment Building - 3D Model by rohit-manglik
+https://sketchfab.com/3d-models/apartment-building-3d-model-16ed96dee1e04f7a8e1c80c956669b94
+https://sketchfab.com/rohit-manglik
+Adapted with adjusted scale, batched meshes and new stone, metal and glass finishes.
+
+Both works are used under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/

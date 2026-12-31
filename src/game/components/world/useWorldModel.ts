@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Mesh, type BufferGeometry } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-type ModelName = 'Marina' | 'Solstice' | 'RoyalPalm';
+type ModelName = 'Marina' | 'Solstice' | 'RoyalPalm' | 'Apartment';
 type Parts = Record<string, BufferGeometry>;
 const cache = new Map<ModelName, Promise<Parts>>();
 

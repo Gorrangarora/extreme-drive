@@ -627,7 +627,7 @@ function HeroVehicleModel({
     indicatorMatRefs.current = [];
     rotorMatRefs.current = [];
 
-    const is4Wheeler = def.category !== 'bike';
+    const usesRimOverlay = def.category !== 'bike' && def.id !== 'jeep-expedition';
     const createdOverlays: THREE.Group[] = [];
 
     // Remove any previous custom rim overlays before rebuilding
@@ -674,7 +674,11 @@ function HeroVehicleModel({
       const mat = mesh.material as THREE.MeshStandardMaterial;
       if (!mat) return;
 
-      if (mesh.name.includes('_tyre')) {
+      if (mesh.name === 'JeepPaint') {
+        mat.color.copy(basePaint);
+        mat.envMapIntensity = 1.35;
+        mat.roughness = Math.min(1, 0.76 + damagePct * 0.24);
+      } else if (mesh.name.includes('_tyre')) {
         mat.roughness = 0.92;
         mat.metalness = 0;
         mat.envMapIntensity = 0.4;
@@ -761,7 +765,7 @@ function HeroVehicleModel({
         }
       } else if (
         !trafficMode &&
-        is4Wheeler &&
+        usesRimOverlay &&
         mesh.name.startsWith('Wheel_') &&
         !mesh.name.includes('_tyre')
       ) {
@@ -798,7 +802,7 @@ function HeroVehicleModel({
       }
     });
 
-    if (is4Wheeler && !trafficMode) {
+    if (usesRimOverlay && !trafficMode) {
       for (const w of [wheelRefs.fl, wheelRefs.fr, wheelRefs.rl, wheelRefs.rr]) {
         if (!w) continue;
         const overlay = buildCustomRimOverlay(
@@ -843,6 +847,7 @@ function HeroVehicleModel({
     isInteriorView,
     customization?.accentColor,
     def.accentColor,
+    def.id,
     def.category,
     def.dimensions.wheelRadius,
     def.dimensions.wheelWidth,

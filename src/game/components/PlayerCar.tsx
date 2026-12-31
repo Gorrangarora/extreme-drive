@@ -1230,7 +1230,7 @@ export function PlayerCar({
         sinceStuntPop * 0.75 -
         slowMoBlend * 1.6;
       const targetHeight =
-        (cameraStyle === 'far' ? 4.2 : 2.32 + speedNorm * 0.38) +
+        (cameraStyle === 'far' ? 4.2 : (def.id === 'jeep-expedition' ? def.dimensions.height + 0.96 : 2.32) + speedNorm * 0.38) +
         (isAirborneStunt ? 0.5 : 0) +
         sinceStuntPop * 0.35 -
         slowMoBlend * 0.35;
