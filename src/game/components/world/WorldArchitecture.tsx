@@ -419,6 +419,45 @@ function seededRand(seed: number): number {
   return x - Math.floor(x);
 }
 
+function RoutePanel({ destination, side }: { destination: string; side: number }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#006259';
+    ctx.fillRect(0, 0, 1024, 192);
+    ctx.strokeStyle = '#edfff7';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(9, 9, 1006, 174);
+    ctx.fillStyle = '#edfff7';
+    ctx.font = 'bold 86px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(destination, 512, 128, 732);
+    for (const x of [90, 934]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 150);
+      ctx.lineTo(x, 47);
+      ctx.moveTo(x - 32, 83);
+      ctx.lineTo(x, 47);
+      ctx.lineTo(x + 32, 83);
+      ctx.lineWidth = 13;
+      ctx.stroke();
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    return map;
+  }, [destination]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return (
+    <mesh position={[0, 8.2, side * 0.32]} rotation={[0, side > 0 ? 0 : Math.PI, 0]}>
+      <planeGeometry args={[12, 2.2]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+  );
+}
+
 export function WorldArchitecture({
   playerChunkX = 9,
   playerChunkZ = 9,
@@ -1409,7 +1448,9 @@ export function WorldArchitecture({
             <boxGeometry args={[29.6, 0.45, 0.45]} />
             <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.4} />
           </mesh>
-          <mesh position={[0, 8.2, 0.3]}>
+          <RoutePanel side={-1} destination={idx === 0 ? 'Downtown' : idx === 1 ? 'East Midtown' : 'Pacific Coast'} />
+          <RoutePanel side={1} destination={idx === 0 ? 'Frostpeak' : idx === 1 ? 'West Hills' : 'Downtown'} />
+          <mesh position={[0, 8.2, 0]}>
             <boxGeometry args={[12, 2.2, 0.15]} />
             <meshStandardMaterial color="#15803d" roughness={0.45} />
           </mesh>

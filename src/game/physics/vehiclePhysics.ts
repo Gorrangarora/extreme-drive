@@ -141,6 +141,10 @@ export interface VehiclePhysicsStepOutput {
   wheelSpinDelta: number;
 }
 
+// Convert catalog tuning values to road acceleration in m/s².
+const BRAKE_SCALE = 0.42;
+const DRIVE_SCALE = 0.34;
+
 /** Slow turn-in at speed, while retaining fast countersteer and self-centering. */
 export function smoothSteering(current: number, target: number, speed: number, dt: number) {
   const releasing = Math.abs(target) < Math.abs(current) || target * current < 0;
@@ -186,7 +190,7 @@ export function solveVehicleDynamics(params: {
   const baseGrip = getSurfaceGripMultiplier(surface, stats.offroadGrip);
   const weatherGrip = isRaining && (surface === 'asphalt' || surface === 'concrete' || surface === 'wood') ? 0.8 : 1.0;
   const gripMult = baseGrip * weatherGrip;
-  const braking = stats.braking * Math.min(1, gripMult);
+  const braking = stats.braking * BRAKE_SCALE * Math.min(1, gripMult);
   const absDecel = params.absDecel;
 
   const canUseNitro = input.nitro && nitroAmount > 0.5 && input.throttle > 0.1;
@@ -215,7 +219,10 @@ export function solveVehicleDynamics(params: {
 
   if (grounded) {
     if (input.handbrake) {
-      forwardAccel = -Math.sign(forwardSpeed) * Math.min(braking * 0.72, Math.abs(forwardSpeed) / Math.max(dt, 1e-6));
+      const stopRate = Math.abs(forwardSpeed) / Math.max(dt, 1e-6);
+      // Hold the parked car against residual suspension and slope motion.
+      forwardAccel = -Math.sign(forwardSpeed) *
+        (Math.abs(forwardSpeed) < 0.4 ? stopRate : Math.min(braking * 0.72, stopRate));
     } else if (input.throttle > 0.05) {
       if (forwardSpeed < -1.0) {
         forwardAccel = braking * 1.2 * input.throttle;
@@ -224,7 +231,7 @@ export function solveVehicleDynamics(params: {
         const torqueCurve = Math.max(0.32, 1 - Math.pow(speedRatio, 2.3));
         forwardAccel =
           input.throttle *
-          stats.acceleration *
+          stats.acceleration * (canUseNitro ? 0.56 : DRIVE_SCALE) *
           torqueCurve *
           gearTorqueBonus *
           nitroMult *
@@ -235,10 +242,10 @@ export function solveVehicleDynamics(params: {
         forwardAccel = -(absDecel ?? braking * Math.abs(input.throttle));
       } else {
         const revRatio = clamp(Math.abs(forwardSpeed) / 24, 0, 1);
-        forwardAccel = input.throttle * stats.acceleration * 0.58 * (1 - revRatio) * Math.min(1, gripMult);
+        forwardAccel = input.throttle * stats.acceleration * DRIVE_SCALE * 0.58 * (1 - revRatio) * Math.min(1, gripMult);
       }
     } else {
-      forwardAccel = Math.abs(forwardSpeed) < 1.15 ? -forwardSpeed * 6.5 : -forwardSpeed * 0.55;
+      forwardAccel = Math.abs(forwardSpeed) < 1.15 ? -forwardSpeed * 6.5 : -forwardSpeed * 0.18;
     }
 
     if (forwardSpeed > effectiveMaxSpeed) {
@@ -610,8 +617,8 @@ export function stepRapierVehicleBody(params: {
     absDecel = solveAbs(
       simState.abs,
       forwardSpeed,
-      stats.braking * 1.25 * -input.throttle,
-      stats.braking * Math.min(1, grip) * 1.05,
+      stats.braking * BRAKE_SCALE * 1.25 * -input.throttle,
+      stats.braking * BRAKE_SCALE * Math.min(1, grip) * 1.05,
       cornerForces.map((f, i) => (cornerGrounded[i] ? f : 0)),
       dt
     );

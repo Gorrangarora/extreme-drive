@@ -585,8 +585,8 @@ export function SkyAndWeather() {
     weather === 'rain' || weather === 'snow' || liveTelemetry.biome === 'snow';
   const isSnow = weather === 'snow' || (weather !== 'rain' && liveTelemetry.biome === 'snow');
 
-  const fogNear = weather === 'fog' ? 42 : weather === 'rain' ? 120 : preset.farClip * 0.42;
-  const fogFar = weather === 'fog' ? 320 : weather === 'rain' ? 580 : preset.farClip * 1.12;
+  const fogNear = weather === 'fog' ? 42 : weather === 'rain' ? 120 : preset.farClip * 0.09;
+  const fogFar = weather === 'fog' ? 320 : weather === 'rain' ? 580 : preset.farClip * 0.84;
 
   return (
     <>
