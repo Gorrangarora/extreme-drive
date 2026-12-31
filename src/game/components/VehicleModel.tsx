@@ -8,6 +8,7 @@ import { useFrame } from '@react-three/fiber';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   getVehicleById,
+  playerModelPath,
   type VehicleCustomization,
   type SpoilerStyle,
 } from '../vehicles/catalog';
@@ -25,7 +26,7 @@ import { createCarShadowMaterial } from '../engine/carShadowShader';
 
 // Preload starter vehicle plus crisp lightweight traffic GLBs so traffic never suspends the world
 const TRAFFIC_PRELOAD_PATHS = [
-  '/models/cars/hypercar_valkyrie_gt_cyan.glb',
+  '/models/fleet/hypercar_valkyrie_gt.glb',
   '/models/cars/car_sierra_sedan_red.glb',
   '/models/cars/sports_coupe_modern_red.glb',
   '/models/cars/sports_gt_fastback_blue.glb',
@@ -477,8 +478,7 @@ function HeroVehicleModel({
   neon = true,
 }: VehicleModelProps) {
   const def = useMemo(() => getVehicleById(vehicleId), [vehicleId]);
-  const modelPath = customization?.factoryGlbPath ?? def.glbPath;
-  const gltf = useGLTF(modelPath);
+  const gltf = useGLTF(playerModelPath(def));
   const weather = useGameStore((s) => s.weather);
 
   const bodyTiltGroupRef = useRef<THREE.Group>(null);
@@ -679,7 +679,7 @@ function HeroVehicleModel({
         mat.envMapIntensity = 1.35;
         mat.roughness = Math.min(1, 0.76 + damagePct * 0.24);
       } else if (mesh.name.includes('_tyre')) {
-        mat.roughness = 0.92;
+        mat.roughness = 0.82;
         mat.metalness = 0;
         mat.envMapIntensity = 0.4;
       } else if (mesh.name === 'Body_paint') {
@@ -697,6 +697,9 @@ function HeroVehicleModel({
           mesh.material = new THREE.MeshPhysicalMaterial({
             color: isCarbon ? new THREE.Color('#ffffff').lerp(basePaint, 0.35) : basePaint,
             map: isCarbon ? carbonTex : null,
+            vertexColors: mat.vertexColors,
+            roughnessMap: mat.roughnessMap,
+            metalnessMap: mat.metalnessMap,
             roughness: clamp(roughness + scratchRough, 0.05, 0.95),
             metalness: metalness * (1 - damagePct * 0.45),
             clearcoat: clearcoat * (1 - damagePct * 0.75),
@@ -718,16 +721,7 @@ function HeroVehicleModel({
         prevMat?.dispose();
       } else if (mesh.name === 'Body_paint2') {
         const prevMat = mesh.material as THREE.Material;
-        const customAccent =
-          customization?.accentColor &&
-          customization.accentColor.toLowerCase() !== def.accentColor.toLowerCase()
-            ? customization.accentColor
-            : null;
-        const stripeCol = customAccent
-          ? new THREE.Color(customAccent)
-          : mat.color
-            ? mat.color.clone()
-            : new THREE.Color(def.accentColor);
+        const stripeCol = new THREE.Color(accentHex);
         mesh.material = trafficMode
           ? new THREE.MeshStandardMaterial({
               color: stripeCol,
@@ -736,6 +730,9 @@ function HeroVehicleModel({
             })
           : new THREE.MeshPhysicalMaterial({
               color: stripeCol,
+              vertexColors: mat.vertexColors,
+              roughnessMap: mat.roughnessMap,
+              metalnessMap: mat.metalnessMap,
               roughness: clamp(roughness + 0.04, 0.06, 0.9),
               metalness: metalness * 0.78,
               clearcoat: clearcoat * (1 - damagePct * 0.6),
@@ -784,6 +781,8 @@ function HeroVehicleModel({
         mat.metalness = 0.8;
         mat.roughness = 0.2;
         mat.envMapIntensity = 1.65;
+      } else if (mesh.name === 'Body_seat' && ['convertible_roadster', 'buggy_beach'].includes(def.modelPrefix)) {
+        mat.color.set(accentHex);
       } else if (mesh.name === 'Body_tail') {
         if (!mat.emissive || mat.emissive.getHex() === 0) {
           mat.emissive = new THREE.Color('#991b1b');
@@ -848,6 +847,7 @@ function HeroVehicleModel({
     customization?.accentColor,
     def.accentColor,
     def.id,
+    def.modelPrefix,
     def.category,
     def.dimensions.wheelRadius,
     def.dimensions.wheelWidth,

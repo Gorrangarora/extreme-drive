@@ -942,6 +942,12 @@ export function getVehicleById(id: string): VehicleDefinition {
   return VEHICLES.find((v) => v.id === canonicalId) ?? VEHICLES[0];
 }
 
+// Paint variants share the detailed chassis. Keep the compact factory
+// files available for the traffic batching path and existing saved builds.
+export function playerModelPath(def: VehicleDefinition) {
+  return def.id === 'jeep-expedition' ? def.glbPath : '/models/fleet/' + def.modelPrefix + '.glb';
+}
+
 export function createDefaultCustomization(vehicleId: string): VehicleCustomization {
   const def = getVehicleById(vehicleId);
   return {
