@@ -332,6 +332,8 @@ export function SkyAndWeather() {
           }
 
           gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
       side: THREE.BackSide,
@@ -470,7 +472,7 @@ export function SkyAndWeather() {
       u.uHorizonColor.value.copy(horColTmp.current);
       u.uSunColor.value.copy(sunColTmp.current);
       u.uSunDir.value
-        .set(Math.cos(sunAngle), Math.max(0.08, Math.sin(sunAngle)), 0.45)
+        .set(Math.cos(sunAngle), Math.max(0.08, Math.sin(sunAngle)), 0.18)
         .normalize();
     }
 
@@ -483,8 +485,8 @@ export function SkyAndWeather() {
 
     if (dirLightRef.current) {
       const sx = Math.cos(sunAngle) * 190;
-      const sy = Math.max(28, Math.sin(sunAngle) * 210);
-      const sz = 105;
+      const sy = Math.max(28, Math.sin(sunAngle) * 190);
+      const sz = 34.2;
       dirLightRef.current.position.set(
         liveTelemetry.x + sx,
         liveTelemetry.y + sy,
@@ -494,14 +496,14 @@ export function SkyAndWeather() {
       dirLightRef.current.target.updateMatrixWorld();
       dirLightRef.current.color.copy(sunColTmp.current);
       dirLightRef.current.intensity =
-        (THREE.MathUtils.lerp(0.65, 2.95, daylight) * (1 - cover * 0.56) + flash * 3.8) *
+        (THREE.MathUtils.lerp(0.6, 3.65, daylight) * (1 - cover * 0.56) + flash * 3.8) *
         (isUltraClouds ? 1.0 : 1.15);
     }
 
     if (hemiLightRef.current) {
       hemiLightRef.current.intensity =
-        (THREE.MathUtils.lerp(0.56, 1.18, daylight) + cover * 0.25 + flash * 2.2) *
-        (isUltraClouds ? 1.0 : 1.55);
+        (THREE.MathUtils.lerp(0.48, 0.91, daylight) + cover * 0.25 + flash * 2.2) *
+        (isUltraClouds ? 1.0 : 1.18);
     }
 
     // Animated Circling Flocking Birds across skies (hide during night or heavy thunderstorm rain)
@@ -604,7 +606,7 @@ export function SkyAndWeather() {
         <shaderMaterial ref={skyDomeMatRef} args={[skyShaderArgs]} />
       </mesh>
 
-      <hemisphereLight ref={hemiLightRef} args={['#bae6fd', '#334155', 0.85]} />
+      <hemisphereLight ref={hemiLightRef} args={['#cfe6ff', '#82695b', 0.85]} />
 
       <directionalLight
         ref={dirLightRef}
@@ -619,7 +621,9 @@ export function SkyAndWeather() {
         shadow-camera-right={46}
         shadow-camera-top={46}
         shadow-camera-bottom={-46}
-        shadow-bias={-0.0005}
+        shadow-bias={-0.00017}
+        shadow-normalBias={0.045}
+        shadow-radius={1.55}
       />
 
       {isNightStatic && weather === 'clear' && (

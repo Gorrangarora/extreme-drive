@@ -1111,7 +1111,7 @@ function HeroVehicleModel({
       const sunElev = Math.max(0.28, Math.sin(sunAngle));
       const daylight = THREE.MathUtils.clamp((Math.sin(sunAngle) + 0.2) / 0.85, 0, 1);
       const stretch = clamp(0.45 / sunElev, 0.22, 0.95) * (0.35 + 0.65 * daylight);
-      shadowShiftVec.set(-Math.cos(sunAngle), 0, -0.45).normalize().multiplyScalar(stretch);
+      shadowShiftVec.set(-Math.cos(sunAngle), 0, -0.18).normalize().multiplyScalar(stretch);
       if (shadowMeshRef.current.parent) {
         shadowMeshRef.current.parent.getWorldQuaternion(shadowWorldQuat);
         shadowShiftVec.applyQuaternion(shadowWorldQuat.invert());

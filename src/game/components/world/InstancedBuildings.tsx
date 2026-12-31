@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useWorldModel } from './useWorldModel';
 import * as THREE from 'three';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { CHUNK_SIZE, WORLD_HALF_SIZE } from '../../world/worldMap';
@@ -50,8 +51,9 @@ function Batch({
   items,
   shadow = false,
   geom = 'box',
+  model,
   ...mat
-}: { items: Box[]; shadow?: boolean; geom?: 'box' | 'roof' } & Record<string, unknown>) {
+}: { items: Box[]; shadow?: boolean; model?: THREE.BufferGeometry; geom?: 'box' | 'roof' } & Record<string, unknown>) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -69,7 +71,7 @@ function Batch({
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [items]);
+  }, [items, model]);
 
   if (!items.length) return null;
   return (
@@ -79,7 +81,7 @@ function Batch({
       castShadow={shadow}
       receiveShadow
     >
-      {geom === 'roof' ? <coneGeometry args={[1, 1, 4]} /> : <boxGeometry />}
+      {model ? <primitive object={model} attach="geometry" /> : geom === 'roof' ? <coneGeometry args={[1, 1, 4]} /> : <boxGeometry />}
       <meshStandardMaterial {...mat} />
     </instancedMesh>
   );
@@ -122,9 +124,13 @@ export function InstancedBuildings({
   });
 
   const isUltra = useGameStore((s) => s.graphicsQuality === 'ULTRA');
+  const detailed = useGameStore((s) => s.graphicsQuality === 'HIGH' || s.graphicsQuality === 'ULTRA');
+  const marina = useWorldModel('Marina', detailed);
+  const solstice = useWorldModel('Solstice', detailed);
   const aptTex = apartment ?? win1;
 
   const {
+    paving,
     shopTrim,
     shopWindows,
     pads,
@@ -160,12 +166,35 @@ export function InstancedBuildings({
     const hvacArr: Box[] = [];
     const spirArr: Box[] = [];
 
+    const paving: Box[] = [];
+    // Leave 28 m clear at each crossing and break the walks into slab-sized
+    // sections so the material retains the same scale along the entire block.
+    for (let block = -3; block < 5; block++) {
+      const start = block * 140;
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 14; i++) {
+          const x = start + 18 + 8*i;
+          paving.push({ p: [x, 2.035, side*15.6], s: [7.98, .17, 9], color: '#d2c8b9' });
+          shopTrim.push({ p: [x, 2.064, side*11.17], s: [7.97,.17,.34],
+            color: i === 0 || i === 13 ? '#b64432' : '#b9aea0' });
+        }
+        for (let i = 1; i <= 6; i++) {
+          const x = start + 20*i;
+          shopTrim.push({ p: [x, 2.13, side*13.6], s: [1.72,.035,1.72], color: '#413734' });
+          for (const edge of [-1,1]) {
+            shopTrim.push({ p: [x, 2.15, side*13.6+edge*.85], s: [1.8,.08,.1], color: '#756b5e' });
+            shopTrim.push({ p: [x+edge*.85, 2.15, side*13.6], s: [.1,.08,1.8], color: '#756b5e' });
+          }
+        }
+      }
+    }
+
     buildings.forEach((b, idx) => {
       if (Math.abs(b.z) < 55) {
         const face = -Math.sign(b.z);
         const edge = b.d / 2;
         const accent = ['#ef6c57', '#109590', '#f6b43f', '#cd4874'][idx % 4];
-        shopWindows.push(box(b, 0, 2.1, face * (edge + 0.95), [b.w, 3.8, 0.18], '#235066'));
+        shopWindows.push(box(b, 0, 2.1, face * (edge + 0.95), [b.w, 3.8, 0.18], '#adc2c5'));
         for (let i = 0; i <= 8; i++) {
           shopTrim.push(box(b, b.w * (i / 8 - 0.5), 2.1, face * (edge + 1.1),
             [i % 4 ? 0.1 : 0.45, 4, 0.28], '#ffead6'));
@@ -240,7 +269,7 @@ export function InstancedBuildings({
     });
 
     return {
-      shopTrim, shopWindows,
+      paving, shopTrim, shopWindows,
       pads: padsArr,
       hedges: hedgesArr,
       podiumsBrick: podBrick,
@@ -277,8 +306,11 @@ export function InstancedBuildings({
 
   return (
     <>
+      {marina?.Frame && <Batch items={towersGlass0} model={marina.Frame} roughness={0.64} />}
+      {solstice?.Frame && <Batch items={towersGlass1} model={solstice.Frame} roughness={0.42} metalness={0.18} />}
+      <Batch items={paving} map={sidewalk} roughness={0.92} />
       <Batch items={shopTrim} shadow roughness={0.48} />
-      <Batch items={shopWindows} roughness={0.12} metalness={0.55} envMapIntensity={1.45} />
+      <Batch items={shopWindows} map={win0} roughness={0.21} metalness={0.55} envMapIntensity={1.45} />
       <RigidBody type="fixed" colliders={false}>
         {activeColliders.map((b) => (
           <CuboidCollider
@@ -321,6 +353,7 @@ export function InstancedBuildings({
       <Batch
         shadow
         items={towersGlass0}
+        model={marina?.Glazing}
         map={win0}
         {...glow(win0, 0.65)}
         roughness={0.16}
@@ -330,6 +363,7 @@ export function InstancedBuildings({
       <Batch
         shadow
         items={towersGlass1}
+        model={solstice?.Glazing}
         map={win1}
         {...glow(win1, 0.65)}
         roughness={0.2}

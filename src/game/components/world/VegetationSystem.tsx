@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useWorldModel } from './useWorldModel';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
@@ -1023,6 +1024,7 @@ interface VegResources {
   farConiferMat: THREE.MeshStandardMaterial;
   snowCapMat: THREE.MeshStandardMaterial;
   broadLeafMat: THREE.MeshStandardMaterial;
+  barkMat: THREE.MeshStandardMaterial;
   palmTrunkMat: THREE.MeshStandardMaterial;
   palmCrownMat: THREE.MeshStandardMaterial;
   cactusMat: THREE.MeshStandardMaterial;
@@ -1172,6 +1174,7 @@ function useSharedVegetationResources(): VegResources {
       farConiferMat,
       snowCapMat,
       broadLeafMat,
+      barkMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 }),
       palmTrunkMat,
       palmCrownMat,
       cactusMat,
@@ -1217,7 +1220,7 @@ function InstancedVegBatch({
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [matrices, colors]);
+  }, [matrices, colors, geometry, material]);
 
   if (matrices.length === 0) return null;
   return (
@@ -1246,6 +1249,7 @@ function VegetationChunk({
   enableShadows: boolean;
   res: VegResources;
 }) {
+  const detailed = useWorldModel('RoyalPalm', enableGrass && dist <= 1 && bucket.palms.length > 0);
   const isPhysicsChunk = dist === 0;
   const isMid = dist <= 1;
 
@@ -1478,13 +1482,13 @@ function VegetationChunk({
       />
       <InstancedVegBatch
         matrices={built.palmTrunkMats}
-        geometry={res.palmTrunkGeo}
-        material={res.palmTrunkMat}
+        geometry={detailed?.Bark ?? res.palmTrunkGeo}
+        material={detailed?.Bark ? res.barkMat : res.palmTrunkMat}
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
         matrices={built.palmCrownMats}
-        geometry={res.palmCrownGeo}
+        geometry={detailed?.Fronds ?? res.palmCrownGeo}
         material={res.palmCrownMat}
         castShadow={shadowTrees}
       />
@@ -1570,7 +1574,7 @@ export function VegetationSystem({
 
   const enableGrass = quality === 'HIGH' || quality === 'ULTRA';
   const enableBushes = quality !== 'LOW';
-  const enableShadows = quality === 'ULTRA';
+  const enableShadows = enableGrass;
 
   return (
     <group>

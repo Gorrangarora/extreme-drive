@@ -79,6 +79,8 @@ const shader = {
       float fresnel = 0.08 + 0.55 * pow(1.0 - max(v.y, 0.0), 4.0);
       float fade = 1.0 - smoothstep(60.0, 120.0, distance(cameraPosition, vWorld));
       gl_FragColor = vec4(texture2DProj(tDiffuse, uv).rgb, strength * fresnel * fade * mask);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`,
 };
 
@@ -109,11 +111,12 @@ function PlanarReflection({ size }: { size: number }) {
     m.depthWrite = false;
     m.uniforms.roadMask.value = mask;
     m.uniforms.grain.value = getAsphaltMaps().normalMap;
-    // Refresh the reflected view every second frame
+    // Reuse the last projection between updates. Avoid a second full scene pass at rest.
     const render = r.onBeforeRender;
     let frame = 0;
     r.onBeforeRender = (...args) => {
-      if (frame++ % 2 === 0) render.apply(r, args);
+      const stride = liveTelemetry.speedKmh < 1 ? 5 : size === 320 ? 3 : 2;
+      if (frame++ % stride === 0) render.apply(r, args);
     };
     return r;
   }, [size, mask]);
@@ -131,7 +134,7 @@ function PlanarReflection({ size }: { size: number }) {
     mirror.visible = sea || city || deck || river || !!lake;
     if (!mirror.visible) return;
     const m = mirror.material as THREE.ShaderMaterial;
-    m.uniforms.strength.value = city && !wet ? 0.36 : 1;
+    m.uniforms.strength.value = city && !wet ? 0.46 : 1;
     m.uniforms.surface.value = deck ? 2 : city ? 1 : 0;
     mirror.scale.setScalar(lake ? (lake.radius * 2) / 260 : 1);
     if (lake) mirror.position.set(lake.x, lake.waterY + 0.03, lake.z);

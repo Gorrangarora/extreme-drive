@@ -172,30 +172,6 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.
   return geo;
 }
 
-let cachedIntersectionApronTex: THREE.CanvasTexture | null = null;
-function getIntersectionApronTexture(): THREE.CanvasTexture {
-  if (cachedIntersectionApronTex) return cachedIntersectionApronTex;
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#2d3644';
-  ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 650; i++) {
-    const x = Math.floor(((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1 * 128);
-    const y = Math.floor(((Math.sin(i * 78.233) * 23421.631) % 1 + 1) % 1 * 128);
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
-    ctx.fillRect(x, y, 2, 2);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  cachedIntersectionApronTex = tex;
-  return tex;
-}
-
 function GarageShutterCollider({
   x,
   baseY,
@@ -551,7 +527,7 @@ export function WorldArchitecture({
         p.x + p.hw, ySE, p.z + p.hd,
         p.x + p.hw, yNE, p.z - p.hd
       );
-      uvs.push(0.5, 0.5, 0, 0, 0, 2, 2, 2, 2, 0);
+      uvs.push(0.5, 0.5, 0, 0, 0, 1, 1, 1, 1, 0);
       idx.push(
         vOff + 0, vOff + 1, vOff + 2,
         vOff + 0, vOff + 2, vOff + 3,
@@ -569,7 +545,7 @@ export function WorldArchitecture({
     return geo;
   }, []);
 
-  const apronTex = useMemo(() => getIntersectionApronTexture(), []);
+  const apronTex = useMemo(() => getAsphaltTexture(true), []);
 
   // Smooth spline-sampled continuous bridge deck + outer guardrail trimeshes (zero step seams)
   const elevatedBridgeMeshes = useMemo(() => {
@@ -822,7 +798,7 @@ export function WorldArchitecture({
   const carouselRef = useRef<THREE.Group>(null);
 
   const lightRoads = useGameStore((s) => s.graphicsQuality === 'ULTRA');
-  const roadDetailMaps = lightRoads;
+  const roadDetailMaps = useGameStore((s) => s.graphicsQuality === 'HIGH' || s.graphicsQuality === 'ULTRA');
   const streetLampPositions = useMemo(() => {
     const candidates: Array<{ x: number; y: number; z: number; rotY: number }> = [];
     for (let d = -340; d <= 340; d += 52) {
@@ -990,12 +966,13 @@ export function WorldArchitecture({
         dummy.updateMatrix();
         signalHeadRef.current!.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(m.x - 4.0 * c, m.y + 7.1, m.z + 4.0 * s);
+        dummy.rotation.set(Math.PI / 2, m.rotY, 0, 'YXZ');
+        dummy.position.set(m.x - 4.0 * c, m.y + 7.45, m.z + 4.0 * s);
         dummy.updateMatrix();
         signalNsBulbRef.current!.setMatrixAt(idx, dummy.matrix);
         signalNsBulbRef.current!.setColorAt(idx, initCol.set('#16a34a'));
 
-        dummy.position.set(m.x - 2.0 * c, m.y + 7.1, m.z + 2.0 * s);
+        dummy.position.set(m.x - 2.0 * c, m.y + 7.45, m.z + 2.0 * s);
         dummy.updateMatrix();
         signalEwBulbRef.current!.setMatrixAt(idx, dummy.matrix);
         signalEwBulbRef.current!.setColorAt(idx, initCol.set('#dc2626'));
@@ -1216,7 +1193,7 @@ export function WorldArchitecture({
             <meshStandardMaterial
               map={isDirt ? null : asphaltTex}
               normalMap={!isDirt && roadDetailMaps ? getAsphaltMaps().normalMap : null}
-              normalScale={isRaining ? [0.21, 0.21] : [0.45, 0.45]}
+              normalScale={isRaining ? [0.13, 0.13] : [0.27, 0.27]}
               roughnessMap={!isDirt && roadDetailMaps ? getAsphaltMaps().roughnessMap : null}
               color={isDirt ? '#5c4331' : isSnow ? '#cbd5e1' : isRaining ? '#94a3b8' : '#ffffff'}
               roughness={isRaining && !isDirt ? 0.46 : isSnow ? 0.42 : seg.id === 'ew-boulevard' ? 0.61 : 0.88}
@@ -1237,8 +1214,8 @@ export function WorldArchitecture({
           normalMap={roadDetailMaps ? getAsphaltMaps().normalMap : null}
           normalScale={isRaining ? [0.18, 0.18] : [0.35, 0.35]}
           roughnessMap={roadDetailMaps ? getAsphaltMaps().roughnessMap : null}
-          color={isRaining ? '#7c8ba1' : '#b8c2d0'}
-          roughness={isRaining ? 0.46 : 0.88}
+          color={isRaining ? '#94a3b8' : '#ffffff'}
+          roughness={isRaining ? 0.46 : 0.66}
           metalness={0.03}
           envMapIntensity={0.55}
           polygonOffset
@@ -1387,11 +1364,11 @@ export function WorldArchitecture({
         <meshStandardMaterial color="#0f172a" roughness={0.6} />
       </instancedMesh>
       <instancedMesh ref={signalNsBulbRef} args={[undefined, undefined, signalMasts.length]}>
-        <sphereGeometry args={[0.35, 8, 8]} />
+        <cylinderGeometry args={[0.21, 0.21, 0.59, 12]} />
         <meshBasicMaterial />
       </instancedMesh>
       <instancedMesh ref={signalEwBulbRef} args={[undefined, undefined, signalMasts.length]}>
-        <sphereGeometry args={[0.35, 8, 8]} />
+        <cylinderGeometry args={[0.21, 0.21, 0.59, 12]} />
         <meshBasicMaterial />
       </instancedMesh>
       <instancedMesh ref={crosswalkRef} args={[undefined, undefined, crosswalkStripes.length]} renderOrder={30}>
