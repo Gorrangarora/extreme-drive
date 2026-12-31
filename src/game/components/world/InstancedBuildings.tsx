@@ -125,6 +125,8 @@ export function InstancedBuildings({
   const aptTex = apartment ?? win1;
 
   const {
+    shopTrim,
+    shopWindows,
     pads,
     hedges,
     podiumsBrick,
@@ -141,6 +143,7 @@ export function InstancedBuildings({
     hvac,
     spires,
   } = useMemo(() => {
+    const shopTrim: Box[] = [], shopWindows: Box[] = [];
     const padsArr: Box[] = [];
     const hedgesArr: Box[] = [];
     const podBrick: Box[] = [];
@@ -158,6 +161,20 @@ export function InstancedBuildings({
     const spirArr: Box[] = [];
 
     buildings.forEach((b, idx) => {
+      if (Math.abs(b.z) < 55) {
+        const face = -Math.sign(b.z);
+        const edge = b.d / 2;
+        const accent = ['#ef6c57', '#109590', '#f6b43f', '#cd4874'][idx % 4];
+        shopWindows.push(box(b, 0, 2.1, face * (edge + 0.95), [b.w, 3.8, 0.18], '#235066'));
+        for (let i = 0; i <= 8; i++) {
+          shopTrim.push(box(b, b.w * (i / 8 - 0.5), 2.1, face * (edge + 1.1),
+            [i % 4 ? 0.1 : 0.45, 4, 0.28], '#ffead6'));
+        }
+        shopTrim.push(box(b, 0, 4.25, face * (edge + 2), [b.w + 1, 0.47, 2.5], accent));
+        for (const y of [4.57, 5.05, 5.38]) {
+          shopTrim.push(box(b, 0, y, face * (edge + 1.1), [b.w + 1, 0.14, 0.55], '#fff2da'));
+        }
+      }
       padsArr.push(box(b, 0, 0.07, 0, [b.w + 4.4, 0.14, b.d + 4.4], '#e2e8f0'));
       hedgesArr.push(box(b, 0, 0.34, b.d * 0.5 + 1.5, [b.w * 0.72, 0.45, 0.85], '#3f6212'));
 
@@ -223,6 +240,7 @@ export function InstancedBuildings({
     });
 
     return {
+      shopTrim, shopWindows,
       pads: padsArr,
       hedges: hedgesArr,
       podiumsBrick: podBrick,
@@ -259,6 +277,8 @@ export function InstancedBuildings({
 
   return (
     <>
+      <Batch items={shopTrim} shadow roughness={0.48} />
+      <Batch items={shopWindows} roughness={0.12} metalness={0.55} envMapIntensity={1.45} />
       <RigidBody type="fixed" colliders={false}>
         {activeColliders.map((b) => (
           <CuboidCollider

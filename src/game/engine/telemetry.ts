@@ -1,3 +1,4 @@
+import { FREE_DRIVE_START } from '../world/worldMap';
 import type { RapierRigidBody } from '@react-three/rapier';
 import type { BiomeId, SurfaceType } from '../world/worldMap';
 import type { ControllerAction } from '../controller/controllerProtocol';
@@ -128,13 +129,13 @@ export interface LiveTelemetry {
 }
 
 const initialTelemetry = (): LiveTelemetry => ({
-  x: -40,
-  y: 42.3,
-  z: -1395,
+  x: FREE_DRIVE_START.x,
+  y: 2.18,
+  z: FREE_DRIVE_START.z,
   vx: 0,
   vy: 0,
   vz: 0,
-  heading: Math.atan2(0.985, -0.173),
+  heading: FREE_DRIVE_START.heading,
   speedKmh: 0,
   rpm: 950,
   gear: 'N',

@@ -1180,7 +1180,7 @@ export function WorldArchitecture({
               normalScale={isRaining ? [0.21, 0.21] : [0.45, 0.45]}
               roughnessMap={!isDirt && roadDetailMaps ? getAsphaltMaps().roughnessMap : null}
               color={isDirt ? '#5c4331' : isSnow ? '#cbd5e1' : isRaining ? '#94a3b8' : '#ffffff'}
-              roughness={isRaining && !isDirt ? 0.46 : isSnow ? 0.42 : 0.88}
+              roughness={isRaining && !isDirt ? 0.46 : isSnow ? 0.42 : seg.id === 'ew-boulevard' ? 0.61 : 0.88}
               metalness={0.03}
               envMapIntensity={isRaining && !isDirt ? 0.72 : 0.52}
               polygonOffset

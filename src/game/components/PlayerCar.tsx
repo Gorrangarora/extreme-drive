@@ -1225,16 +1225,18 @@ export function PlayerCar({
       const isAirborneStunt = airTimeRef.current > 0.25 && mode !== 'combat';
       const sinceStuntPop = Math.max(0, 1 - (performance.now() - liveTelemetry.stuntAnimAt) / 850);
       const baseDist =
-        (cameraStyle === 'far' ? 11.8 + speedNorm * 1.4 : 7.6 + speedNorm * 1.35) +
+        (cameraStyle === 'far' ? 11.8 + speedNorm * 1.4 : Math.max(6.1, def.dimensions.length * 0.5 + 3.9) + speedNorm * 0.95) +
         (isAirborneStunt ? 1.55 : 0) +
         sinceStuntPop * 0.75 -
         slowMoBlend * 1.6;
       const targetHeight =
-        (cameraStyle === 'far' ? 4.2 : 2.65 + speedNorm * 0.35) +
+        (cameraStyle === 'far' ? 4.2 : 2.32 + speedNorm * 0.38) +
         (isAirborneStunt ? 0.5 : 0) +
         sinceStuntPop * 0.35 -
         slowMoBlend * 0.35;
-      const camYaw = store.reducedMotion ? 0 : slowMoBlend * 0.38;
+      // Ease the camera toward the outside of the bend for a view of the exit.
+      const turn = steerAngleRef.current * Math.min(1, speedKmh / 55);
+      const camYaw = store.reducedMotion ? 0 : slowMoBlend * 0.38 - turn * 0.095;
       const offX = -fwdX * Math.cos(camYaw) + rightX * Math.sin(camYaw);
       const offZ = -fwdZ * Math.cos(camYaw) + rightZ * Math.sin(camYaw);
       desiredCamPos = scratchCam.set(

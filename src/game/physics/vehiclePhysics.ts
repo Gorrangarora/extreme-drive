@@ -165,6 +165,7 @@ export function solveVehicleDynamics(params: {
   isRaining?: boolean;
   wheelRadius?: number;
   absDecel?: number;
+  wheelbase?: number;
 }): VehiclePhysicsStepOutput {
   const {
     dt,
@@ -261,23 +262,25 @@ export function solveVehicleDynamics(params: {
       ? 0.42
       : 1.0;
   const baseLateralGrip = 9.2 * stats.handling * gripMult * driftSlip * slipFalloff;
-  const lateralForce = grounded ? -lateralSpeed * baseLateralGrip : 0;
+  // Combined tire demand. Heavy braking leaves less capacity for cornering.
+  // Keep the arcade handling scale while bounding recovery after impacts.
+  const traction = 18 * stats.handling * gripMult;
+  const demand = clamp(Math.abs(forwardAccel) / Math.max(traction, 0.1), 0, 0.92);
+  const lateralLimit = traction * Math.sqrt(1 - demand * demand) *
+    (input.handbrake ? 0.52 : 1);
+  const lateralForce = grounded
+    ? clamp(-lateralSpeed * baseLateralGrip, -lateralLimit, lateralLimit)
+    : 0;
 
-  const lowSpeedCurve = clamp(absFwd / 5.5, 0, 1);
-  const highSpeedDamp = 1 - clamp(Math.pow(absFwd / (topSpeedMs * 1.28), 1.25), 0, 0.56);
-  const trailBrakeBoost = input.throttle < -0.1 && forwardSpeed > 8 ? 1.12 : 1.0;
-  const reverseSign = forwardSpeed >= -0.3 ? 1 : -1;
-  const driftTurnBoost = input.handbrake ? 1.38 : 1.0;
+  // Bicycle model at parking speed, blending into a traction-limited turn.
+  const wheelbase = params.wheelbase ?? 2.7;
+  const lock = clamp(input.steer * sensitivity, -1, 1) * 0.56;
+  const geometricYaw = absFwd * Math.tan(lock) / wheelbase;
+  const maxYaw = Math.min(2.2, traction / Math.max(1, absFwd));
+  const steering = clamp(lock / 0.56, -1, 1);
+  const driftBoost = input.handbrake ? 1.65 : 1;
   const yawRate = grounded
-    ? input.steer *
-    sensitivity *
-    2.45 *
-    stats.handling *
-    lowSpeedCurve *
-    highSpeedDamp *
-    trailBrakeBoost *
-    driftTurnBoost *
-    reverseSign
+    ? Math.sign(forwardSpeed) * driftBoost * Math.sign(steering) * Math.min(Math.abs(geometricYaw), Math.abs(steering) * maxYaw)
     : input.steer * 0.35;
 
   const isDrifting =
@@ -618,6 +621,7 @@ export function stepRapierVehicleBody(params: {
 
   const dynamics = solveVehicleDynamics({
     absDecel,
+    wheelbase: 2 * def.dimensions.wheelBase,
     dt,
     stats,
     input,

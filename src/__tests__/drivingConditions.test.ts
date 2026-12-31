@@ -30,6 +30,28 @@ function brakingDistance(surface: SurfaceType, rain: boolean) {
 }
 
 describe('Vehicle response', () => {
+  function corner(forwardSpeed: number, wheelbase = 2.7, throttle = 0, rain = false) {
+    return solveVehicleDynamics({
+      dt, stats: car.stats, input: { throttle, steer: 1, handbrake: false, nitro: false },
+      forwardSpeed, lateralSpeed: 9, grounded: true, surface: 'asphalt', nitroAmount: 0,
+      sensitivity: 1, wheelbase, isRaining: rain,
+    });
+  }
+
+  it('turns tighter on a short wheelbase and reverses yaw when backing up', () => {
+    expect(corner(0).yawRate).toBe(0);
+    expect(corner(4, 2).yawRate).toBeGreaterThan(corner(4, 3).yawRate);
+    expect(corner(-4).yawRate).toBeCloseTo(-corner(4).yawRate);
+  });
+
+  it('shares tire grip between braking and cornering and limits wet yaw', () => {
+    const dry = corner(32);
+    expect(dry.lateralForce).toBeLessThan(0);
+    expect(Math.abs(corner(32, 2.7, -1).lateralForce)).toBeLessThan(Math.abs(dry.lateralForce));
+    expect(corner(32, 2.7, 0, true).yawRate).toBeLessThan(dry.yawRate);
+    expect(corner(55).yawRate).toBeLessThan(dry.yawRate);
+  });
+
   it('lengthens braking distance on wet pavement and ice without penalizing ice twice', () => {
     const dry = brakingDistance('asphalt', false);
     const wet = brakingDistance('asphalt', true);

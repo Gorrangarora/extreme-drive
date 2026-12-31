@@ -57,6 +57,7 @@ import { liveTelemetry } from '../engine/telemetry';
 import {
   CHUNK_GRID_COUNT,
   CHUNK_SIZE,
+  FREE_DRIVE_START,
   WORLD_HALF_SIZE,
   clamp,
   getDriveableSurfaceHeight,
@@ -155,14 +156,9 @@ export default function GameCanvas() {
         heading: sp0.heading,
       };
     }
-    // Open world starts cleanly in the Frostpeak Snow Biome along Alpine Circuit
-    const snowX = -40;
-    const snowZ = -1395;
-    const { height } = getDriveableSurfaceHeight(snowX, snowZ);
-    return {
-      pos: [snowX, height + 0.18, snowZ] as [number, number, number],
-      heading: Math.atan2(0.985, -0.173),
-    };
+    const { x, z, heading } = FREE_DRIVE_START;
+    const { height } = getDriveableSurfaceHeight(x, z);
+    return { pos: [x, height + 0.18, z] as [number, number, number], heading };
   }, [mode, selectedTrackId, selectedArenaId]);
 
   const spawnChunk = useMemo(

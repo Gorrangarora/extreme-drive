@@ -373,7 +373,7 @@ export function SkyAndWeather() {
     const sunAngle = ((t - 6) / 24) * Math.PI * 2;
     const sunElev = Math.sin(sunAngle);
     const daylight = THREE.MathUtils.clamp((sunElev + 0.18) / 0.85, 0, 1);
-    const sunsetFactor = THREE.MathUtils.clamp(1 - Math.abs(sunElev) * 3.0, 0, 1);
+    const sunsetFactor = THREE.MathUtils.clamp(1 - Math.abs(sunElev) * 1.42, 0, 1);
     const isNight = daylight < 0.34;
 
     liveTelemetry.timeOfDay = t;
@@ -433,7 +433,7 @@ export function SkyAndWeather() {
     }
     const flash = lightningFlashRef.current;
 
-    const cover = weather === 'rain' ? 0.92 : weather === 'clear' ? 0.45 : 0.76;
+    const cover = weather === 'rain' ? 0.92 : weather === 'clear' ? 0.28 : 0.76;
     topColTmp.current.set('#050a18').lerp(palette.zenith, daylight);
     horColTmp.current.set('#182436').lerp(palette.horizon, daylight);
     horColTmp.current.lerp(palette.sunset, sunsetFactor * 0.88 * (1 - cover * 0.7));
