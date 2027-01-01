@@ -8,14 +8,14 @@ const JoinRoleSchema = z.object({
 });
 
 const PadInputSchema = z.object({
-  throttle: z.number().min(-1).max(1),
-  steer: z.number().min(-1).max(1),
+  throttle: z.number().finite().min(-1).max(1),
+  steer: z.number().finite().min(-1).max(1),
   handbrake: z.boolean(),
   nitro: z.boolean(),
   firing: z.boolean(),
   horn: z.boolean(),
-  seq: z.number().optional().default(0),
-  ts: z.number().optional(),
+  seq: z.number().finite().optional().default(0),
+  ts: z.number().finite().optional(),
   action: z
     .enum([
       'cycle_camera',
@@ -30,15 +30,15 @@ const PadInputSchema = z.object({
 });
 
 const TelemetrySchema = z.object({
-  speedKmh: z.number(),
+  speedKmh: z.number().finite(),
   gear: z.string(),
-  rpm: z.number(),
-  nitro: z.number(),
-  health: z.number(),
-  maxHealth: z.number(),
-  armor: z.number(),
-  maxArmor: z.number(),
-  wantedLevel: z.number(),
+  rpm: z.number().finite(),
+  nitro: z.number().finite(),
+  health: z.number().finite(),
+  maxHealth: z.number().finite(),
+  armor: z.number().finite(),
+  maxArmor: z.number().finite(),
+  wantedLevel: z.number().finite(),
   activeWeapon: z.enum(['mg', 'missile', 'mine']),
   mode: z.enum(['open_world', 'racing', 'combat']),
   biome: z.string(),
@@ -47,7 +47,7 @@ const TelemetrySchema = z.object({
   weaponsVisible: z.boolean(),
   vehicleName: z.string(),
   paused: z.boolean(),
-  ts: z.number(),
+  ts: z.number().finite(),
 });
 
 /**

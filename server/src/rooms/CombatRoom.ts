@@ -10,26 +10,26 @@ import {
 } from '../utils/antiCheat.js';
 
 const MoveSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  z: z.number(),
-  heading: z.number(),
-  speedKmh: z.number().min(0).max(520),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+  heading: z.number().finite(),
+  speedKmh: z.number().finite().min(0).max(520),
 });
 
 const FireSchema = z.object({
   weapon: z.enum(['mg', 'missile', 'mine']),
-  x: z.number(),
-  y: z.number(),
-  z: z.number(),
-  dx: z.number().optional(),
-  dz: z.number().optional(),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+  dx: z.number().finite().optional(),
+  dz: z.number().finite().optional(),
   targetId: z.string().nullable().optional(),
 });
 
 const HitSchema = z.object({
   targetSessionId: z.string().min(1),
-  damage: z.number().min(1).max(120),
+  damage: z.number().finite().min(1).max(120),
 });
 
 function generateRoomCode(): string {

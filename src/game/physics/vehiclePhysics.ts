@@ -371,6 +371,13 @@ export function stepRapierVehicleBody(params: {
   if (actualMass <= 0) return;
 
   const pos = body.translation();
+  // A non-finite position never recovers on its own, so return to the downtown spawn
+  if (!Number.isFinite(pos.x + pos.y + pos.z)) {
+    body.setTranslation({ x: 0, y: getDriveableSurfaceHeight(0, 42).height + 0.6, z: 42 }, true);
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    return;
+  }
   const rot = body.rotation();
   const lin = body.linvel();
   const ang = body.angvel();

@@ -883,7 +883,7 @@ function HeroVehicleModel({
         const nx = (v.x - mid.x) / half.x;
         const nz = (v.z - mid.z) / half.z;
         let w = 0;
-        for (const hit of damageHits) w = Math.max(w, 1 - Math.hypot(nx - hit.x, nz - hit.z) / 0.9);
+        for (const hit of damageHits) w = Math.max(w, (1 - Math.hypot(nx - hit.x, nz - hit.z) / (0.5 + hit.s * 0.6)) * (0.35 + 0.65 * hit.s));
         const crumple = 0.7 + 0.3 * Math.sin(v.x * 19 + v.y * 23 + v.z * 17);
         const push = w * w * severity * crumple * 0.28;
         v.x += (mid.x - v.x) * push;

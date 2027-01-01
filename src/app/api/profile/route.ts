@@ -4,7 +4,6 @@ import { getSupabaseServerClient, isSupabaseConfigured } from '@/lib/supabase';
 
 const ProfilePatchSchema = z.object({
   username: z.string().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/).optional(),
-  creditsDelta: z.number().int().min(-100000).max(50000).optional(),
   vehicleCustomization: z
     .object({
       vehicleId: z.string().min(2).max(64),

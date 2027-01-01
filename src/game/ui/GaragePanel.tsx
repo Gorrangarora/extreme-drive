@@ -294,6 +294,20 @@ export function GaragePanel() {
             {(tool === 'Paint' || (tool === 'Wheels' && car.category !== 'bike')) && (
               <>
                 <h2>{colorName(custom[swatch])}</h2>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  Handling
+                  {(['grip', 'balanced', 'drift'] as const).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={(custom.handlingPreset ?? 'balanced') === preset}
+                      onClick={() => patch({ handlingPreset: preset })}
+                      style={{ textTransform: 'capitalize', fontWeight: (custom.handlingPreset ?? 'balanced') === preset ? 800 : 400, textDecoration: (custom.handlingPreset ?? 'balanced') === preset ? 'underline' : 'none' }}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                   Custom colour
                   <input

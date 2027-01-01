@@ -360,6 +360,7 @@ export function WaterSystem() {
       `,
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide, // still visible from below the surface
     }),
     []
   );

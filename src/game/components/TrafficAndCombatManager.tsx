@@ -533,7 +533,7 @@ export function TrafficAndCombatManager({
       if (!garageProx) {
         wasInsideGarageRef.current = false;
       }
-      liveTelemetry.nearbyGarageName = garageBay ? garageBay.name : garageProx ? garageProx.landmark.name : null;
+      liveTelemetry.nearbyGarageName = garageBay ? garageBay.name : null; // driveway does not count
       liveTelemetry.garageBayState = garageBay ? 'inside' : garageProx ? 'opening' : 'none';
       if (
         garageBay &&

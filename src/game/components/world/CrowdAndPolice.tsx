@@ -1,5 +1,9 @@
 'use client';
 
+import { applyCombatDamage } from '../../combat/combatSystem';
+
+import { audioEngine } from '../../engine/audio';
+
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -335,18 +339,44 @@ export function CrowdAndPolice() {
         }
       }
 
-      const gy = getTerrainHeight(p.x, p.z);
+      p.x = Math.min(p.maxX, Math.max(p.minX, p.x)); // dodging never leaves the walkway
+      p.z = Math.min(p.maxZ, Math.max(p.minZ, p.z));
+
+      const flyer = p as typeof p & { air?: number; kx?: number; kz?: number };
+      const speed = liveTelemetry.speedKmh;
+      if (flyer.air === undefined && speed > 12 && Math.hypot(p.x - px, p.z - pz) < 1.8) {
+        flyer.air = 0;
+        flyer.kx = Math.sin(liveTelemetry.heading) * speed * 0.2;
+        flyer.kz = Math.cos(liveTelemetry.heading) * speed * 0.2;
+        const store = useGameStore.getState();
+        const hit = applyCombatDamage(store.armor, store.health, Math.min(12, speed * 0.08));
+        useGameStore.setState({ armor: hit.nextArmor, health: hit.nextHealth, wantedLevel: Math.min(5, store.wantedLevel + 1) });
+        audioEngine.playImpact(Math.min(1, speed / 120));
+      }
+      let lift = 0;
+      let tx = p.x;
+      let tz = p.z;
+      if (flyer.air !== undefined) {
+        flyer.air += dt;
+        const a = Math.min(flyer.air, 1.1);
+        lift = Math.max(0, 6 * a - 5.5 * a * a);
+        tx += (flyer.kx ?? 0) * a;
+        tz += (flyer.kz ?? 0) * a;
+        if (flyer.air > 8) flyer.air = undefined; // back on the walkway
+      }
+
+      const gy = getTerrainHeight(tx, tz) + lift;
       const yaw = Math.atan2(dist < 10.5 ? dx : p.vx, dist < 10.5 ? dz : p.vz);
       const swing = Math.sin(t * (curSpeed * 3.8) + p.phase) * 0.56;
       const bob = Math.abs(Math.sin(t * (curSpeed * 3.8) + p.phase)) * 0.045;
 
-      placePart(pedHeadRef.current, i, p.x, gy + bob, p.z, yaw, 0, 1.48, 0);
-      placePart(pedHairRef.current, i, p.x, gy + bob, p.z, yaw, 0, 1.5, -0.015);
-      placePart(pedTorsoRef.current, i, p.x, gy + bob, p.z, yaw, 0, 1.06, 0);
-      placePart(pedArmLRef.current, i, p.x, gy + bob, p.z, yaw, 0.24, 1.26, 0, -swing * 0.78);
-      placePart(pedArmRRef.current, i, p.x, gy + bob, p.z, yaw, -0.24, 1.26, 0, swing * 0.78);
-      placePart(pedLegLRef.current, i, p.x, gy + bob, p.z, yaw, 0.095, 0.78, 0, swing);
-      placePart(pedLegRRef.current, i, p.x, gy + bob, p.z, yaw, -0.095, 0.78, 0, -swing);
+      placePart(pedHeadRef.current, i, tx, gy + bob, tz, yaw, 0, 1.48, 0);
+      placePart(pedHairRef.current, i, tx, gy + bob, tz, yaw, 0, 1.5, -0.015);
+      placePart(pedTorsoRef.current, i, tx, gy + bob, tz, yaw, 0, 1.06, 0);
+      placePart(pedArmLRef.current, i, tx, gy + bob, tz, yaw, 0.24, 1.26, 0, -swing * 0.78);
+      placePart(pedArmRRef.current, i, tx, gy + bob, tz, yaw, -0.24, 1.26, 0, swing * 0.78);
+      placePart(pedLegLRef.current, i, tx, gy + bob, tz, yaw, 0.095, 0.78, 0, swing);
+      placePart(pedLegRRef.current, i, tx, gy + bob, tz, yaw, -0.095, 0.78, 0, -swing);
     }
 
     for (const ref of [

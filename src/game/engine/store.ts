@@ -1,3 +1,6 @@
+import { resume } from './resume';
+import { liveTelemetry } from './telemetry';
+import { sanitizeSave } from './saveSanitize';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
@@ -506,6 +509,7 @@ export const useGameStore = create<GameStoreState>()(
     const track = mode === 'racing' ? getTrackById(options?.trackId ?? state.selectedTrackId) : null;
     const freeWeather = state.mode === 'open_world' ? state.weather : state.freeWeather;
     resetTelemetry(Boolean(options?.multiplayer));
+    resume.spot = null; // a new drive starts at the normal spawn
     set({
       mode,
       menuPage: 'home',
@@ -569,7 +573,7 @@ export const useGameStore = create<GameStoreState>()(
     set((s) => ({
       headlightsMode: s.headlightsMode === 'auto' ? 'on' : s.headlightsMode === 'on' ? 'off' : 'auto',
     })),
-  openInWorldGarage: () => set({ screen: 'garage', paused: true, garageReturnToPlaying: true }),
+  openInWorldGarage: () => (resume.spot = { x: liveTelemetry.x, y: liveTelemetry.y, z: liveTelemetry.z, heading: liveTelemetry.heading }, set({ screen: 'garage', paused: true, garageReturnToPlaying: true })),
   exitGarage: () =>
     set((s) => {
       if (!s.garageReturnToPlaying) return {screen: 'menu'};
@@ -689,6 +693,7 @@ export const useGameStore = create<GameStoreState>()(
     }),
     {
       name: 'extreme-drive-save-v1',
+      merge: (persisted, current) => sanitizeSave(persisted, current, Object.keys(GRAPHICS_PRESETS)),
       storage: createJSONStorage(() => {
         // Telemetry and the race clock update much more often than the save data.
         const storage = typeof window !== 'undefined' ? window.localStorage : null;

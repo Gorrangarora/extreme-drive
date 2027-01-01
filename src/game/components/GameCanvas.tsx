@@ -37,7 +37,6 @@ class CanvasErrorBoundary extends Component<{ children: ReactNode }, { hasError:
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { WetRoadReflection } from './world/WetRoadReflection';
-import { TyreSmoke } from './world/TyreSmoke';
 import { RoadScenery } from './world/RoadScenery';
 import { QualityGovernor } from './QualityGovernor';
 import { Landmarks } from './world/Landmarks';
@@ -46,6 +45,8 @@ import { ExhaustBackfire } from './world/ExhaustBackfire';
 import { ZoneDressing } from './world/ZoneDressing';
 import { StuntParks } from './world/StuntParks';
 import { CrowdAndPolice } from './world/CrowdAndPolice';
+import { RepairGarages } from './world/RepairGarages';
+import { BoostPads } from './world/BoostPads';
 import { Airfield } from './world/Airfield';
 import { PostFX } from './rendering/PostFX';
 import {
@@ -53,6 +54,7 @@ import {
   GRAPHICS_PRESETS,
   getColorFilterCss,
 } from '../engine/store';
+import { resume } from '../engine/resume';
 import { liveTelemetry } from '../engine/telemetry';
 import {
   CHUNK_GRID_COUNT,
@@ -138,6 +140,10 @@ export default function GameCanvas() {
   const pickupCooldownsRef = useRef<Record<string, number>>({});
 
   const spawn = useMemo(() => {
+    if (mode === 'open_world' && resume.spot) {
+      const { x, y, z, heading } = resume.spot;
+      return { pos: [x, y + 0.2, z] as [number, number, number], heading };
+    }
     if (mode === 'racing') {
       const track = getTrackById(selectedTrackId);
       const cp0 = track.checkpoints[0];
@@ -197,11 +203,6 @@ export default function GameCanvas() {
       <Canvas
         shadows={preset.shadows ? { type: THREE.PCFShadowMap } : false}
         dpr={maxDpr * resScale}
-        onCreated={({ gl }) => {
-          gl.domElement.addEventListener('webglcontextlost', (e) => {
-            e.preventDefault();
-          });
-        }}
         gl={{
           antialias: false,
           powerPreference: 'high-performance',
@@ -253,6 +254,8 @@ export default function GameCanvas() {
               <ArticulatedIKProps />
               <CrowdAndPolice />
               <Airfield />
+              <BoostPads />
+              <RepairGarages />
               <WorldArchitecture
                 playerChunkX={playerChunk.cx}
                 playerChunkZ={playerChunk.cz}
@@ -297,8 +300,8 @@ export default function GameCanvas() {
           />
 
           <CombatVFXRenderer />
-          <TyreSmoke />
-          <QualityGovernor />
+          {/* Lower the preset only after resolution scaling is exhausted */}
+          {resScale <= 0.66 ? <QualityGovernor /> : null}
         </Physics>
 
         <PostFX />

@@ -499,7 +499,9 @@ export function PlayerCar({
       const pads = navigator.getGamepads();
       const pad = pads?.[0];
       if (pad && pad.connected) {
-        const axisX = Math.abs(pad.axes[0] ?? 0) > 0.1 ? -(pad.axes[0] ?? 0) : 0;
+        // Rescale past the deadzone so steering starts from zero instead of jumping
+        const rawX = pad.axes[0] ?? 0;
+        const axisX = -Math.sign(rawX) * Math.max(0, (Math.abs(rawX) - 0.12) / 0.88);
         const rt = pad.buttons[7]?.value ?? 0;
         const lt = pad.buttons[6]?.value ?? 0;
         gpSteer = clamp(axisX, -1, 1);
@@ -742,8 +744,8 @@ export function PlayerCar({
       crashDamageCdRef.current = 0.42;
       // The struck side faces opposite to the sudden change in velocity
       const h = liveTelemetry.heading;
-      addDamageHit(-(dvx * Math.cos(h) - dvz * Math.sin(h)), -(dvx * Math.sin(h) + dvz * Math.cos(h)));
-      const impactStrength = clamp(speedDropMs / 24, 0.35, 1.0);
+      const impactStrength = clamp(speedDropMs / 28, 0.1, 1.0);
+      addDamageHit(-(dvx * Math.cos(h) - dvz * Math.sin(h)), -(dvx * Math.sin(h) + dvz * Math.cos(h)), impactStrength);
       crashShakeRef.current = Math.max(crashShakeRef.current, impactStrength);
       liveTelemetry.lastCrashAt = performance.now();
       liveTelemetry.lastCrashIntensity = impactStrength;
@@ -755,7 +757,7 @@ export function PlayerCar({
       audioEngine.playImpact(impactStrength);
 
       if (mode !== 'racing') {
-        const dmgAmount = Math.min(44, (speedDropMs - 6.0) * 2.4);
+        const dmgAmount = Math.min(60, 3 + 57 * clamp((speedDropMs - 8) / 20, 0, 1) ** 2);
         const out = applyCombatDamage(store.armor, store.health, dmgAmount);
         store.setCombatVitals({ armor: out.nextArmor, health: out.nextHealth });
         if (out.nextHealth <= store.maxHealth * 0.3 && out.nextHealth > 0) {

@@ -4,18 +4,18 @@ import { RaceRoomState, PlayerState } from '../schemas/GameState.js';
 import { validateMovementDelta, type MovementSample } from '../utils/antiCheat.js';
 
 const MoveSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  z: z.number(),
-  heading: z.number(),
-  speedKmh: z.number().min(0).max(520),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+  heading: z.number().finite(),
+  speedKmh: z.number().finite().min(0).max(520),
 });
 
 const ProgressSchema = z.object({
-  lap: z.number().int().min(1).max(20),
-  checkpointIndex: z.number().int().min(0).max(100),
+  lap: z.number().finite().int().min(1).max(20),
+  checkpointIndex: z.number().finite().int().min(0).max(100),
   finished: z.boolean(),
-  finishTimeMs: z.number().int().min(0).max(3600000),
+  finishTimeMs: z.number().finite().int().min(0).max(3600000),
 });
 
 function generateRoomCode(): string {

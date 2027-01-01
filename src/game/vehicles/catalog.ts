@@ -960,8 +960,8 @@ export function computeEffectiveStats(
     weapons: 0,
   };
   const preset = custom?.handlingPreset ?? 'balanced';
-  const handlingPresetMult = preset === 'grip' ? 1.14 : preset === 'drift' ? 0.92 : 1.0;
-  const driftPresetMult = preset === 'drift' ? 1.22 : preset === 'grip' ? 0.85 : 1.0;
+  const handlingPresetMult = preset === 'grip' ? 1.18 : preset === 'drift' ? 0.84 : 1.0;
+  const driftPresetMult = preset === 'drift' ? 0.72 : preset === 'grip' ? 1.2 : 1.0; // multiplies handbrake grip
   return {
     ...base.stats,
     // Fast real physics top speed while keeping speedometer readout realistic (<= 150 km/h)

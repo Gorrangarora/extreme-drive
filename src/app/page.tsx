@@ -7,6 +7,8 @@ import { GameplayHUD } from '@/game/ui/GameplayHUD';
 import { ZoneBanner } from '@/game/ui/ZoneBanner';
 import { ShiftLights } from '@/game/ui/ShiftLights';
 import { SpeedLines } from '@/game/ui/SpeedLines';
+import { RaceMedals } from '@/game/ui/RaceMedals';
+import { DailyGoals } from '@/game/ui/DailyGoals';
 import { DriftScore } from '@/game/ui/DriftScore';
 import { MainMenu } from '@/game/ui/MainMenu';
 import { GaragePanel } from '@/game/ui/GaragePanel';
@@ -39,6 +41,8 @@ export default function HomePage() {
             <>
               <GameplayHUD />
               <DriftScore />
+              <DailyGoals />
+              <RaceMedals />
               <ZoneBanner />
               <SpeedLines />
               <ShiftLights />
