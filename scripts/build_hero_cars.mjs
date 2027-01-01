@@ -501,6 +501,26 @@ function buildValkyrie(paint, accent) {
   }
 
   // Swan-neck carbon rear wing
+  // Rear heat shield, louvered cooling ducts and diffuser strakes. Keep all
+  // details in the existing material batches so draw count stays constant.
+  for (let i = 0; i < 9; i++) {
+    m.add('bumper', makeBox(.42,.009,.021,.52,.35+i*.018,-2.405,.21),true);
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = .35 + i * .124;
+    m.add('paint2',makeBox(.019,.145,.195,x,.207,-2.367,-.18,0,-.15),true);
+    m.add('paint',makeBox(.012,.11,.012,x+.009,.207,-2.463,0,0,-.15),true);
+  }
+  m.add('paint2',makeBox(.59,.054,.024,0,.57,-2.404));
+  for (const angle of [-.48,.48]) {
+    m.add('chrome',makeBox(.012,.046,.009,Math.sign(angle)*.012,.572,-2.42,0,0,angle));
+  }
+  m.add('tail',makeBox(.27,.016,.015,0,1.115,-2.304));
+  m.add('paint',makeBox(.03,.012,.348,.944,1.195,-2.14),true);
+  m.add('bumper',makeBox(.77,.016,.32,0,.884,-1.923,.083));
+  for (let i = 0; i < 6; i++) {
+    m.add('black',makeBox(.74,.016,.04,0,.91-i*.004,-1.79-i*.05,.35));
+  }
   m.add('black', fairing(1.86, 0.045, 0.32, 0, 1.12, -2.14, -0.08, 0, 0));
   m.add('paint2', fairing(0.03, 0.18, 0.36, 0.94, 1.12, -2.14), true);
   m.add('black', fairing(0.04, 0.32, 0.18, 0.42, 0.95, -2.06, 0.25, 0, 0), true);

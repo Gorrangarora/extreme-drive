@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useWorldModel } from './useWorldModel';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
@@ -194,26 +195,35 @@ function buildCrossedGrassGeometry(): THREE.BufferGeometry {
 }
 
 function buildPalmCrownGeometry(): THREE.BufferGeometry {
-  const fronds: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 6; k++) {
-    const ang = (k / 6) * Math.PI * 2;
-    const g = new THREE.BoxGeometry(0.45, 0.09, 2.35, 1, 1, 3);
-    const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i) + 1.18;
-      const t = clamp(z / 2.35, 0, 1);
-      pos.setX(i, pos.getX(i) * (1 - t * 0.72));
-      pos.setY(i, pos.getY(i) + Math.sin(t * Math.PI) * 0.45 - t * t * 0.76);
-      pos.setZ(i, z);
+  // Two tiers of arched fronds, with split leaflets and a lighter upper canopy.
+  const vertices: number[] = [], colors: number[] = [];
+  const geo = new THREE.BufferGeometry();
+  for (let k = 0; k < 14; k++) {
+    const angle = k * 2.39996;
+    const upper = k >= 9;
+    const length = (upper ? 2.1 : 2.95) + 0.28 * Math.sin(k * 7);
+    const tint = new THREE.Color(upper ? '#98bc49' : k % 2 ? '#487939' : '#376536');
+    const vertex = (t: number, side: number) => {
+      const r = t * length;
+      const width = side * (0.055 + Math.sin(Math.PI * t) * 0.36);
+      const y = 6.78 + t * (upper ? 3.2 : 2.45) - t * t * (upper ? 2.45 : 3.65);
+      vertices.push(Math.sin(angle) * r + Math.cos(angle) * width,
+        y - Math.abs(width) * 0.72, Math.cos(angle) * r - Math.sin(angle) * width);
+      const light = 0.55 + t * 0.75;
+      colors.push(tint.r * light, tint.g * light, tint.b * light);
+    };
+    for (let j = 0; j < 10; j++) {
+      const t = j / 10;
+      for (const side of [-1, 1]) {
+        vertex(t, 0); vertex(t + 0.1, 0); vertex(t + 0.12, side);
+        vertex(t, 0); vertex(t + 0.12, side); vertex(t + 0.045, side);
+      }
     }
-    g.rotateY(ang);
-    g.translate(0, 6.75, 0);
-    g.computeVertexNormals();
-    fronds.push(g);
   }
-  const merged = mergeGeometries(fronds, false);
-  fronds.forEach((g) => g.dispose());
-  return merged ?? new THREE.DodecahedronGeometry(1.5, 0);
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function buildSaguaroGeometry(): THREE.BufferGeometry {
@@ -837,6 +847,20 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
     pushTree(s.x, s.z, s.seed);
   }
 
+  // Paired avenue palms. Assign by world coordinates to avoid gaps at chunk seams.
+  for (const z of [-13.6, 13.6]) {
+    if (z < minZ - 4 || z >= maxZ + 4) continue;
+    for (let block = -3; block < 5; block++) {
+      for (let i = 0; i < 6; i++) {
+        const x = block * 140 + 20 + i * 20;
+        if (x < minX - 4 || x >= maxX + 4) continue;
+        const seed = quickRand(x * 31 + z);
+        bucket.palms.push({ x, z, y: 2, scale: 1.24 + seed * 0.55,
+          rotY: seed * Math.PI * 2, lean: 0.015 + seed * 0.06 });
+      }
+    }
+  }
+
   // 2. Roadside Avenue & Highway Tree Rows right outside shoulders inside this chunk!
   const splines = getRoadSplineCache();
   let roadSeedIdx = Math.abs(chunkSeed) % 1000;
@@ -848,6 +872,7 @@ export function getOrCreateChunkBucket(cx: number, cz: number): ChunkVegBucket {
     const frameStep = seg.kind === 'city' ? 2 : 2; // every ~24m along road
     for (let fi = 0; fi < frames.length; fi += frameStep) {
       const f = frames[fi];
+      if (seg.id === 'ew-boulevard' && f.x > -420 && f.x < 700) continue;
       if (f.x < minX - 18 || f.x > maxX + 18 || f.z < minZ - 18 || f.z > maxZ + 18) continue;
       for (const side of [-1, 1]) {
         roadSeedIdx++;
@@ -999,6 +1024,7 @@ interface VegResources {
   farConiferMat: THREE.MeshStandardMaterial;
   snowCapMat: THREE.MeshStandardMaterial;
   broadLeafMat: THREE.MeshStandardMaterial;
+  barkMat: THREE.MeshStandardMaterial;
   palmTrunkMat: THREE.MeshStandardMaterial;
   palmCrownMat: THREE.MeshStandardMaterial;
   cactusMat: THREE.MeshStandardMaterial;
@@ -1018,6 +1044,7 @@ function useSharedVegetationResources(): VegResources {
     const snowCapGeo = buildRealisticPineCanopyGeometry(true);
     const broadCrownGeo = buildRealisticBroadleafGeometry();
     const palmTrunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 7.0, 5);
+    palmTrunkGeo.translate(0, 3.4, 0);
     const palmCrownGeo = buildPalmCrownGeometry();
     const cactusGeo = buildSaguaroGeometry();
     const rockGeo0 = buildMossyRockVariant(0);
@@ -1063,7 +1090,7 @@ function useSharedVegetationResources(): VegResources {
       roughness: 0.85,
     });
     const palmTrunkMat = new THREE.MeshStandardMaterial({ color: '#8b6b45', roughness: 0.94 });
-    const palmCrownMat = new THREE.MeshStandardMaterial({ color: '#2f8f46', roughness: 0.78 });
+    const palmCrownMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.78 });
     const cactusMat = new THREE.MeshStandardMaterial({ color: '#3f7d3a', roughness: 0.86 });
     const rockMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
@@ -1147,6 +1174,7 @@ function useSharedVegetationResources(): VegResources {
       farConiferMat,
       snowCapMat,
       broadLeafMat,
+      barkMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 }),
       palmTrunkMat,
       palmCrownMat,
       cactusMat,
@@ -1192,7 +1220,7 @@ function InstancedVegBatch({
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
-  }, [matrices, colors]);
+  }, [matrices, colors, geometry, material]);
 
   if (matrices.length === 0) return null;
   return (
@@ -1221,6 +1249,7 @@ function VegetationChunk({
   enableShadows: boolean;
   res: VegResources;
 }) {
+  const detailed = useWorldModel('RoyalPalm', enableGrass && dist <= 1 && bucket.palms.length > 0);
   const isPhysicsChunk = dist === 0;
   const isMid = dist <= 1;
 
@@ -1288,7 +1317,7 @@ function VegetationChunk({
     const palmTrunkMats: THREE.Matrix4[] = [];
     const palmCrownMats: THREE.Matrix4[] = [];
     for (const p of bucket.palms) {
-      dummy.position.set(p.x, p.y + 3.4 * p.scale, p.z);
+      dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.set(p.lean, p.rotY, 0, 'YXZ');
       dummy.scale.setScalar(p.scale);
       dummy.updateMatrix();
@@ -1453,13 +1482,13 @@ function VegetationChunk({
       />
       <InstancedVegBatch
         matrices={built.palmTrunkMats}
-        geometry={res.palmTrunkGeo}
-        material={res.palmTrunkMat}
+        geometry={detailed?.Bark ?? res.palmTrunkGeo}
+        material={detailed?.Bark ? res.barkMat : res.palmTrunkMat}
         castShadow={shadowTrees}
       />
       <InstancedVegBatch
         matrices={built.palmCrownMats}
-        geometry={res.palmCrownGeo}
+        geometry={detailed?.Fronds ?? res.palmCrownGeo}
         material={res.palmCrownMat}
         castShadow={shadowTrees}
       />
@@ -1545,7 +1574,7 @@ export function VegetationSystem({
 
   const enableGrass = quality === 'HIGH' || quality === 'ULTRA';
   const enableBushes = quality !== 'LOW';
-  const enableShadows = quality === 'ULTRA';
+  const enableShadows = enableGrass;
 
   return (
     <group>

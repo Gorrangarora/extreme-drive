@@ -112,6 +112,10 @@ export function MainMenu() {
           ]
         : [
             ['Free Drive', () => launch('open_world')],
+            ['Jeep Drive', () => {
+              selectCar('jeep-expedition');
+              launch('open_world');
+            }],
             ['Racing', () => setPage('racing')],
             ['Arena', () => setPage('arena')],
           ];

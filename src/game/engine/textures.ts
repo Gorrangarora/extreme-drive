@@ -12,51 +12,78 @@ function createCanvas(size: number): [HTMLCanvasElement, CanvasRenderingContext2
   return [canvas, ctx];
 }
 
-export function getAsphaltTexture(): THREE.CanvasTexture {
-  const key = 'asphalt-real-v4';
+export function getAsphaltTexture(unmarked = false): THREE.CanvasTexture {
+  const key = unmarked ? 'junction-v5' : 'asphalt-v5';
   if (cache.has(key)) return cache.get(key)!;
-  const [canvas, ctx] = createCanvas(512);
-  ctx.fillStyle = '#242933';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Fine asphalt stone aggregate
-  for (let i = 0; i < 12000; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const v = 32 + Math.floor(Math.random() * 24);
-    ctx.fillStyle = `rgb(${v},${v + 3},${v + 8})`;
-    ctx.fillRect(x, y, 2, 2);
+  const n = 1024;
+  const [canvas, ctx] = createCanvas(n);
+  let seed = 84217;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  // Periodic stone aggregate, tar patches and rubber in each wheel path.
+  const image = ctx.createImageData(n, n);
+  const grit = image.data;
+  const paths = new Float32Array(n);
+  for (let x = 0; x < n; x++) {
+    const offset = Math.abs((x % 256) - 128);
+    paths[x] = 12 * Math.exp(-(((offset - 39) / 23) ** 2)) + random() * 3;
   }
-
-  // Worn rubber tire tracks
-  ctx.fillStyle = 'rgba(14, 17, 23, 0.22)';
-  ctx.fillRect(82, 0, 44, 512);
-  ctx.fillRect(156, 0, 44, 512);
-  ctx.fillRect(312, 0, 44, 512);
-  ctx.fillRect(386, 0, 44, 512);
-
-  // Crisp highway yellow divider & shoulder lines
-  ctx.fillStyle = '#facc15';
-  ctx.fillRect(246, 0, 6, 512);
-  ctx.fillRect(260, 0, 6, 512);
-
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
-  for (let y = 16; y < 512; y += 84) {
-    ctx.fillRect(128, y, 7, 42);
-    ctx.fillRect(378, y, 7, 42);
+  for (let y = 0; y < n; y++) {
+    const v = y * Math.PI * 2 / n;
+    const drift = Math.round(3 * Math.sin(v) + 2 * Math.cos(4 * v));
+    for (let x = 0; x < n; x++) {
+      const u = x * Math.PI * 2 / n;
+      const i = (y * n + x) * 4;
+      const grain = (random() + random() - 1) * 34 + (random() > .965 ? 32 : 0);
+      const shade = 55 + grain - paths[(x + drift + n) % n] +
+        4 * Math.sin(u * 7 + Math.sin(v * 3)) + 3 * Math.sin(u * 19 - v * 2);
+      grit[i] = shade;
+      grit[i+1] = shade + 2;
+      grit[i+2] = shade + 5;
+      grit[i+3] = 255;
+    }
   }
-
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
-  ctx.fillRect(12, 0, 10, 512);
-  ctx.fillRect(490, 0, 10, 512);
-
+  ctx.putImageData(image, 0, 0);
+  ctx.strokeStyle = '#0d111590';
+  for (let i = 0; i < 18; i++) {
+    let x = 100 + random() * 820, y = random() * 930;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let j = 0; j < 18; j++) {
+      x += random() * 10 - 4;
+      y += random() * 6;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineWidth = 0.6 + random() * 1.5;
+    ctx.stroke();
+  }
+  // Snapshot the same aggregate before paint for unmarked crossing aprons.
+  const [junction, pavement] = createCanvas(n);
+  pavement.drawImage(canvas, 0, 0);
+  const apron = new THREE.CanvasTexture(junction);
+  apron.wrapS = apron.wrapT = THREE.RepeatWrapping;
+  apron.colorSpace = THREE.SRGBColorSpace;
+  apron.anisotropy = 8;
+  cache.set('junction-v5', apron);
+  function stripe(x: number, y: number, length: number, paint: string) {
+    ctx.fillStyle = paint;
+    ctx.fillRect(x - 4, y, 8, length);
+    ctx.fillStyle = '#27272b91';
+    for (let i = 0; i < length; i++) {
+      ctx.fillRect(x - 4 + random() * 8, y + random() * length, random() * 2, random() * 4);
+    }
+  }
+  for (const x of [504, 520]) stripe(x, 0, n, '#e9af33');
+  for (const x of [44, 980]) stripe(x, 0, n, '#deddd4');
+  for (const x of [270, 754]) {
+    for (let y = 64; y < n; y += 256) stripe(x, y, 126, '#dadbd4');
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  cache.set(key, tex);
-  return tex;
+  cache.set('asphalt-v5', tex);
+  return unmarked ? apron : tex;
 }
 
 export function getAsphaltBumpTexture(): THREE.CanvasTexture {
@@ -195,11 +222,20 @@ export function getSkyscraperWindowTexture(nightMode: boolean, style = 0): THREE
           ctx.globalAlpha = 1;
         }
       } else {
-        // Daytime crisp cerulean sky-tinted architectural glass
-        ctx.fillStyle = rand > 0.68 ? '#38bdf8' : rand > 0.32 ? '#0284c7' : '#0369a1';
-        ctx.globalAlpha = 0.92;
+        const tint = ctx.createLinearGradient(0, r * h, 0, (r + 1) * h);
+        tint.addColorStop(0, '#142933');
+        tint.addColorStop(.24, style ? '#537482' : '#465965');
+        tint.addColorStop(1, rand > .77 ? '#a89280' : rand > .28 ? '#799baa' : '#324955');
+        ctx.fillStyle = tint;
+        ctx.globalAlpha = .98;
       }
-      ctx.fillRect(c * w + 5, r * h + 7, w - 10, h - 10);
+      ctx.fillRect(c * w + 1, r * h + 3, w - 2, h - 4);
+      ctx.fillStyle = '#16242d99';
+      ctx.fillRect(c * w + w * .5, r * h + 3, 1.25, h - 4);
+      if (!nightMode && rand > .69) {
+        ctx.fillStyle = '#e7dacc75';
+        for (let i = 0; i < 6; i++) ctx.fillRect(c*w+2, r*h+4+i*2, w*.45, 1);
+      }
       ctx.globalAlpha = 1;
     }
   }

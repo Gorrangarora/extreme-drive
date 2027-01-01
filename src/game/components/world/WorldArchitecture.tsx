@@ -172,30 +172,6 @@ function buildRoadRibbonGeometry(seg: RoadSegmentDef, layerTier: number): THREE.
   return geo;
 }
 
-let cachedIntersectionApronTex: THREE.CanvasTexture | null = null;
-function getIntersectionApronTexture(): THREE.CanvasTexture {
-  if (cachedIntersectionApronTex) return cachedIntersectionApronTex;
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#2d3644';
-  ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 650; i++) {
-    const x = Math.floor(((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1 * 128);
-    const y = Math.floor(((Math.sin(i * 78.233) * 23421.631) % 1 + 1) % 1 * 128);
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
-    ctx.fillRect(x, y, 2, 2);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  cachedIntersectionApronTex = tex;
-  return tex;
-}
-
 function GarageShutterCollider({
   x,
   baseY,
@@ -419,6 +395,45 @@ function seededRand(seed: number): number {
   return x - Math.floor(x);
 }
 
+function RoutePanel({ destination, side }: { destination: string; side: number }) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#006259';
+    ctx.fillRect(0, 0, 1024, 192);
+    ctx.strokeStyle = '#edfff7';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(9, 9, 1006, 174);
+    ctx.fillStyle = '#edfff7';
+    ctx.font = 'bold 86px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(destination, 512, 128, 732);
+    for (const x of [90, 934]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 150);
+      ctx.lineTo(x, 47);
+      ctx.moveTo(x - 32, 83);
+      ctx.lineTo(x, 47);
+      ctx.lineTo(x + 32, 83);
+      ctx.lineWidth = 13;
+      ctx.stroke();
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    return map;
+  }, [destination]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return (
+    <mesh position={[0, 8.2, side * 0.32]} rotation={[0, side > 0 ? 0 : Math.PI, 0]}>
+      <planeGeometry args={[12, 2.2]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+  );
+}
+
 export function WorldArchitecture({
   playerChunkX = 9,
   playerChunkZ = 9,
@@ -512,7 +527,7 @@ export function WorldArchitecture({
         p.x + p.hw, ySE, p.z + p.hd,
         p.x + p.hw, yNE, p.z - p.hd
       );
-      uvs.push(0.5, 0.5, 0, 0, 0, 2, 2, 2, 2, 0);
+      uvs.push(0.5, 0.5, 0, 0, 0, 1, 1, 1, 1, 0);
       idx.push(
         vOff + 0, vOff + 1, vOff + 2,
         vOff + 0, vOff + 2, vOff + 3,
@@ -530,7 +545,7 @@ export function WorldArchitecture({
     return geo;
   }, []);
 
-  const apronTex = useMemo(() => getIntersectionApronTexture(), []);
+  const apronTex = useMemo(() => getAsphaltTexture(true), []);
 
   // Smooth spline-sampled continuous bridge deck + outer guardrail trimeshes (zero step seams)
   const elevatedBridgeMeshes = useMemo(() => {
@@ -649,9 +664,17 @@ export function WorldArchitecture({
       roofKind: 'gable' | 'garden' | 'stepped' | 'spire';
       roofColor: string;
       hasSpire: boolean;
+      apartmentModel?: boolean;
       podiumTint: string;
       towerTint: string;
     }> = [];
+    // Reserve two lots before placing procedural towers and houses. The
+    // imported 29.3 m × 27.3 m base includes a perimeter wall and courtyard.
+    for (const [x, z] of [[-194, 33], [-171, -33]]) {
+      items.push({ x, z, w: 27.5, d: 25.5, h: 32.76, apartmentModel: true,
+        style: 3, roofKind: 'stepped', roofColor: '#88837c', hasSpire: false,
+        podiumTint: '#ebe0ce', towerTint: '#f4e1c5' });
+    }
     const podiumTints = ['#e2e8f0', '#f1f5f9', '#d6d3d1', '#fef3c7', '#e5e7eb'];
     const towerTints = [
       '#f8fafc',
@@ -783,7 +806,7 @@ export function WorldArchitecture({
   const carouselRef = useRef<THREE.Group>(null);
 
   const lightRoads = useGameStore((s) => s.graphicsQuality === 'ULTRA');
-  const roadDetailMaps = lightRoads;
+  const roadDetailMaps = useGameStore((s) => s.graphicsQuality === 'HIGH' || s.graphicsQuality === 'ULTRA');
   const streetLampPositions = useMemo(() => {
     const candidates: Array<{ x: number; y: number; z: number; rotY: number }> = [];
     for (let d = -340; d <= 340; d += 52) {
@@ -951,12 +974,13 @@ export function WorldArchitecture({
         dummy.updateMatrix();
         signalHeadRef.current!.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(m.x - 4.0 * c, m.y + 7.1, m.z + 4.0 * s);
+        dummy.rotation.set(Math.PI / 2, m.rotY, 0, 'YXZ');
+        dummy.position.set(m.x - 4.0 * c, m.y + 7.45, m.z + 4.0 * s);
         dummy.updateMatrix();
         signalNsBulbRef.current!.setMatrixAt(idx, dummy.matrix);
         signalNsBulbRef.current!.setColorAt(idx, initCol.set('#16a34a'));
 
-        dummy.position.set(m.x - 2.0 * c, m.y + 7.1, m.z + 2.0 * s);
+        dummy.position.set(m.x - 2.0 * c, m.y + 7.45, m.z + 2.0 * s);
         dummy.updateMatrix();
         signalEwBulbRef.current!.setMatrixAt(idx, dummy.matrix);
         signalEwBulbRef.current!.setColorAt(idx, initCol.set('#dc2626'));
@@ -1177,10 +1201,10 @@ export function WorldArchitecture({
             <meshStandardMaterial
               map={isDirt ? null : asphaltTex}
               normalMap={!isDirt && roadDetailMaps ? getAsphaltMaps().normalMap : null}
-              normalScale={isRaining ? [0.21, 0.21] : [0.45, 0.45]}
+              normalScale={isRaining ? [0.13, 0.13] : [0.27, 0.27]}
               roughnessMap={!isDirt && roadDetailMaps ? getAsphaltMaps().roughnessMap : null}
               color={isDirt ? '#5c4331' : isSnow ? '#cbd5e1' : isRaining ? '#94a3b8' : '#ffffff'}
-              roughness={isRaining && !isDirt ? 0.46 : isSnow ? 0.42 : 0.88}
+              roughness={isRaining && !isDirt ? 0.46 : isSnow ? 0.42 : seg.id === 'ew-boulevard' ? 0.61 : 0.88}
               metalness={0.03}
               envMapIntensity={isRaining && !isDirt ? 0.72 : 0.52}
               polygonOffset
@@ -1198,8 +1222,8 @@ export function WorldArchitecture({
           normalMap={roadDetailMaps ? getAsphaltMaps().normalMap : null}
           normalScale={isRaining ? [0.18, 0.18] : [0.35, 0.35]}
           roughnessMap={roadDetailMaps ? getAsphaltMaps().roughnessMap : null}
-          color={isRaining ? '#7c8ba1' : '#b8c2d0'}
-          roughness={isRaining ? 0.46 : 0.88}
+          color={isRaining ? '#94a3b8' : '#ffffff'}
+          roughness={isRaining ? 0.46 : 0.66}
           metalness={0.03}
           envMapIntensity={0.55}
           polygonOffset
@@ -1348,11 +1372,11 @@ export function WorldArchitecture({
         <meshStandardMaterial color="#0f172a" roughness={0.6} />
       </instancedMesh>
       <instancedMesh ref={signalNsBulbRef} args={[undefined, undefined, signalMasts.length]}>
-        <sphereGeometry args={[0.35, 8, 8]} />
+        <cylinderGeometry args={[0.21, 0.21, 0.59, 12]} />
         <meshBasicMaterial />
       </instancedMesh>
       <instancedMesh ref={signalEwBulbRef} args={[undefined, undefined, signalMasts.length]}>
-        <sphereGeometry args={[0.35, 8, 8]} />
+        <cylinderGeometry args={[0.21, 0.21, 0.59, 12]} />
         <meshBasicMaterial />
       </instancedMesh>
       <instancedMesh ref={crosswalkRef} args={[undefined, undefined, crosswalkStripes.length]} renderOrder={30}>
@@ -1409,7 +1433,9 @@ export function WorldArchitecture({
             <boxGeometry args={[29.6, 0.45, 0.45]} />
             <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.4} />
           </mesh>
-          <mesh position={[0, 8.2, 0.3]}>
+          <RoutePanel side={-1} destination={idx === 0 ? 'Downtown' : idx === 1 ? 'East Midtown' : 'Pacific Coast'} />
+          <RoutePanel side={1} destination={idx === 0 ? 'Frostpeak' : idx === 1 ? 'West Hills' : 'Downtown'} />
+          <mesh position={[0, 8.2, 0]}>
             <boxGeometry args={[12, 2.2, 0.15]} />
             <meshStandardMaterial color="#15803d" roughness={0.45} />
           </mesh>

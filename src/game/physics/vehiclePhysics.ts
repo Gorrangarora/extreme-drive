@@ -141,6 +141,10 @@ export interface VehiclePhysicsStepOutput {
   wheelSpinDelta: number;
 }
 
+// Convert catalog tuning values to road acceleration in m/s².
+const BRAKE_SCALE = 0.42;
+const DRIVE_SCALE = 0.34;
+
 /** Slow turn-in at speed, while retaining fast countersteer and self-centering. */
 export function smoothSteering(current: number, target: number, speed: number, dt: number) {
   const releasing = Math.abs(target) < Math.abs(current) || target * current < 0;
@@ -165,6 +169,7 @@ export function solveVehicleDynamics(params: {
   isRaining?: boolean;
   wheelRadius?: number;
   absDecel?: number;
+  wheelbase?: number;
 }): VehiclePhysicsStepOutput {
   const {
     dt,
@@ -185,7 +190,7 @@ export function solveVehicleDynamics(params: {
   const baseGrip = getSurfaceGripMultiplier(surface, stats.offroadGrip);
   const weatherGrip = isRaining && (surface === 'asphalt' || surface === 'concrete' || surface === 'wood') ? 0.8 : 1.0;
   const gripMult = baseGrip * weatherGrip;
-  const braking = stats.braking * Math.min(1, gripMult);
+  const braking = stats.braking * BRAKE_SCALE * Math.min(1, gripMult);
   const absDecel = params.absDecel;
 
   const canUseNitro = input.nitro && nitroAmount > 0.5 && input.throttle > 0.1;
@@ -214,7 +219,10 @@ export function solveVehicleDynamics(params: {
 
   if (grounded) {
     if (input.handbrake) {
-      forwardAccel = -Math.sign(forwardSpeed) * Math.min(braking * 0.72, Math.abs(forwardSpeed) / Math.max(dt, 1e-6));
+      const stopRate = Math.abs(forwardSpeed) / Math.max(dt, 1e-6);
+      // Hold the parked car against residual suspension and slope motion.
+      forwardAccel = -Math.sign(forwardSpeed) *
+        (Math.abs(forwardSpeed) < 0.4 ? stopRate : Math.min(braking * 0.72, stopRate));
     } else if (input.throttle > 0.05) {
       if (forwardSpeed < -1.0) {
         forwardAccel = braking * 1.2 * input.throttle;
@@ -223,7 +231,7 @@ export function solveVehicleDynamics(params: {
         const torqueCurve = Math.max(0.32, 1 - Math.pow(speedRatio, 2.3));
         forwardAccel =
           input.throttle *
-          stats.acceleration *
+          stats.acceleration * (canUseNitro ? 0.56 : DRIVE_SCALE) *
           torqueCurve *
           gearTorqueBonus *
           nitroMult *
@@ -234,10 +242,10 @@ export function solveVehicleDynamics(params: {
         forwardAccel = -(absDecel ?? braking * Math.abs(input.throttle));
       } else {
         const revRatio = clamp(Math.abs(forwardSpeed) / 24, 0, 1);
-        forwardAccel = input.throttle * stats.acceleration * 0.58 * (1 - revRatio) * Math.min(1, gripMult);
+        forwardAccel = input.throttle * stats.acceleration * DRIVE_SCALE * 0.58 * (1 - revRatio) * Math.min(1, gripMult);
       }
     } else {
-      forwardAccel = Math.abs(forwardSpeed) < 1.15 ? -forwardSpeed * 6.5 : -forwardSpeed * 0.55;
+      forwardAccel = Math.abs(forwardSpeed) < 1.15 ? -forwardSpeed * 6.5 : -forwardSpeed * 0.18;
     }
 
     if (forwardSpeed > effectiveMaxSpeed) {
@@ -261,23 +269,25 @@ export function solveVehicleDynamics(params: {
       ? 0.42
       : 1.0;
   const baseLateralGrip = 9.2 * stats.handling * gripMult * driftSlip * slipFalloff;
-  const lateralForce = grounded ? -lateralSpeed * baseLateralGrip : 0;
+  // Combined tire demand. Heavy braking leaves less capacity for cornering.
+  // Keep the arcade handling scale while bounding recovery after impacts.
+  const traction = 18 * stats.handling * gripMult;
+  const demand = clamp(Math.abs(forwardAccel) / Math.max(traction, 0.1), 0, 0.92);
+  const lateralLimit = traction * Math.sqrt(1 - demand * demand) *
+    (input.handbrake ? 0.52 : 1);
+  const lateralForce = grounded
+    ? clamp(-lateralSpeed * baseLateralGrip, -lateralLimit, lateralLimit)
+    : 0;
 
-  const lowSpeedCurve = clamp(absFwd / 5.5, 0, 1);
-  const highSpeedDamp = 1 - clamp(Math.pow(absFwd / (topSpeedMs * 1.28), 1.25), 0, 0.56);
-  const trailBrakeBoost = input.throttle < -0.1 && forwardSpeed > 8 ? 1.12 : 1.0;
-  const reverseSign = forwardSpeed >= -0.3 ? 1 : -1;
-  const driftTurnBoost = input.handbrake ? 1.38 : 1.0;
+  // Bicycle model at parking speed, blending into a traction-limited turn.
+  const wheelbase = params.wheelbase ?? 2.7;
+  const lock = clamp(input.steer * sensitivity, -1, 1) * 0.56;
+  const geometricYaw = absFwd * Math.tan(lock) / wheelbase;
+  const maxYaw = Math.min(2.2, traction / Math.max(1, absFwd));
+  const steering = clamp(lock / 0.56, -1, 1);
+  const driftBoost = input.handbrake ? 1.65 : 1;
   const yawRate = grounded
-    ? input.steer *
-    sensitivity *
-    2.45 *
-    stats.handling *
-    lowSpeedCurve *
-    highSpeedDamp *
-    trailBrakeBoost *
-    driftTurnBoost *
-    reverseSign
+    ? Math.sign(forwardSpeed) * driftBoost * Math.sign(steering) * Math.min(Math.abs(geometricYaw), Math.abs(steering) * maxYaw)
     : input.steer * 0.35;
 
   const isDrifting =
@@ -614,8 +624,8 @@ export function stepRapierVehicleBody(params: {
     absDecel = solveAbs(
       simState.abs,
       forwardSpeed,
-      stats.braking * 1.25 * -input.throttle,
-      stats.braking * Math.min(1, grip) * 1.05,
+      stats.braking * BRAKE_SCALE * 1.25 * -input.throttle,
+      stats.braking * BRAKE_SCALE * Math.min(1, grip) * 1.05,
       cornerForces.map((f, i) => (cornerGrounded[i] ? f : 0)),
       dt
     );
@@ -625,6 +635,7 @@ export function stepRapierVehicleBody(params: {
 
   const dynamics = solveVehicleDynamics({
     absDecel,
+    wheelbase: 2 * def.dimensions.wheelBase,
     dt,
     stats,
     input,

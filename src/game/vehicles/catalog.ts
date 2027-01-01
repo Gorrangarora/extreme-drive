@@ -873,6 +873,35 @@ export const VEHICLES: VehicleDefinition[] = [
     },
     weaponMount: BIKE_WEAPONS,
   },
+  {
+    id: 'jeep-expedition',
+    name: 'Jeep Expedition',
+    modelPrefix: 'jeep_expedition',
+    category: 'offroad',
+    tagline: 'Short-wheelbase 4×4 with a rear-mounted spare and all-terrain tires.',
+    price: 0,
+    unlockedByDefault: true,
+    glbPath: '/models/cars/jeep_expedition.glb',
+    defaultColor: '#ffffff',
+    accentColor: '#363639',
+    factoryVariants: [
+      { id: 'original', label: 'Original', glbPath: '/models/cars/jeep_expedition.glb', paintColor: '#ffffff', accentColor: '#363639' },
+      { id: 'desert', label: 'Sand tint', glbPath: '/models/cars/jeep_expedition.glb', paintColor: '#ebb879', accentColor: '#363639' },
+      { id: 'slate', label: 'Slate tint', glbPath: '/models/cars/jeep_expedition.glb', paintColor: '#7790a7', accentColor: '#363639' },
+    ],
+    dimensions: {
+      length: 3.87, width: 1.99, height: 1.97, wheelRadius: 0.376,
+      wheelWidth: 0.293, wheelBase: 1.117, trackWidth: 0.776,
+    },
+    stats: {
+      topSpeedKmh: 178, displayMaxKmh: 138, acceleration: 27.5, handling: 1.03,
+      braking: 35, nitroCapacity: 104, nitroPower: 1.25, mass: 1680,
+      maxHealth: 175, maxArmor: 138, suspensionRest: 0.35,
+      suspensionStiffness: 39, driftFactor: 0.9, offroadGrip: 1.08,
+    },
+    weaponMount: { mgOffset: [0.48, 1.19, 1.23], missileOffset: [0, 2.06, -0.91] },
+    cockpitAnchor: { dashY: 1.16, dashZ: 0.17, driverX: 0.35, eyeY: 1.53, eyeZ: -0.21, headlightY: 1.02, openTop: false },
+  },
 ];
 
 const LEGACY_VEHICLE_ID_MAP: Record<string, string> = {
@@ -911,6 +940,12 @@ export function normalizeVehicleId(id: string): string {
 export function getVehicleById(id: string): VehicleDefinition {
   const canonicalId = normalizeVehicleId(id);
   return VEHICLES.find((v) => v.id === canonicalId) ?? VEHICLES[0];
+}
+
+// Paint variants share the detailed chassis. Keep the compact factory
+// files available for the traffic batching path and existing saved builds.
+export function playerModelPath(def: VehicleDefinition) {
+  return def.id === 'jeep-expedition' ? def.glbPath : '/models/fleet/' + def.modelPrefix + '.glb';
 }
 
 export function createDefaultCustomization(vehicleId: string): VehicleCustomization {

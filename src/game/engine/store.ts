@@ -116,9 +116,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
     farClip: 860,
   },
   HIGH: {
-    dpr: [0.82, 0.9],
-    shadows: false,
-    shadowMapSize: 512,
+    dpr: [0.82, 1],
+    shadows: true,
+    shadowMapSize: 1024,
     chunkViewRadius: 2,
     trafficCount: 14,
     particleScale: 0.55,
@@ -127,9 +127,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPresetConfig> = {
     farClip: 720,
   },
   ULTRA: {
-    dpr: [0.85, 1],
+    dpr: [0.85, 1.25],
     shadows: true,
-    shadowMapSize: 1024,
+    shadowMapSize: 2048,
     chunkViewRadius: 3,
     trafficCount: 28,
     particleScale: 1.0,
@@ -515,7 +515,7 @@ export const useGameStore = create<GameStoreState>()(
       menuPage: 'home',
       runId: state.runId + 1,
       loadingProgress: 0,
-      loadingLabel: track?.name ?? (mode === 'combat' ? 'Arena' : 'Free Drive'),
+      loadingLabel: track?.name ?? (mode === 'combat' ? 'Arena' : def.id === 'jeep-expedition' ? 'Jeep Expedition' : 'Free Drive'),
       photoMode: false,
       killFeed: [],
       raceDistanceRemainingM: 0,
@@ -714,6 +714,14 @@ export const useGameStore = create<GameStoreState>()(
           },
         };
       }),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<GameStoreState> | undefined;
+        return {
+          ...current, ...saved,
+          unlockedVehicles: [...new Set([...(saved?.unlockedVehicles ?? current.unlockedVehicles), 'jeep-expedition'])],
+          customizations: { ...current.customizations, ...saved?.customizations },
+        };
+      },
       partialize: (s) => ({
         credits: s.credits,
         xp: s.xp,

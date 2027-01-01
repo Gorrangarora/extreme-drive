@@ -72,6 +72,7 @@ export interface TunnelSpec {
   biome: 'hill' | 'snow';
 }
 
+export const FREE_DRIVE_START = { x: -245, z: 4.6, heading: Math.PI / 2 };
 export const WORLD_HALF_SIZE = 2700;
 export const CHUNK_SIZE = 300;
 export const CHUNK_GRID_COUNT = (WORLD_HALF_SIZE * 2) / CHUNK_SIZE; // 18 x 18 = 324 chunks (5.4km x 5.4km)

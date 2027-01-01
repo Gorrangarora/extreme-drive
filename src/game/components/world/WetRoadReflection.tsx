@@ -44,7 +44,7 @@ function roadMask() {
 const shader = {
   name: 'WetRoad',
   uniforms: {
-    roadMask: { value: null }, grain: { value: null }, surface: { value: 0 },
+    roadMask: { value: null }, grain: { value: null }, surface: { value: 0 }, strength: { value: 1 },
     color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
   vertexShader: `
     uniform mat4 textureMatrix;
@@ -60,6 +60,7 @@ const shader = {
     uniform sampler2D roadMask;
     uniform sampler2D grain;
     uniform float surface;
+    uniform float strength;
     varying vec4 vUv;
     varying vec3 vWorld;
     void main() {
@@ -77,15 +78,17 @@ const shader = {
       vec3 v = normalize(cameraPosition - vWorld);
       float fresnel = 0.08 + 0.55 * pow(1.0 - max(v.y, 0.0), 4.0);
       float fade = 1.0 - smoothstep(60.0, 120.0, distance(cameraPosition, vWorld));
-      gl_FragColor = vec4(texture2DProj(tDiffuse, uv).rgb, fresnel * fade * mask);
+      gl_FragColor = vec4(texture2DProj(tDiffuse, uv).rgb, strength * fresnel * fade * mask);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`,
 };
 
-/** Planar scene reflection for wet streets and water bodies (reserved for ULTRA so HIGH stays 100+ FPS). */
+/** Lower resolution on HIGH to keep the secondary render affordable. */
 export function WetRoadReflection() {
   const quality = useGameStore((s) => s.graphicsQuality);
-  if (quality !== 'ULTRA') return null;
-  return <PlanarReflection size={512} />;
+  if (quality !== 'ULTRA' && quality !== 'HIGH') return null;
+  return <PlanarReflection size={quality === 'ULTRA' ? 512 : 320} />;
 }
 
 function PlanarReflection({ size }: { size: number }) {
@@ -108,11 +111,12 @@ function PlanarReflection({ size }: { size: number }) {
     m.depthWrite = false;
     m.uniforms.roadMask.value = mask;
     m.uniforms.grain.value = getAsphaltMaps().normalMap;
-    // Refresh the reflected view every second frame
+    // Reuse the last projection between updates. Avoid a second full scene pass at rest.
     const render = r.onBeforeRender;
     let frame = 0;
     r.onBeforeRender = (...args) => {
-      if (frame++ % 2 === 0) render.apply(r, args);
+      const stride = liveTelemetry.speedKmh < 1 ? 5 : size === 320 ? 3 : 2;
+      if (frame++ % stride === 0) render.apply(r, args);
     };
     return r;
   }, [size, mask]);
@@ -122,13 +126,15 @@ function PlanarReflection({ size }: { size: number }) {
     const { x, y, z } = liveTelemetry;
     const wet = useGameStore.getState().weather === 'rain';
     const sea = x > 1550;
-    const city = wet && Math.abs(x) < 350 && Math.abs(z) < 425 && Math.abs(y - 2) < 1.1;
+    const boulevard = Math.abs(z) < 21 && Math.abs(x) < 340;
+    const city = (wet || boulevard) && Math.abs(x) < 350 && Math.abs(z) < 425 && Math.abs(y - 2) < 1.1;
     const deck = wet && Math.abs(x) < 16 && Math.abs(z + 560) < 68 && Math.abs(y - 11.5) < 1.4;
     const lake = FOREST_LAKES.find((l) => Math.hypot(x - l.x, z - l.z) < l.radius + 80);
     const river = !deck && x < 1550 && Math.abs(z - getRiverCenterZ(x)) < getRiverHalfWidth(x) + 80;
     mirror.visible = sea || city || deck || river || !!lake;
     if (!mirror.visible) return;
     const m = mirror.material as THREE.ShaderMaterial;
+    m.uniforms.strength.value = city && !wet ? 0.46 : 1;
     m.uniforms.surface.value = deck ? 2 : city ? 1 : 0;
     mirror.scale.setScalar(lake ? (lake.radius * 2) / 260 : 1);
     if (lake) mirror.position.set(lake.x, lake.waterY + 0.03, lake.z);
