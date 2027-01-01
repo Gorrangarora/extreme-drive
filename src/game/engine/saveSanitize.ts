@@ -16,7 +16,7 @@ function repair(saved: unknown, fallback: unknown): unknown {
     const out: Obj = { ...fallback };
     for (const [key, value] of Object.entries(saved)) {
       if (key in fallback) out[key] = repair(value, fallback[key]);
-      else if (typeof value === 'string') out[key] = value; // optional fields such as factoryGlbPath
+      else if (typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) out[key] = value; // optional fields such as factoryGlbPath
     }
     return out;
   }
